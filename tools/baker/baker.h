@@ -25,6 +25,8 @@ typedef struct Map {
     uint64_t seed;
     double   h[HM_N * HM_N];       /* metres, row-major (z, x) */
     uint16_t hq[HM_N * HM_N];      /* quantised heights (1/256 m): the single source for file + meshes */
+    float    lit[HM_N * HM_N][3];  /* baked terrain colour per sample, 0..255 (lighting.c) */
+    uint8_t  detail[HM_N * HM_N];  /* detail-texture weight per sample */
 } Map;
 
 typedef struct MapStats {
@@ -52,13 +54,15 @@ void heightmap_quantize(Map *m);
 void heightmap_stats(const Map *m, MapStats *s);
 double hq_m(const Map *m, int xi, int zi);           /* quantised height in metres, clamped indices */
 
+void terrain_light(Map *m);
 void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s);
+void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels);
 
 int  preview_write_bmp(const Map *m, const char *path);
 
 typedef struct OutSection { uint32_t id, count, stride, size; const uint8_t *data; } OutSection;
 /* Writes the map.bin container. Returns 0 on success. */
-int  mapfile_write(uint64_t seed, const OutSection *sec, uint32_t nsec, const char *path,
+int  mapfile_write(uint32_t magic, uint32_t version, uint64_t seed, const OutSection *sec, uint32_t nsec, const char *path,
                    uint32_t *out_crc, uint32_t *out_size);
 
 int  stats_format(const Map *m, const MapStats *s, char *buf, int cap);

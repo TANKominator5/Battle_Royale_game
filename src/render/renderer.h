@@ -14,6 +14,7 @@
 #include "config.h"
 #include "platform/gl_info.h"
 #include "render/gl_util.h"
+#include "render/detail_tex.h"
 #include "render/sky.h"
 #include "render/terrain.h"
 #include "ui/batch.h"
@@ -28,6 +29,7 @@ typedef struct Renderer {
     Batch          batch;
     TerrainGL      terrain;         /* baked map terrain (M6) */
     SkyGL          sky;             /* sky dome (M7) */
+    DetailTex      detail;          /* terrain detail texture from props.bin (M8) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif
@@ -39,7 +41,7 @@ int  renderer_gl_init(Renderer *r, const GlCaps *caps);
 void renderer_gl_lost(Renderer *r);
 
 /* Terrain upload from the baked map; call after renderer_gl_init. */
-int  renderer_terrain_init(Renderer *r, World *w, AAssetManager *am);
+int  renderer_terrain_init(Renderer *r, World *w, AAssetManager *am, const GlCaps *caps, int force_565);
 void renderer_gl_shutdown(Renderer *r);
 
 void renderer_frame_begin(Renderer *r);

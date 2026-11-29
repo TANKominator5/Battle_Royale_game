@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "platform/log.h"
+#include "mapfile.h"
 #include "render/shaders.h"
 
 #define SEG    16
@@ -30,8 +31,7 @@ int sky_gl_init(SkyGL *s)
     static const float col[RINGS][3] = {
         { SKY_FOG_R, SKY_FOG_G, SKY_FOG_B }, { SKY_FOG_R, SKY_FOG_G, SKY_FOG_B },
         { 0xC9, 0xD2, 0xD6 }, { 0xB4, 0xC5, 0xD3 }, { 0x98, 0xB2, 0xCA }, { 0x84, 0xA4, 0xC2 } };
-    const float sa = SUN_AZIMUTH_DEG * 3.14159265f / 180.0f, se = SUN_ELEVATION_DEG * 3.14159265f / 180.0f;
-    const float sun[3] = { sinf(sa) * cosf(se), sinf(se), -cosf(sa) * cosf(se) };
+    const float sun[3] = { MAP_SUN_X, MAP_SUN_Y, MAP_SUN_Z };   /* same sun the baker lit the terrain with */
 
     SkyV v[RINGS * SEG + 1];
     uint16_t idx[(RINGS - 1) * SEG * 6 + SEG * 3];

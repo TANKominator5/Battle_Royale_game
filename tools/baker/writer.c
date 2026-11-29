@@ -6,7 +6,7 @@
 
 static uint32_t align16(uint32_t v) { return (v + (MAPFILE_ALIGN - 1)) & ~(MAPFILE_ALIGN - 1); }
 
-int mapfile_write(uint64_t seed, const OutSection *sec, uint32_t nsec, const char *path,
+int mapfile_write(uint32_t magic, uint32_t version, uint64_t seed, const OutSection *sec, uint32_t nsec, const char *path,
                   uint32_t *out_crc, uint32_t *out_size)
 {
     if (nsec == 0 || nsec > MAPFILE_MAX_SECTIONS) return 1;
@@ -27,8 +27,8 @@ int mapfile_write(uint64_t seed, const OutSection *sec, uint32_t nsec, const cha
         le_wr32(e + MS_COUNT, sec[i].count);
         le_wr32(e + MS_STRIDE, sec[i].stride);
     }
-    le_wr32(buf + MH_MAGIC, MAPFILE_MAGIC);
-    le_wr32(buf + MH_VERSION, MAPFILE_VERSION);
+    le_wr32(buf + MH_MAGIC, magic);
+    le_wr32(buf + MH_VERSION, version);
     le_wr32(buf + MH_SEED_LO, (uint32_t)seed);
     le_wr32(buf + MH_SEED_HI, (uint32_t)(seed >> 32));
     le_wr32(buf + MH_MAP_SIZE_MM, MAP_SIZE_MM);

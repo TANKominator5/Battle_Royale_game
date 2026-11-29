@@ -659,4 +659,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M5 | **done** (awaiting user phone test) | map load 9.5 ms (mmapped), validator self-test 6/6, error screen, reproducible bake (seed 1, 526,656 B) | `M5: baker skeleton, map.bin v1, loader` |
 | M6 | **done** (awaiting user phone test) | 57.4 FPS, 30 terrain draws, 8.1k tris, first frame 170 ms, PSS 4.8 MB; map.bin v2 3.28 MB | `M6: terrain chunk meshes, fly camera` |
 | M7 | **done** (awaiting user phone test) | 57.4 FPS, 22 terrain draws / ~5.1k tris on foot, no cracks; cap bites only at altitude (drop phase gets its own view budget in M20) | `M7: culling, LOD hysteresis, fog, sky` |
-| M8–M32 | pending | | |
+| M8 | **done; VC1 + resolution pick await the user** | 57.4 FPS on ETC1 and 565 paths, ETC1 detail 43.7 KB; GPU 3.31 ms @640×360 vs 3.76 ms @720×405 | `M8: palette, baked sun + AO, detail texture (VC1)` |
+| M9–M32 | pending | | |

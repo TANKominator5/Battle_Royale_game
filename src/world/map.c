@@ -22,6 +22,19 @@ static const char *fail(const char *fmt, uint32_t a, uint32_t b)
 typedef struct SecRef { uint32_t off, size, count, stride; } SecRef;
 
 /* Finds section `id` in an already bounds-checked table. */
+int container_find_section(const uint8_t *d, uint32_t id, uint32_t *off, uint32_t *size, uint32_t *count, uint32_t *stride)
+{
+    const uint32_t nsec = le_rd32(d + MH_SECTION_COUNT);
+    for (uint32_t i = 0; i < nsec; ++i) {
+        const uint8_t *e = d + MAPFILE_HEADER_SIZE + i * MAPFILE_SECTION_SIZE;
+        if (le_rd32(e + MS_ID) != id) continue;
+        *off = le_rd32(e + MS_OFFSET); *size = le_rd32(e + MS_SIZE);
+        *count = le_rd32(e + MS_COUNT); *stride = le_rd32(e + MS_STRIDE);
+        return 1;
+    }
+    return 0;
+}
+
 static int find_section(const uint8_t *d, uint32_t id, SecRef *out)
 {
     const uint32_t nsec = le_rd32(d + MH_SECTION_COUNT);
@@ -48,12 +61,12 @@ static const char *check_lod(const uint8_t *e, int lod, const SecRef *vb, const 
     return NULL;
 }
 
-const char *map_validate(const uint8_t *d, uint32_t len)
+const char *container_validate(const uint8_t *d, uint32_t len, uint32_t magic, uint32_t want_version)
 {
     if (!d || len < MAPFILE_HEADER_SIZE) return fail("truncated header (%u bytes)", len, 0);
-    if (le_rd32(d + MH_MAGIC) != MAPFILE_MAGIC) return fail("bad magic 0x%08X", le_rd32(d + MH_MAGIC), 0);
+    if (le_rd32(d + MH_MAGIC) != magic) return fail("bad magic 0x%08X", le_rd32(d + MH_MAGIC), 0);
     const uint32_t version = le_rd32(d + MH_VERSION);
-    if (version != MAPFILE_VERSION) return fail("unsupported version %u (need %u)", version, MAPFILE_VERSION);
+    if (version != want_version) return fail("unsupported version %u (need %u)", version, want_version);
 
     uint8_t hdr[MAPFILE_HEADER_SIZE];
     memcpy(hdr, d, sizeof hdr);
@@ -62,9 +75,6 @@ const char *map_validate(const uint8_t *d, uint32_t len)
 
     const uint32_t file_size = le_rd32(d + MH_FILE_SIZE);
     if (file_size != len) return fail("size mismatch (header %u, file %u)", file_size, len);
-    if (le_rd32(d + MH_MAP_SIZE_MM) != MAP_SIZE_MM || le_rd32(d + MH_HM_RES) != MAP_HM_RES ||
-        le_rd32(d + MH_CHUNK_COUNT) != MAP_CHUNK_COUNT || le_rd32(d + MH_GRID_COUNT) != MAP_GRID_COUNT)
-        return fail("map constants mismatch", 0, 0);
 
     const uint32_t nsec = le_rd32(d + MH_SECTION_COUNT), table = le_rd32(d + MH_SECTION_TABLE);
     if (nsec == 0 || nsec > MAPFILE_MAX_SECTIONS || table != MAPFILE_HEADER_SIZE)
@@ -81,6 +91,16 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         if (off % MAPFILE_ALIGN != 0 || off < table_end || off > len || size > len - off)
             return fail("section %u out of bounds (offset %u)", id, off);
     }
+    return NULL;
+}
+
+const char *map_validate(const uint8_t *d, uint32_t len)
+{
+    const char *err = container_validate(d, len, MAPFILE_MAGIC, MAPFILE_VERSION);
+    if (err) return err;
+    if (le_rd32(d + MH_MAP_SIZE_MM) != MAP_SIZE_MM || le_rd32(d + MH_HM_RES) != MAP_HM_RES ||
+        le_rd32(d + MH_CHUNK_COUNT) != MAP_CHUNK_COUNT || le_rd32(d + MH_GRID_COUNT) != MAP_GRID_COUNT)
+        return fail("map constants mismatch", 0, 0);
 
     SecRef hm, ch, vb, ib;
     if (!find_section(d, MAPSEC_HEIGHTMAP, &hm) || hm.size != MAP_HM_RES * MAP_HM_RES * 2u)
@@ -93,9 +113,9 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         return fail("terrain index section missing or bad", 0, 0);
     for (uint32_t c = 0; c < CHUNKS; ++c) {
         const uint8_t *e = d + ch.off + c * MAP_CHUNK_ENTRY_SIZE;
-        const char *err = check_lod(e, 0, &vb, &ib);
-        if (!err) err = check_lod(e, 1, &vb, &ib);
-        if (err) return err;
+        const char *lod_err = check_lod(e, 0, &vb, &ib);
+        if (!lod_err) lod_err = check_lod(e, 1, &vb, &ib);
+        if (lod_err) return lod_err;
     }
     return NULL;
 }

@@ -3,7 +3,7 @@
  *
  *   baker --seed N --preview [--preview-out file.bmp]
  *       fast stages only (M5: heightmap) + preview image + stats line
- *   baker --seed N --full --out assets/map.bin [--preview-out file.bmp]
+ *   baker --seed N --full --out assets/map.bin [--preview-out file.bmp] [--props-out assets/props.bin]
  *       everything + map.bin
  * Exit code 0 on success. One stats line on stdout:  STATS <key=value ...>
  */
@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "baker.h"
+#include "propsfile.h"
 
 static Map g_map;      /* ~2 MB of doubles: static, not on the stack */
 
@@ -23,13 +24,14 @@ int main(int argc, char **argv)
 {
     uint64_t seed = 0;
     int have_seed = 0, do_preview = 0, do_full = 0;
-    const char *out = NULL, *preview_out = NULL;
+    const char *out = NULL, *preview_out = NULL, *props_out = NULL;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seed") && i + 1 < argc) { seed = strtoull(argv[++i], NULL, 10); have_seed = 1; }
         else if (!strcmp(argv[i], "--preview")) do_preview = 1;
         else if (!strcmp(argv[i], "--full")) do_full = 1;
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(argv[i], "--preview-out") && i + 1 < argc) preview_out = argv[++i];
+        else if (!strcmp(argv[i], "--props-out") && i + 1 < argc) props_out = argv[++i];
         else { usage(); return 1; }
     }
     if (!have_seed || (!do_preview && !do_full) || (do_full && !out) || (do_preview && !preview_out)) {
@@ -46,7 +48,10 @@ int main(int argc, char **argv)
     memset(&st, 0, sizeof st);
     heightmap_stats(&g_map, &st);
     static TerrainMesh terrain;
-    if (do_full) terrain_mesh_build(&g_map, &terrain, &st);
+    if (do_full) {
+        terrain_light(&g_map);
+        terrain_mesh_build(&g_map, &terrain, &st);
+    }
     char line[256];
     stats_format(&g_map, &st, line, (int)sizeof line);
     printf("STATS %s\n", line);
@@ -67,9 +72,21 @@ int main(int argc, char **argv)
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(g_map.seed, sec, 5, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 5, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
+    }
+    if (props_out) {
+        static Bytes etc1, rgb565;
+        uint32_t levels = 0, crc = 0, size = 0;
+        detail_texture_build(&etc1, &rgb565, &levels);
+        const OutSection ps[2] = {
+            { PROPSEC_DETAIL_ETC1, levels, PROPS_DETAIL_SIZE, etc1.size, etc1.p },
+            { PROPSEC_DETAIL_565, levels, PROPS_DETAIL_SIZE, rgb565.size, rgb565.p },
+        };
+        const int r = mapfile_write(PROPSFILE_MAGIC, PROPSFILE_VERSION, 0, ps, 2, props_out, &crc, &size);
+        if (r) { fprintf(stderr, "props write failed (%d): %s\n", r, props_out); return 4; }
+        printf("PROPS %s size=%u crc32=%08X levels=%u etc1=%u B rgb565=%u B\n", props_out, size, crc, levels, etc1.size, rgb565.size);
     }
     return 0;
 }

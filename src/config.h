@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m7"
+#define GAME_VERSION  "0.0.1-m8"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -37,9 +37,9 @@
  * display hardware scales it up. Ladder entry 0 (native) is a test option. */
 #define DISPLAY_REF_W            854    /* reference units for UI/touch */
 #define DISPLAY_REF_H            480
-#define RES_LADDER_COUNT         5
-#define RES_LADDER_INIT          { {854, 480}, {640, 360}, {569, 320}, {480, 270}, {427, 240} }
-#define RES_DEFAULT_INDEX        1      /* 640x360 */
+#define RES_LADDER_COUNT         6
+#define RES_LADDER_INIT          { {854, 480}, {720, 405}, {640, 360}, {569, 320}, {480, 270}, {427, 240} }
+#define RES_DEFAULT_INDEX        2      /* 640x360 (720x405 under A/B review, M8 VC1) */
 #define EGL_DEPTH_PREF           24     /* OES_depth24 present; 16 would be ~1.9 m at 250 m */
 #define RES_MIN_DIM              64
 #define RES_MAX_DIM              2048
@@ -83,8 +83,6 @@
 #define SKY_FOG_R                0xB8   /* fog colour = sky colour at the horizon */
 #define SKY_FOG_G                0xC2
 #define SKY_FOG_B                0xC4
-#define SUN_AZIMUTH_DEG          40.0f  /* 0 = -Z ("north"), clockwise */
-#define SUN_ELEVATION_DEG        25.0f
 /* Debug fly camera (dev scene until the player camera in M9). */
 #define FLY_SPEED                20.0f  /* m/s at full stick; FIRE held = x4 */
 #define FLY_CLIMB                12.0f  /* m/s: JUMP up, R down */

@@ -52,6 +52,12 @@ typedef struct World {
     uint32_t        vb_size, ib_size;
 } World;
 
+/* Generic container checks shared by map.bin and props.bin: magic, version,
+ * header CRC, file size, section table, body CRC, section bounds. */
+const char *container_validate(const uint8_t *data, uint32_t len, uint32_t magic, uint32_t version);
+int container_find_section(const uint8_t *data, uint32_t id, uint32_t *off, uint32_t *size,
+                           uint32_t *count, uint32_t *stride);
+
 /* Pure validation of a whole map.bin image. Returns NULL if valid, else a
  * short reason. */
 const char *map_validate(const uint8_t *data, uint32_t len);

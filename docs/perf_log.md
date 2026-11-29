@@ -230,3 +230,28 @@ Details:
 - **Cap observation:** at 86 m looking down, 25 chunks are visible and the farthest (≈ 220–250 m, ≈ 80 % fogged) is dropped. On foot the cap never bit. The drop phase (M20–21) gets its own high-altitude view settings instead of raising the approved 24-draw cap.
 - Sky: 97-vertex dome, P2 shader, drawn last at depth = far with LEQUAL; horizon ring = fog colour #B8C2C4, gradient through #C9D2D6 to #7FA0BF, warm glow around the sun (azimuth 40°, elevation 25°). Fog (vertex, f², 60→240 m) ends in exactly the horizon colour, so far chunks dissolve without popping.
 - Screenshots: `docs/shots/M7_horizon.png`, `M7_turned.png`, `M7_high.png`, `M7_after_flight.png`.
+
+## M8 — terrain look: palette, baked sun + AO, detail texture — VISUAL CHECKPOINT 1 (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate, ETC1 path | 57 FPS | **57.4 FPS**, GPU 3.31 ms (fence), CPU 1.8–2.0 ms | ✅ |
+| Frame rate, RGB565 fallback (`debug.sr.tex 565`) | 57 FPS | **57.4 FPS**, GPU 3.25 ms | ✅ |
+| Detail texture size | ≤ 64 KB | **ETC1 43,704 B** (256², 9 mips); RGB565 fallback 174,762 B | ✅ |
+| Lifecycle / map self-test | pass | lifecycle PASS; map self-test 0 failures after the validator refactor | ✅ |
+| VC1 screenshots | user judges | `docs/shots/M8_vc1_640x360.png`, `M8_vc1_high_640x360.png`, `M8_vc1_high_720x405.png`, `M8_vc1_high_565.png` | ⏳ user |
+
+**Resolution A/B** (same view, fence-timed GPU, 57.4 FPS both):
+
+| Render size | GPU ms/frame | Note |
+|---|---|---|
+| 640×360 | 3.31 | current default |
+| 720×405 | 3.76 (+0.45, +14 %) | crisper grain and text; both far inside the 8 ms budget |
+
+Details:
+- Baker `lighting.c`: style-bible palette (grass ↔ dry grass by height + 70 m noise, dirt patches from 22 m noise, rock on slopes > 38 % and above 37 m, sand at the shore, dark olive under the water line), sun Lambert × soft heightfield shadow (ray-march towards the sun, 2 m penumbra), 8-direction horizon AO, sky-tinted ambient, 15 % desaturation. Per-vertex detail weight: grass/dirt 255, rock 170, sand 140, underwater 90.
+- Sun direction is one exact constant in `shared/mapfile.h` (MAP_SUN_X/Y/Z), used by the baker's lighting and the game's sky glow.
+- Baker `tex.c`: 256² tileable grain (periodic value noise + speckle, mean 0.5), box-filtered mips, **own ETC1 encoder** (differential/individual × both flips, best table per sub-block) + RGB565 fallback → `assets/props.bin` (218,672 B, magic BRPR, same container as map.bin).
+- Game: `container_validate()` shared by map.bin and props.bin; `render/detail_tex.c` picks ETC1 when the extension is present, else 565; 3.0 ms load.
+- Bake time 0.69 s; both files reproducible (map.bin `BD56B751…`, props.bin `50505D82…`). map.bin layout unchanged (still v2).
+- 720×405 added to the dev RES cycle (854 → 720 → 640 → 569 → 480 → 427) for the on-device A/B.

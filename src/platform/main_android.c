@@ -67,6 +67,7 @@ typedef struct App {
     float      fly[3];              /* debug fly camera position, metres (M6) */
     int        fly_init;
     char       map_line[48];
+    int        force_565;           /* dev: RGB565 detail texture even with ETC1 */
     InputState input;
     Controls   controls;
     int        viz;                 /* touch debug view */
@@ -109,7 +110,7 @@ typedef struct App {
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
     uint32_t sub_cpu_n;
     float    sub_ms;
-    DevProp  prop_gputime, prop_maptest, prop_mapfail;
+    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex;
     int      force_map_error;       /* dev: show the map error screen */
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
@@ -213,7 +214,7 @@ static int app_create_surface(App *a)
     if (!a->rend.ready && !renderer_gl_init(&a->rend, &a->caps))
         LOGE("renderer GL init failed");
     if (a->rend.ready && a->world.info.ok && !a->rend.terrain.ready &&
-        !renderer_terrain_init(&a->rend, &a->world, a->android->activity->assetManager))
+        !renderer_terrain_init(&a->rend, &a->world, a->android->activity->assetManager, &a->caps, a->force_565))
         LOGE("terrain GL init failed");
     LOGI("surface %dx%d (requested %dx%d, window %dx%d, format %d, swap interval %d)",
          a->egl.width, a->egl.height, a->res_w, a->res_h,
@@ -354,6 +355,13 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
+    if (devprop_changed(&a->prop_tex, v)) {               /* debug.sr.tex 565: test the fallback path */
+        a->force_565 = strcmp(v, "565") == 0;
+        if (a->rend.ready) {
+            detail_tex_free(&a->rend.detail);
+            detail_tex_load(&a->rend.detail, a->android->activity->assetManager, &a->caps, a->force_565);
+        }
+    }
     if (devprop_changed(&a->prop_bench, v) && v[0] && atoi(v) != 0) {
         LOGI("running CPU micro-benchmarks (the frame will stall)");
         m4_bench_run();
@@ -549,6 +557,7 @@ static void app_draw_overlay(App *a)
         sb_char(&s, '/');        sb_i32(&s, a->rend.terrain.last.in_range);
         sb_str(&s, " L0 ");     sb_i32(&s, a->rend.terrain.last.lod0);
         sb_str(&s, " CAP");     sb_i32(&s, a->rend.terrain.capped_frames);
+        sb_str(&s, a->rend.detail.tex ? (a->rend.detail.etc1 ? " ETC1" : " 565") : " NOTEX");
         sb_str(&s, " POS ");        sb_i32(&s, (int32_t)a->fly[0]);
         sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[1]);
         sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[2]);
@@ -655,7 +664,8 @@ static void app_frame(App *a)
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
 #endif
-        terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height, a->rend.tex_ui, &a->rend.counters);
+        terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
+                       a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
@@ -879,6 +889,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_gputime, "debug.sr.gputime");
     devprop_init(&a->prop_maptest, "debug.sr.maptest");
     devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
+    devprop_init(&a->prop_tex, "debug.sr.tex");
     a->scene = SCENE_TERRAIN;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

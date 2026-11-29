@@ -32,6 +32,12 @@
 #define MAP_GRID_COUNT        32u           /* 32 x 32 cells of 31.25 m */
 #define MAP_HEIGHT_UNITS      256.0f        /* u16 heightmap units per metre */
 #define MAP_SEA_LEVEL_M       10.0f
+/* Sun direction (towards the sun), unit length: azimuth 40 deg clockwise from
+ * -Z, elevation 25 deg. Exact constants (no trig) so the baker's lighting and
+ * the game's sky glow agree bit-for-bit. */
+#define MAP_SUN_X             0.5826f
+#define MAP_SUN_Y             0.4226f
+#define MAP_SUN_Z             (-0.6943f)
 
 /* Header byte offsets (all u32 unless noted). */
 #define MH_MAGIC          0

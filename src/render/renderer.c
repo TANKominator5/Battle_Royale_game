@@ -56,8 +56,9 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
     return errors == 0;
 }
 
-int renderer_terrain_init(Renderer *r, World *w, AAssetManager *am)
+int renderer_terrain_init(Renderer *r, World *w, AAssetManager *am, const GlCaps *caps, int force_565)
 {
+    if (!r->detail.tex) detail_tex_load(&r->detail, am, caps, force_565);   /* failure: flat colours */
     if (r->terrain.ready) return 1;
     return terrain_gl_init(&r->terrain, w, am);
 }
@@ -66,6 +67,7 @@ void renderer_gl_lost(Renderer *r)
 {
     terrain_gl_lost(&r->terrain);
     sky_gl_lost(&r->sky);
+    detail_tex_lost(&r->detail);
     r->prog_ui = 0;
     r->tex_ui = 0;
     batch_gl_lost(&r->batch);

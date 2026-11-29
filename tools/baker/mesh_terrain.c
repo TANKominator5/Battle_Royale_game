@@ -3,15 +3,12 @@
  * every 4th), both with skirts. Vertices come straight from the quantised
  * heightmap, so neighbouring chunks at the same LOD share edge heights
  * exactly; skirts hide LOD0/LOD1 cracks. Colours are PROVISIONAL (height +
- * slope tint, simple sun); M8 bakes the real palette, lighting and AO. */
+ * slope tint) in M6; since M8 they come from lighting.c (palette, sun, shadow, AO). */
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "baker.h"
-
-/* Detail-texture weight in vertex alpha: 0 until M8 bakes the detail texture. */
-#define DETAIL_WEIGHT 0
 
 void bytes_put(Bytes *b, const void *src, uint32_t n)
 {
@@ -43,36 +40,22 @@ static int16_t q16(double v)
 
 static uint8_t c8(double v) { return (uint8_t)(v < 0.0 ? 0 : (v > 255.0 ? 255 : v + 0.5)); }
 
-static void mix3(const double a[3], const double b[3], double t, double o[3])
-{
-    if (t < 0.0) t = 0.0;
-    if (t > 1.0) t = 1.0;
-    for (int k = 0; k < 3; ++k) o[k] = a[k] + (b[k] - a[k]) * t;
-}
-
-/* Provisional colour at heightmap sample (xi, zi). */
+/* Baked colour (palette + light, lighting.c) at heightmap sample (xi, zi). */
 static void sample_colour(const Map *m, int xi, int zi, double rgb[3])
 {
-    static const double sand[3] = { 0xB9, 0xAD, 0x88 }, grass[3] = { 0x6F, 0x7B, 0x3F };
-    static const double dry[3] = { 0xA8, 0x9A, 0x55 }, rock[3] = { 0x77, 0x74, 0x6C };
-    static const double under[3] = { 0x5E, 0x6E, 0x5A };
-    const double h = hq_m(m, xi, zi);
-    const double dx = (hq_m(m, xi + 1, zi) - hq_m(m, xi - 1, zi)) / (2.0 * HM_STEP_M);
-    const double dz = (hq_m(m, xi, zi + 1) - hq_m(m, xi, zi - 1)) / (2.0 * HM_STEP_M);
-    const double nl = sqrt(dx * dx + 1.0 + dz * dz);
-    const double slope = sqrt(dx * dx + dz * dz);
+    if (xi < 0) xi = 0;
+    if (zi < 0) zi = 0;
+    if (xi > HM_N - 1) xi = HM_N - 1;
+    if (zi > HM_N - 1) zi = HM_N - 1;
+    const float *l = m->lit[zi * HM_N + xi];
+    rgb[0] = l[0]; rgb[1] = l[1]; rgb[2] = l[2];
+}
 
-    double c[3];
-    if (h < MAP_SEA_LEVEL_M) memcpy(c, under, sizeof c);          /* water surface comes in M10 */
-    else if (h < MAP_SEA_LEVEL_M + 1.2) memcpy(c, sand, sizeof c);
-    else mix3(grass, dry, (h - 11.2) / 22.8, c);
-    if (h > 34.0) { double r[3]; mix3(c, rock, (h - 34.0) / 8.0, r); memcpy(c, r, sizeof c); }
-    if (slope > 0.45) { double r[3]; mix3(c, rock, (slope - 0.45) / 0.35, r); memcpy(c, r, sizeof c); }
-
-    /* Sun (0.55, 0.45, 0.70) normalised by hand: |s| = 0.9970 */
-    const double ndl = (-dx * 0.5516 + 1.0 * 0.4513 + -dz * 0.7021) / nl;
-    const double shade = 0.55 + 0.60 * (ndl > 0.0 ? ndl : 0.0);
-    for (int k = 0; k < 3; ++k) rgb[k] = c[k] * shade;
+static uint8_t sample_detail(const Map *m, int xi, int zi)
+{
+    if (xi > HM_N - 1) xi = HM_N - 1;
+    if (zi > HM_N - 1) zi = HM_N - 1;
+    return m->detail[zi * HM_N + xi];
 }
 
 static void put_vertex(Bytes *vb, double lx, double y, double lz, const double rgb[3], uint8_t a)
@@ -103,7 +86,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, Bytes *vb, By
             const int xi = cx * CHUNK_SAMPLES + i * step, zi = cz * CHUNK_SAMPLES + j * step;
             const double y = hq_m(m, xi, zi);
             sample_colour(m, xi, zi, rgb);
-            put_vertex(vb, i * step * HM_STEP_M, y, j * step * HM_STEP_M, rgb, DETAIL_WEIGHT);
+            put_vertex(vb, i * step * HM_STEP_M, y, j * step * HM_STEP_M, rgb, sample_detail(m, xi, zi));
             if (y < *ymin) *ymin = y;
             if (y > *ymax) *ymax = y;
         }
@@ -127,7 +110,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, Bytes *vb, By
             sample_colour(m, xi, zi, rgb);
             for (int q = 0; q < 3; ++q) rgb[q] *= 0.75;
             const uint32_t bot = vb->size / MAP_VERTEX_STRIDE - v0;
-            put_vertex(vb, i * step * HM_STEP_M, y, j * step * HM_STEP_M, rgb, DETAIL_WEIGHT);
+            put_vertex(vb, i * step * HM_STEP_M, y, j * step * HM_STEP_M, rgb, sample_detail(m, xi, zi));
             if (y < *ymin) *ymin = y;
             if (k > 0) { put_tri(ib, prev_top, top, prev_bot); put_tri(ib, top, bot, prev_bot); t += 2; }
             prev_top = top;
