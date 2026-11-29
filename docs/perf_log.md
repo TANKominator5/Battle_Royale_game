@@ -368,3 +368,34 @@ Game (`world/collide.c`):
 
 Found by the validator: cylinders rounded min and max separately, so x and z extents could differ by 1/16 m. The loader rejected the map (error screen); the baker now quantises centre and radius once.
 
+## M13 — settlements: houses, pads, AO, reachability checks (map.bin v5) (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Town view | ≤ 12,000 tris | **audit worst town view 10,508 tris / 27 draws** (every 16 m × 8 directions within 60 m of a town); in-game 7.2k | ✅ |
+| Frame rate, 1 % lows | 57; 1 % ≥ 45 | SurfaceFlinger, 504 presents each: **0 missed** in town, inside a house and at the forest worst view (57.4 FPS) | ✅ |
+| Map load | ≤ 2 s | 61–69 ms | ✅ |
+| map.bin | ≤ 25 MB | 6.22 MB | ✅ |
+| Hard checks (new) | ≥ 4 settlements; pad slope ≤ 10°; all sites reachable on foot | seed 1: 6 towns, pad slope 10.0 %, 0 unreachable sites, 0 unreachable doors; **seeds 1–12 all PASS** (18–36 houses each) | ✅ |
+| Enter houses | user | on device: walked in through the door (`M13_inside.png`), wall beside the door blocks (BLK at x 680.05) | ✅ / ⏳ user |
+| Whole-map audit | (M14: ≤ 12k) | 10,922 tris / 27 draws (seed 1), 10,048–11,056 over seeds 1–12 | ✅ |
+| Rays (M12 gate, re-checked) | ≤ 0.5 ms | 30–150 m profile 0.375–0.473 ms; all-150 m 0.47–0.59 ms | ✅ |
+| PSS / graphics | — | PSS 5.4 MB. This Mali driver reports no GL memory in meminfo; uploaded GL buffers are 5.6 MB (terrain VB+IB) + 0.04 MB detail texture | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player/ray 11/11, PASS, clean; bake reproducible | ✅ |
+
+Seed 1: **30 houses** in 6 towns (4–6 each), 3,429 colliders (420 new house boxes).
+
+Houses (`settle.c`):
+- 3 footprints (6×7, 8×8, 10×7 m), 3 m walls, 0.25 m thick, gable roof (rise 0.45 per metre, 0.4 m eaves, 0.3 m gable overhang).
+- **Real openings:** a 1.1 × 2.1 m doorway on the front wall, facing the town centre, and two 1 × 1 m window holes (back wall and one gable wall). You can walk in, and see and shoot through the windows.
+- Mesh LOD0 **84 tris** (outer + inner faces, door/window reveals, roof + underside, ceiling, floor); LOD1 **20 tris** (closed box, dark openings, roof). The plan's ceiling was 250 / 40.
+- Lighting: sun Lambert × hill shadow + sky ambient + warm ground bounce outside; dim ambient inside; vertical AO; contact patch −35 % around the walls.
+- Placement: 4–8 per town from the SETTLE stream (fixed 5 draws per candidate), ring 15–34 m, 3 m apart, 4.5 m clear of roads, inside the flat pad; the ground under each house is flattened to the floor.
+- Colliders: wall pieces around the real gaps (MOVE | SHOT | CAMERA, owner = house) and the roof as two stacked boxes (SHOT | CAMERA, which is also the ceiling for the camera).
+- HOUSES section: centre, floor, footprint, rotation, site and the door waypoint 1.5 m outside (for AI and loot later).
+
+Also:
+- **Exact chunk bounds:** each chunk's real xz extent (pine canopies, roofs) is baked into the chunk table and used for culling by the game and the audit. A blanket 7 m margin was tried first; it pushed the whole-map audit from 10.8k to 12.5k.
+- Reachability flood fill at 1.95 m: wading limit, 40° slopes both ways, house footprints blocked; every site and every door waypoint must be reached.
+- Rays: the ground crossing is refined by false position (3 steps) instead of 8 bisections.
+

@@ -246,6 +246,14 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             if (lod == 0) st->road_tris += 2;
         }
     }
+    /* Houses (stage 6), switching LOD with their chunk. */
+    for (int hi = 0; hi < m->nhouses; ++hi) {
+        const House *hh = &m->houses[hi];
+        if ((int)(hh->x / MAP_CHUNK_M) != cx || (int)(hh->z / MAP_CHUNK_M) != cz) continue;
+        const uint32_t ht = house_emit(m, hh, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        if (lod == 0) st->house_tris_lod0 += ht; else st->house_tris_lod1 += ht;
+        t += ht;
+    }
     /* Pines + rocks (stage 8), switching LOD with their chunk. */
     const uint32_t st_tris = statics_emit(m, cx, cz, lod, vb, ib, v0, ymin, ymax);
     if (lod == 0) st->static_tris_lod0 += st_tris; else st->static_tris_lod1 += st_tris;
@@ -262,6 +270,7 @@ void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s)
     s->chunk_tris_lod0_max = s->chunk_tris_lod1_max = 0;
     s->water_tris = s->road_tris = 0;
     s->static_tris_lod0 = s->static_tris_lod1 = 0;
+    s->house_tris_lod0 = s->house_tris_lod1 = 0;
     for (int cz = 0; cz < (int)MAP_CHUNK_COUNT; ++cz)
         for (int cx = 0; cx < (int)MAP_CHUNK_COUNT; ++cx) {
             uint8_t *e = &t->chunks[(cz * MAP_CHUNK_COUNT + cx) * MAP_CHUNK_ENTRY_SIZE];
@@ -280,6 +289,18 @@ void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s)
             }
             le_wr32(e + MC_MIN_Y, (uint32_t)(int32_t)q16(ymin * MAP_POS_UNITS));
             le_wr32(e + MC_MAX_Y, (uint32_t)(int32_t)q16(ymax * MAP_POS_UNITS));
+            /* Exact xz extent over both LODs (vertices are chunk-local). */
+            int32_t xmin = 32767, xmax = -32768, zmin = 32767, zmax = -32768;
+            const uint32_t v_first = le_rd32(e + MC_LOD0_VB), v_end = t->vb.size;
+            for (uint32_t o = v_first; o < v_end; o += MAP_VERTEX_STRIDE) {
+                const int32_t vx = (int16_t)le_rd16(t->vb.p + o), vz = (int16_t)le_rd16(t->vb.p + o + 4);
+                if (vx < xmin) xmin = vx;
+                if (vx > xmax) xmax = vx;
+                if (vz < zmin) zmin = vz;
+                if (vz > zmax) zmax = vz;
+            }
+            le_wr32(e + MC_MIN_X, (uint32_t)xmin); le_wr32(e + MC_MAX_X, (uint32_t)xmax);
+            le_wr32(e + MC_MIN_Z, (uint32_t)zmin); le_wr32(e + MC_MAX_Z, (uint32_t)zmax);
             s->terrain_tris_lod0 += tris0;
             s->terrain_tris_lod1 += tris1;
             if (tris0 > s->chunk_tris_lod0_max) s->chunk_tris_lod0_max = tris0;

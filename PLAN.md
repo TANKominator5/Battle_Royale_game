@@ -669,4 +669,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M10 | **done** (roads/shore look awaits the user) | map.bin v3; load 48 ms; 57.4 FPS, GPU ≤ 5.1 ms; water 10 %, road grade 12.6 %, 12/12 seeds pass; slope limit verified by self-test | `M10: water, sites, roads (map v3)` |
 | M11 | **done** (forest look awaits the user) | audit 10.8k tris / 27 draws (≤ 11k / 40); 57.4 FPS, 0 missed presents at the worst view; PSS 5.4 MB; 2,403 pines, 606 rocks | `M11: pines, rocks, contact patches, view audit` |
 | M12 | **done** (user walk test pending) | collision 0.016 ms for 21 characters; 100 rays 0.41–0.45 ms (30–150 m profile), 0.53–0.64 ms all-150 m; map.bin v4 with 3,009 colliders | `M12: colliders, player collision, raycast API` |
-| M13–M32 | pending | | |
+| M13 | **done** (house look awaits the user) | town audit 10.5k / 27 draws; 0 missed presents in town / indoors; load 69 ms; map.bin v5 6.22 MB; 30 houses, all doors reachable; seeds 1–12 PASS | `M13: houses, settlements, reachability (map v5)` |
+| M14–M32 | pending | | |

@@ -24,6 +24,7 @@
 typedef struct Site {
     double   x, z, r;              /* centre, pad radius (compound: half side), metres */
     double   y;                    /* pad height */
+    double   slope;                /* mean gradient over the pad before flattening */
     int      type;                 /* MAP_SITE_TOWN / MAP_SITE_COMPOUND */
 } Site;
 
@@ -52,6 +53,53 @@ typedef struct Rock {
     uint32_t salt;                 /* per-rock vertex jitter (hash, no RNG draws) */
 } Rock;
 
+#define HOUSE_WALL_H    3.0        /* floor to ceiling */
+#define HOUSE_WALL_T    0.25
+#define HOUSE_SINK      0.3        /* walls go this far below the floor */
+#define HOUSE_DOOR_W    1.1
+#define HOUSE_DOOR_H    2.1
+#define HOUSE_WIN_W     1.0
+#define HOUSE_WIN_SILL  1.0
+#define HOUSE_WIN_TOP   2.0
+#define HOUSE_EAVES     0.4        /* roof overhang over the front/back walls */
+#define HOUSE_GABLE_OVER 0.3       /* roof overhang over the gable walls */
+#define HOUSE_RISE      0.45       /* roof rise per metre of half depth */
+
+typedef struct House {
+    double   x, z, y;              /* centre, floor */
+    double   w, d;                 /* unrotated: w along the front wall (local X), d local Z */
+    int      type, rot, site;
+    double   door_x, door_z;       /* waypoint 1.5 m outside the door */
+    double   var;                  /* plaster tint 0.94..1.06 */
+} House;
+
+/* House-local (x right along the front, z back; front wall at -d/2) -> world. */
+static inline void house_to_world(const House *h, double lx, double lz, double *wx, double *wz)
+{
+    switch (h->rot & 3) {
+    case 0:  *wx = h->x + lx; *wz = h->z + lz; break;
+    case 1:  *wx = h->x - lz; *wz = h->z + lx; break;
+    case 2:  *wx = h->x - lx; *wz = h->z - lz; break;
+    default: *wx = h->x + lz; *wz = h->z - lx; break;
+    }
+}
+/* World-axis half extents (walls only, or + roof overhang). */
+static inline void house_half(const House *h, int with_roof, double *hx, double *hz)
+{
+    const double a = h->w * 0.5 + (with_roof ? HOUSE_GABLE_OVER : 0.0), b = h->d * 0.5 + (with_roof ? HOUSE_EAVES : 0.0);
+    if (h->rot & 1) { *hx = b; *hz = a; } else { *hx = a; *hz = b; }
+}
+
+/* One wall in house-local coords: outer face from a to b, outward normal n,
+ * optional opening (u along the wall from a, v height above the floor). */
+typedef struct HouseWall {
+    double ax, az, bx, bz, nx, nz, len;
+    int    open;                   /* 0 none, 1 door, 2 window */
+    double u0, u1, v0, v1;
+} HouseWall;
+void house_walls(const House *h, HouseWall w[4]);
+int  wall_solids(const HouseWall *w, double out[4][4]);   /* solid rects {u0,u1,v0,v1}; v from -HOUSE_SINK */
+
 typedef struct Map {
     uint64_t seed;
     double   h[HM_N * HM_N];       /* metres, row-major (z, x) */
@@ -76,6 +124,9 @@ typedef struct Map {
     int      ntrees, nrocks;
     Tree     trees[MAX_TREES];
     Rock     rocks[MAX_ROCKS];
+    /* Settlements (stage 6) */
+    int      nhouses;
+    House    houses[MAP_MAX_HOUSES];
 } Map;
 
 typedef struct MapStats {
@@ -93,6 +144,11 @@ typedef struct MapStats {
     double   audit_x, audit_z, audit_yaw;
     uint32_t audit_alt_tris, audit_alt_draws;   /* at helicopter altitude (M20 budget) */
     uint32_t colliders, grid_indices, grid_cell_max;
+    int      houses, houses_town_min, houses_town_max;
+    double   pad_slope_max_pct;
+    int      unreachable_sites, unreachable_doors;
+    uint32_t house_tris_lod0, house_tris_lod1;
+    uint32_t audit_town_tris, audit_town_draws;   /* worst view within 60 m of a town centre */
 } MapStats;
 
 /* Growable byte buffer (host only). */
@@ -130,6 +186,11 @@ void roads_build(Map *m);                            /* stage 4: MST + 1 loop, A
 void pads_apply(Map *m);                             /* stage 5a: flatten site pads (before road routing) */
 void roads_carve(Map *m);                            /* stage 5b: carve road bands, paint shoulders */
 void roads_measure(Map *m, MapStats *s);             /* after quantize: grade on the final heights */
+void settlements_place(Map *m);                      /* stage 6: houses around town centres */
+void house_pads(Map *m);                             /* flatten under each house */
+void reach_check(const Map *m, MapStats *s);         /* walkable flood fill: sites + doors */
+uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
+                    double *ymin, double *ymax);
 void statics_place(Map *m);                          /* stage 8: pines + rocks (after quantize) */
 void statics_contact(Map *m);                        /* contact patches -> m->contact */
 /* Appends the statics of chunk (cx, cz) at one LOD to a chunk mesh being built

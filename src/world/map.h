@@ -40,7 +40,15 @@ typedef struct ChunkLod {
 typedef struct ChunkInfo {
     ChunkLod lod[2];
     float    min_y, max_y;       /* metres, incl. skirts */
+    float    min_x, max_x, min_z, max_z;   /* exact geometry extent, chunk-local metres (v5) */
 } ChunkInfo;
+
+typedef struct MapHouse {
+    float    x, z, y;            /* centre, floor */
+    float    half_w, half_d;     /* unrotated */
+    float    door_x, door_z;     /* waypoint outside the door */
+    uint8_t  type, rot, site;
+} MapHouse;
 
 /* Decoded Collider16 (world metres). Cylinders: centre (cx, cz), radius r. */
 typedef struct Collider {
@@ -67,6 +75,8 @@ typedef struct World {
     int             nsites, towns;
     MapSite         sites[MAP_MAX_SITES];
     uint32_t        road_points;
+    int             nhouses;
+    MapHouse        houses[MAP_MAX_HOUSES];
     float           road_km;
     float           water_pct;   /* heightmap samples below sea level */
     float           apron_min[2], apron_max[2];   /* xz extent of the sea apron (empty if none) */

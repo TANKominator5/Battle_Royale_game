@@ -268,8 +268,8 @@ static inline float hm_fast(const uint16_t *h, float x, float z)
 static void terrain_normal(const World *w, float x, float z, float n[3])
 {
     const float e = HM_STEP_M;
-    const float gx = (world_height(w, x + e, z) - world_height(w, x - e, z)) / (2.0f * e);
-    const float gz = (world_height(w, x, z + e) - world_height(w, x, z - e)) / (2.0f * e);
+    const float gx = (hm_fast(w->heights, x + e, z) - hm_fast(w->heights, x - e, z)) / (2.0f * e);
+    const float gz = (hm_fast(w->heights, x, z + e) - hm_fast(w->heights, x, z - e)) / (2.0f * e);
     const float l = sqrtf(gx * gx + 1.0f + gz * gz);
     n[0] = -gx / l; n[1] = 1.0f / l; n[2] = -gz / l;
 }
@@ -317,16 +317,20 @@ static void ray_terrain(const World *w, const float o[3], const float d[3], floa
             const float close_rate = 1.0f / (slope * hor + descent + 1e-3f);
             /* March inside the block: the step follows the clearance, which can
              * shrink by at most (COLL_RAY_MAX_SLOPE * horizontal + descent) per metre. */
-            float tp = t;
+            float tp = t, cp = 0.0f;
             for (float tc = t; ; ) {
                 const float x = o[0] + d[0] * tc, y = o[1] + d[1] * tc, z = o[2] + d[2] * tc;
                 const float clear = y - hm_fast(w->heights, x, z);
                 if (clear <= 0.0f) {
-                    float lo = tp, hi2 = tc;                   /* bisect the crossing */
-                    for (int i = 0; i < 8; ++i) {
-                        const float mid = 0.5f * (lo + hi2);
-                        if (o[1] + d[1] * mid <= hm_fast(w->heights, o[0] + d[0] * mid, o[2] + d[2] * mid)) hi2 = mid;
-                        else lo = mid;
+                    /* Refine the crossing: false position (Illinois) on clearance, 3 steps.
+                     * The ground between samples is smooth, so this lands within centimetres. */
+                    float lo = tp, hi2 = tc, clo = cp > 0.0f ? cp : 1e-3f, chi = clear;
+                    int side = 0;
+                    for (int i = 0; i < 3 && tc > tp; ++i) {
+                        const float m = hi2 - chi * (hi2 - lo) / (chi - clo);
+                        const float cm = o[1] + d[1] * m - hm_fast(w->heights, o[0] + d[0] * m, o[2] + d[2] * m);
+                        if (cm <= 0.0f) { hi2 = m; chi = cm; if (side == -1) clo *= 0.5f; side = -1; }
+                        else            { lo = m; clo = cm; if (side == 1) chi *= 0.5f; side = 1; }
                     }
                     hit->kind = RAY_HIT_TERRAIN;
                     hit->t = hi2;
@@ -338,6 +342,7 @@ static void ray_terrain(const World *w, const float o[3], const float d[3], floa
                 float step = clear * close_rate;
                 if (step < 0.25f) step = 0.25f;
                 tp = tc;
+                cp = clear;
                 tc += step;
                 if (tc > t_out) tc = t_out;
             }

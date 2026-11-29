@@ -1071,7 +1071,7 @@ void android_main(struct android_app *android)
             sb_str(&s, " C");         sb_i32(&s, a->world.nsites - a->world.towns);
             sb_str(&s, " RD ");       sb_fixed(&s, a->world.road_km, 1);
             sb_str(&s, "KM W");       sb_fixed(&s, a->world.water_pct, 0);
-            sb_char(&s, '%');
+            sb_str(&s, "% H");        sb_i32(&s, a->world.nhouses);
         } else {
             sb_str(&s, "MAP ERROR");
         }

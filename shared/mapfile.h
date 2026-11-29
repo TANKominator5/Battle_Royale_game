@@ -19,8 +19,8 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       4u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
-                                             * v4 (M12): + colliders, collision grid */
+#define MAPFILE_VERSION       5u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+                                             * v4 (M12): + colliders, collision grid; v5 (M13): + houses */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -78,6 +78,7 @@ enum MapSectionId {
     MAPSEC_COLLIDERS  = 8,  /* MAP_COLLIDER_SIZE records (Collider16, MCL_* offsets) */
     MAPSEC_GRID       = 9,  /* MAP_GRID_COUNT^2 cells {u16 first, u16 count}, then u16 collider
                              * indices; count = index entries, stride 0 */
+    MAPSEC_HOUSES     = 10, /* MAP_HOUSE_SIZE records (MHO_* offsets) */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -107,7 +108,11 @@ enum MapSectionId {
 #define MC_LOD1_ICOUNT  28
 #define MC_MIN_Y        32   /* lowest y incl. skirts, MAP_POS_UNITS (signed in u32) */
 #define MC_MAX_Y        36
-/* 40..63 reserved, zero */
+#define MC_MIN_X        40   /* exact xz extent of all geometry (v5): chunk-local, MAP_POS_UNITS, signed */
+#define MC_MAX_X        44   /*   (canopies and roofs can overhang the 62.5 m square) */
+#define MC_MIN_Z        48
+#define MC_MAX_Z        52
+/* 56..63 reserved, zero */
 
 /* ---- Sites, roads, sea (M10) ---------------------------------------------
  * Water: one flat plane at MAP_SEA_LEVEL_M (sea on one map edge + optional
@@ -164,6 +169,26 @@ enum MapSectionId {
 #define MAP_COLL_SHOT         2u   /* blocks bullets and sight */
 #define MAP_COLL_CAMERA       4u   /* pushes the third-person camera in (walls; not thin trunks) */
 #define MAP_COLL_OWNER_NONE   0xFFFFu
+
+/* ---- Houses (M13) -------------------------------------------------------------
+ * Centre, floor height, footprint (unrotated W x D: W along the front wall,
+ * front at local -Z), rotation in 90 degree steps (local -> world: rot 1 maps
+ * local +X to world +Z), owning site, and the door waypoint 1.5 m outside the
+ * door (for AI and loot later). Walls, roof and floor are in the chunk meshes,
+ * their colliders in COLLIDERS (owner = house index). */
+#define MAP_MAX_HOUSES        64u
+#define MAP_HOUSE_SIZE        16u
+#define MHO_X        0   /* u16, 1/16 m */
+#define MHO_Z        2
+#define MHO_Y        4   /* int16, MAP_POS_UNITS: floor */
+#define MHO_TYPE     6   /* u8 footprint type 0..2 */
+#define MHO_ROT      7   /* u8 0..3 */
+#define MHO_SITE     8   /* u8 */
+#define MHO_HALF_W   9   /* u8, 1/4 m (unrotated) */
+#define MHO_HALF_D   10  /* u8, 1/4 m (unrotated) */
+#define MHO_FLAGS    11  /* u8, reserved */
+#define MHO_DOOR_X   12  /* u16, 1/16 m: door waypoint */
+#define MHO_DOOR_Z   14
 
 /* RNG feature ids for per-feature streams (PLAN.md 6.1): frozen forever. */
 enum MapFeatureId {

@@ -70,6 +70,7 @@ void sites_place(Map *m)
         if (slope >= SLOPE_MAX || lo < MAP_SEA_LEVEL_M + DRY_MARGIN_M) continue;
         Site *st = &m->sites[m->nsites++];
         st->x = x; st->z = z; st->r = TOWN_PAD_R; st->type = MAP_SITE_TOWN;
+        st->slope = slope;                         /* before flattening (M13 check) */
         disc_stats(m, x, z, 30.0, &slope, &lo, &st->y);
     }
 
@@ -101,6 +102,7 @@ void sites_place(Map *m)
     if (best < 1e8 && m->nsites < (int)MAP_MAX_SITES) {
         Site *st = &m->sites[m->nsites++];
         st->x = bx; st->z = bz; st->r = COMP_HALF; st->y = by; st->type = MAP_SITE_COMPOUND;
+        st->slope = best / (2.0 * COMP_HALF);
     }
 }
 

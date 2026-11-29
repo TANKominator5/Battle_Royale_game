@@ -30,7 +30,10 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->water_pct < 3.0 || s->water_pct > 25.0) REJECT("water_share");
     if (m->roads_failed > 0) REJECT("site_unconnected");
     if (s->road_grade_max_pct > 15.0) REJECT("road_grade");
-    if (s->towns < 2) REJECT("too_few_sites");
+    if (s->towns < 4) REJECT("too_few_settlements");                   /* M13 */
+    if (s->pad_slope_max_pct > 17.63) REJECT("pad_slope");             /* tan(10 deg) */
+    if (s->unreachable_sites > 0) REJECT("site_unreachable");
+    if (s->unreachable_doors > 0) REJECT("door_unreachable");
 #undef REJECT
     if (ok) strncat(reasons, "-", (size_t)cap - 1);
     return ok;
@@ -65,6 +68,8 @@ int main(int argc, char **argv)
     pads_apply(&g_map);             /* 5a: pads first so roads route over them */
     roads_build(&g_map);            /* 4 */
     roads_carve(&g_map);            /* 5b */
+    settlements_place(&g_map);      /* 6 */
+    house_pads(&g_map);
     heightmap_quantize(&g_map);
     statics_place(&g_map);          /* 8 (on the final, quantised ground) */
     statics_contact(&g_map);
@@ -77,6 +82,18 @@ int main(int argc, char **argv)
         if (g_map.sites[i].type == MAP_SITE_TOWN) ++st.towns;
         else ++st.compound;
     }
+    st.houses = g_map.nhouses;
+    st.houses_town_min = 999;
+    for (int i = 0; i < g_map.nsites; ++i) {
+        if (g_map.sites[i].type != MAP_SITE_TOWN) continue;
+        int n = 0;
+        for (int k = 0; k < g_map.nhouses; ++k) n += g_map.houses[k].site == i;
+        if (n < st.houses_town_min) st.houses_town_min = n;
+        if (n > st.houses_town_max) st.houses_town_max = n;
+        if (g_map.sites[i].slope * 100.0 > st.pad_slope_max_pct) st.pad_slope_max_pct = g_map.sites[i].slope * 100.0;
+    }
+    if (st.houses_town_min == 999) st.houses_town_min = 0;
+    reach_check(&g_map, &st);
     st.trees = g_map.ntrees;
     st.rocks = g_map.nrocks;
     {
@@ -141,7 +158,23 @@ int main(int argc, char **argv)
                 e[MRP_FLAGS] = (uint8_t)(rd->asphalt ? MAP_ROAD_ASPHALT : 0);
             }
         }
-        const OutSection sec[10] = {
+        static uint8_t houses[MAP_MAX_HOUSES * MAP_HOUSE_SIZE];
+        memset(houses, 0, sizeof houses);
+        for (int i = 0; i < g_map.nhouses; ++i) {
+            const House *h = &g_map.houses[i];
+            uint8_t *e = houses + i * MAP_HOUSE_SIZE;
+            le_wr16(e + MHO_X, (uint16_t)(h->x * 16.0 + 0.5));
+            le_wr16(e + MHO_Z, (uint16_t)(h->z * 16.0 + 0.5));
+            le_wr16(e + MHO_Y, (uint16_t)(int16_t)(h->y * MAP_POS_UNITS + 0.5));
+            e[MHO_TYPE] = (uint8_t)h->type;
+            e[MHO_ROT] = (uint8_t)h->rot;
+            e[MHO_SITE] = (uint8_t)h->site;
+            e[MHO_HALF_W] = (uint8_t)(h->w * 0.5 * 4.0 + 0.5);
+            e[MHO_HALF_D] = (uint8_t)(h->d * 0.5 * 4.0 + 0.5);
+            le_wr16(e + MHO_DOOR_X, (uint16_t)(h->door_x * 16.0 + 0.5));
+            le_wr16(e + MHO_DOOR_Z, (uint16_t)(h->door_z * 16.0 + 0.5));
+        }
+        const OutSection sec[11] = {
             { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
             { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
             { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
@@ -151,10 +184,11 @@ int main(int argc, char **argv)
             { MAPSEC_APRON, apron_v, MAP_VERTEX_STRIDE, apron.size, apron.p },
             { MAPSEC_COLLIDERS, ncoll, MAP_COLLIDER_SIZE, coll.size, coll.p },
             { MAPSEC_GRID, nidx, 0, grid.size, grid.p },
+            { MAPSEC_HOUSES, (uint32_t)g_map.nhouses, MAP_HOUSE_SIZE, (uint32_t)g_map.nhouses * MAP_HOUSE_SIZE, houses },
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 10, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 11, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

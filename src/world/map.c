@@ -169,6 +169,16 @@ const char *map_validate(const uint8_t *d, uint32_t len)
             (type == MAP_COLL_CYL && x1 - x0 != z1 - z0))
             return fail("collider %u bad (type %u)", i, type);
     }
+    SecRef ho;
+    if (!find_section(d, MAPSEC_HOUSES, &ho) || ho.stride != MAP_HOUSE_SIZE || ho.count > MAP_MAX_HOUSES ||
+        ho.size != ho.count * MAP_HOUSE_SIZE)
+        return fail("houses section missing or bad (%u)", ho.count, 0);
+    for (uint32_t i = 0; i < ho.count; ++i) {
+        const uint8_t *e = d + ho.off + i * MAP_HOUSE_SIZE;
+        if (e[MHO_ROT] > 3u || e[MHO_TYPE] > 2u || e[MHO_SITE] >= si.count || le_rd16(e + MHO_X) > 16000u ||
+            le_rd16(e + MHO_Z) > 16000u || e[MHO_HALF_W] == 0 || e[MHO_HALF_D] == 0)
+            return fail("house %u bad (rot %u)", i, e[MHO_ROT]);
+    }
     if (!find_section(d, MAPSEC_GRID, &gr) || gr.count > MAP_MAX_GRID_INDICES ||
         gr.size != MAP_GRID_HEADER_SIZE + gr.count * 2u)
         return fail("grid section missing or bad (%u indices)", gr.count, 0);
@@ -247,6 +257,10 @@ int world_load(World *w, AAssetManager *am, const char *name)
         }
         ci->min_y = (float)(int32_t)le_rd32(e + MC_MIN_Y) / MAP_POS_UNITS;
         ci->max_y = (float)(int32_t)le_rd32(e + MC_MAX_Y) / MAP_POS_UNITS;
+        ci->min_x = (float)(int32_t)le_rd32(e + MC_MIN_X) / MAP_POS_UNITS;
+        ci->max_x = (float)(int32_t)le_rd32(e + MC_MAX_X) / MAP_POS_UNITS;
+        ci->min_z = (float)(int32_t)le_rd32(e + MC_MIN_Z) / MAP_POS_UNITS;
+        ci->max_z = (float)(int32_t)le_rd32(e + MC_MAX_Z) / MAP_POS_UNITS;
     }
     /* Colliders + grid (decoded once; CPU-resident). */
     {
@@ -289,6 +303,27 @@ int world_load(World *w, AAssetManager *am, const char *name)
         w->rgrid_first = s_rgrid_first;
         w->rgrid_count = s_rgrid_count;
         w->rgrid_idx = s_rgrid_idx;
+    }
+
+    /* Houses. */
+    {
+        SecRef ho;
+        find_section(data, MAPSEC_HOUSES, &ho);
+        w->nhouses = (int)ho.count;
+        for (int i = 0; i < w->nhouses; ++i) {
+            const uint8_t *e = data + ho.off + (uint32_t)i * MAP_HOUSE_SIZE;
+            MapHouse *h = &w->houses[i];
+            h->x = le_rd16(e + MHO_X) / 16.0f;
+            h->z = le_rd16(e + MHO_Z) / 16.0f;
+            h->y = (float)(int16_t)le_rd16(e + MHO_Y) / MAP_POS_UNITS;
+            h->type = e[MHO_TYPE];
+            h->rot = e[MHO_ROT];
+            h->site = e[MHO_SITE];
+            h->half_w = e[MHO_HALF_W] / 4.0f;
+            h->half_d = e[MHO_HALF_D] / 4.0f;
+            h->door_x = le_rd16(e + MHO_DOOR_X) / 16.0f;
+            h->door_z = le_rd16(e + MHO_DOOR_Z) / 16.0f;
+        }
     }
 
     /* Sites, roads, water share, apron extent. */

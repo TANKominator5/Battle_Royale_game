@@ -185,6 +185,25 @@ void statics_contact(Map *m)
     for (int i = 0; i < HM_N * HM_N; ++i) m->contact[i] = 1.0f;
     for (int i = 0; i < m->ntrees; ++i) contact_disc(m, m->trees[i].x, m->trees[i].z, m->trees[i].r * 1.4, 0.32);
     for (int i = 0; i < m->nrocks; ++i) contact_disc(m, m->rocks[i].x, m->rocks[i].z, m->rocks[i].r * 1.4, 0.25);
+    /* Houses: -35 % at the walls, fading out 2.5 m away. */
+    for (int i = 0; i < m->nhouses; ++i) {
+        const House *h = &m->houses[i];
+        double hx, hz;
+        house_half(h, 0, &hx, &hz);
+        const double reach = 2.5;
+        const int i0 = (int)((h->x - hx - reach) / HM_STEP_M), i1 = (int)((h->x + hx + reach) / HM_STEP_M) + 1;
+        const int j0 = (int)((h->z - hz - reach) / HM_STEP_M), j1 = (int)((h->z + hz + reach) / HM_STEP_M) + 1;
+        for (int zi = j0 < 0 ? 0 : j0; zi <= j1 && zi < HM_N; ++zi)
+            for (int xi = i0 < 0 ? 0 : i0; xi <= i1 && xi < HM_N; ++xi) {
+                const double ex = fabs(xi * HM_STEP_M - h->x) - hx, ez = fabs(zi * HM_STEP_M - h->z) - hz;
+                const double ox = ex > 0 ? ex : 0, oz = ez > 0 ? ez : 0, d = sqrt(ox * ox + oz * oz);
+                if (d >= reach) continue;
+                const double u = 1.0 - d / reach;
+                const float f = (float)(1.0 - 0.35 * u * u);
+                float *c = &m->contact[zi * HM_N + xi];
+                if (f < *c) *c = f;
+            }
+    }
 }
 
 /* ---- Meshes --------------------------------------------------------------------- */

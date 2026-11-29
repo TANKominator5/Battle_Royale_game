@@ -156,7 +156,9 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
                     "verts=%u tris_lod0=%u tris_lod1=%u chunk_max_lod0=%u chunk_max_lod1=%u water_tris=%u road_tris=%u "
                     "trees=%d rocks=%d trees_chunk_max=%d static_tris_lod0=%u static_tris_lod1=%u "
                     "audit_tris=%u audit_draws=%u audit_at=%.0f,%.0f,%.0f audit_views=%u alt_tris=%u alt_draws=%u "
-                    "colliders=%u grid_indices=%u grid_cell_max=%u",
+                    "colliders=%u grid_indices=%u grid_cell_max=%u houses=%d houses_town=%d-%d pad_slope_max_pct=%.1f "
+                    "unreachable_sites=%d unreachable_doors=%d house_tris_lod0=%u house_tris_lod1=%u "
+                    "audit_town_tris=%u audit_town_draws=%u",
                     (unsigned long long)m->seed, s->h_min, s->h_max, s->h_mean, s->water_pct,
                     s->slope_max_pct, s->slope_mean_pct, s->towns, s->compound, m->nroads, s->road_m,
                     s->road_grade_max_pct, "NESW"[m->coast_edge & 3], m->has_lake,
@@ -164,5 +166,7 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
                     s->chunk_tris_lod1_max, s->water_tris, s->road_tris,
                     s->trees, s->rocks, s->trees_chunk_max, s->static_tris_lod0, s->static_tris_lod1,
                     s->audit_tris, s->audit_draws, s->audit_x, s->audit_z, s->audit_yaw, s->audit_views,
-                    s->audit_alt_tris, s->audit_alt_draws, s->colliders, s->grid_indices, s->grid_cell_max);
+                    s->audit_alt_tris, s->audit_alt_draws, s->colliders, s->grid_indices, s->grid_cell_max,
+                    s->houses, s->houses_town_min, s->houses_town_max, s->pad_slope_max_pct, s->unreachable_sites,
+                    s->unreachable_doors, s->house_tris_lod0, s->house_tris_lod1, s->audit_town_tris, s->audit_town_draws);
 }

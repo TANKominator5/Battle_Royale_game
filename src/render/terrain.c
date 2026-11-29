@@ -117,8 +117,9 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
         if (d > v->view_dist) continue;
         t->last.in_range++;
         const ChunkInfo *ci = &w->chunks[c];
-        const float mn[3] = { ox - v->cam[0], ci->min_y - v->cam[1], oz - v->cam[2] };
-        const float mx[3] = { mn[0] + MAP_CHUNK_M, ci->max_y - v->cam[1], mn[2] + MAP_CHUNK_M };
+        /* Exact baked extent: canopies and roofs can overhang the 62.5 m square. */
+        const float mn[3] = { ox + ci->min_x - v->cam[0], ci->min_y - v->cam[1], oz + ci->min_z - v->cam[2] };
+        const float mx[3] = { ox + ci->max_x - v->cam[0], ci->max_y - v->cam[1], oz + ci->max_z - v->cam[2] };
         if (aabb_outside(planes, mn, mx)) continue;
         int k = n++;
         while (k > 0 && picks[k - 1].dist > d) { picks[k] = picks[k - 1]; --k; }

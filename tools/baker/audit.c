@@ -69,8 +69,13 @@ static void view_cost(const TerrainMesh *t, const Cam *c, const double apron_box
         const double d2 = (nx - c->x) * (nx - c->x) + (nz - c->z) * (nz - c->z);
         if (d2 > FAR_M * FAR_M) continue;
         const uint8_t *e = &t->chunks[ch * MAP_CHUNK_ENTRY_SIZE];
-        const double mn[3] = { ox, (int32_t)le_rd32(e + MC_MIN_Y) / (double)MAP_POS_UNITS, oz };
-        const double mx[3] = { ox + MAP_CHUNK_M, (int32_t)le_rd32(e + MC_MAX_Y) / (double)MAP_POS_UNITS, oz + MAP_CHUNK_M };
+        /* Exact baked bounds, as the game uses them (canopies and roofs overhang the square). */
+        const double mn[3] = { ox + (int32_t)le_rd32(e + MC_MIN_X) / (double)MAP_POS_UNITS,
+                               (int32_t)le_rd32(e + MC_MIN_Y) / (double)MAP_POS_UNITS,
+                               oz + (int32_t)le_rd32(e + MC_MIN_Z) / (double)MAP_POS_UNITS };
+        const double mx[3] = { ox + (int32_t)le_rd32(e + MC_MAX_X) / (double)MAP_POS_UNITS,
+                               (int32_t)le_rd32(e + MC_MAX_Y) / (double)MAP_POS_UNITS,
+                               oz + (int32_t)le_rd32(e + MC_MAX_Z) / (double)MAP_POS_UNITS };
         if (aabb_out(c, mn, mx)) continue;
         int k = n++;
         while (k > 0 && dist[k - 1] > d2) { dist[k] = dist[k - 1]; idx[k] = idx[k - 1]; --k; }
@@ -119,6 +124,7 @@ void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats
     };
     s->audit_tris = s->audit_draws = s->audit_views = 0;
     s->audit_alt_tris = s->audit_alt_draws = 0;
+    s->audit_town_tris = s->audit_town_draws = 0;
     for (double z = 8.0; z < 1000.0; z += 16.0)
         for (double x = 8.0; x < 1000.0; x += 16.0) {
             const double ground = hm_bilinear(m, x, z);
@@ -131,6 +137,12 @@ void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats
                 if (tr > s->audit_tris) {
                     s->audit_tris = tr; s->audit_draws = dr;
                     s->audit_x = x; s->audit_z = z; s->audit_yaw = (double)k * 45.0;
+                }
+                for (int si = 0; si < m->nsites; ++si) {          /* town views (M13 gate) */
+                    const double tx = x - m->sites[si].x, tz = z - m->sites[si].z;
+                    if (m->sites[si].type == MAP_SITE_TOWN && tx * tx + tz * tz < 60.0 * 60.0 && tr > s->audit_town_tris) {
+                        s->audit_town_tris = tr; s->audit_town_draws = dr;
+                    }
                 }
                 if (((int)x % 64) == 8 && ((int)z % 64) == 8) {
                     /* helicopter: 150 m above sea, pitch -30 deg (cos 0.866, sin -0.5) */

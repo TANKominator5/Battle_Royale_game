@@ -87,6 +87,17 @@ int preview_write_bmp(const Map *m, const char *path)
                 }
         }
     }
+    for (int i = 0; i < m->nhouses; ++i) {              /* house footprints: terracotta */
+        const House *hs = &m->houses[i];
+        double hx, hz;
+        house_half(hs, 1, &hx, &hz);
+        for (int pz = (int)((hs->z - hz) / HM_STEP_M); pz <= (int)((hs->z + hz) / HM_STEP_M); ++pz)
+            for (int px = (int)((hs->x - hx) / HM_STEP_M); px <= (int)((hs->x + hx) / HM_STEP_M); ++px) {
+                if (px < 0 || pz < 0 || px >= w || pz >= h) continue;
+                uint8_t *p = buf + 54 + pz * row + px * 3;
+                p[0] = 0x2F; p[1] = 0x53; p[2] = 0xA5;
+            }
+    }
     for (int s = 0; s < m->nsites; ++s) {
         const Site *st = &m->sites[s];
         const int comp = st->type == MAP_SITE_COMPOUND;
