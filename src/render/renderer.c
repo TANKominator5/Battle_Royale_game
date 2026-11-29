@@ -48,6 +48,8 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
     LOGI("m4 scene GL init: %.1f ms", ns_to_ms(clock_now_ns() - t_m4));
 #endif
 
+    if (!sky_gl_init(&r->sky)) LOGE("sky init failed");
+
     r->ready = 1;
     const int errors = gl_check_errors("renderer_gl_init");
     LOGI("renderer GL init: %.2f ms, %d GL errors", ns_to_ms(clock_now_ns() - t0), errors);
@@ -63,6 +65,7 @@ int renderer_terrain_init(Renderer *r, World *w, AAssetManager *am)
 void renderer_gl_lost(Renderer *r)
 {
     terrain_gl_lost(&r->terrain);
+    sky_gl_lost(&r->sky);
     r->prog_ui = 0;
     r->tex_ui = 0;
     batch_gl_lost(&r->batch);

@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m6"
+#define GAME_VERSION  "0.0.1-m7"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -76,9 +76,15 @@
 #define FOG_START_M              60.0f
 #define FOG_END_M                240.0f
 #define VIEW_FOV_DEG             60.0f  /* vertical */
-#define TERRAIN_VIEW_DIST        200.0f /* M6: simple radius (frustum culling in M7) */
-#define TERRAIN_LOD0_DIST        80.0f
-#define TERRAIN_MAX_DRAWS        30
+#define TERRAIN_VIEW_DIST        FAR_PLANE_M  /* distance cull = far plane; fog is opaque by 240 m */
+#define TERRAIN_LOD0_IN          76.0f  /* chunk centre closer than this -> LOD0 */
+#define TERRAIN_LOD0_OUT         84.0f  /* ... farther than this -> LOD1 (8 m hysteresis around 80) */
+#define TERRAIN_MAX_DRAWS        24     /* nearest visible chunks; logged when the cap bites */
+#define SKY_FOG_R                0xB8   /* fog colour = sky colour at the horizon */
+#define SKY_FOG_G                0xC2
+#define SKY_FOG_B                0xC4
+#define SUN_AZIMUTH_DEG          40.0f  /* 0 = -Z ("north"), clockwise */
+#define SUN_ELEVATION_DEG        25.0f
 /* Debug fly camera (dev scene until the player camera in M9). */
 #define FLY_SPEED                20.0f  /* m/s at full stick; FIRE held = x4 */
 #define FLY_CLIMB                12.0f  /* m/s: JUMP up, R down */

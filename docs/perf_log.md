@@ -213,3 +213,20 @@ Details:
 - Colours are provisional (height + slope tint, simple sun); M8 brings the palette, lighting, AO and detail texture.
 - APK 3.19 MB (dev) / 3.17 MB (release).
 - Screenshots: `docs/shots/M6_terrain_start.png`, `M6_terrain_lookdown.png`, `M6_terrain_flying.png`.
+
+## M7 — frustum + distance culling, LOD hysteresis, fog, sky (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate | 57 FPS | **57.2–57.8 FPS** (CPU 1.6–1.75 ms, submit 0.56–0.80 ms) | ✅ |
+| Terrain draws | ≤ 24 | **22 on the ground** (22 of 66 in-range chunks survive the frustum); capped at 24 | ✅ |
+| Terrain triangles | ≤ 7k | **≈ 5.1k on the ground, ≈ 6.0k at 86 m** (frame totals 5,828–6,660 incl. UI + sky) | ✅ |
+| No visible cracks | yes | none seen at ground level, looking down from 86 m, or in a 360° turn (skirts + hysteresis) | ✅ |
+| Lifecycle | no crash | PASS, 0 GL errors; PSS 5.3 MB | ✅ |
+
+Details:
+- Culling: per-chunk AABB (baked min/max y incl. skirts) vs 6 frustum planes in camera-relative space; distance cull = far plane (250 m) on the nearest footprint point. Typical on foot: 66 in range → 22 visible.
+- LOD: chunk-centre distance with hysteresis (LOD0 < 76 m, LOD1 > 84 m); 2–3 LOD0 chunks typical.
+- **Cap observation:** at 86 m looking down, 25 chunks are visible and the farthest (≈ 220–250 m, ≈ 80 % fogged) is dropped. On foot the cap never bit. The drop phase (M20–21) gets its own high-altitude view settings instead of raising the approved 24-draw cap.
+- Sky: 97-vertex dome, P2 shader, drawn last at depth = far with LEQUAL; horizon ring = fog colour #B8C2C4, gradient through #C9D2D6 to #7FA0BF, warm glow around the sun (azimuth 40°, elevation 25°). Fog (vertex, f², 60→240 m) ends in exactly the horizon colour, so far chunks dissolve without popping.
+- Screenshots: `docs/shots/M7_horizon.png`, `M7_turned.png`, `M7_high.png`, `M7_after_flight.png`.

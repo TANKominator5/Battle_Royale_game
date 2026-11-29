@@ -14,6 +14,7 @@
 #include "config.h"
 #include "platform/gl_info.h"
 #include "render/gl_util.h"
+#include "render/sky.h"
 #include "render/terrain.h"
 #include "ui/batch.h"
 #if SR_DEV_TOOLS
@@ -26,6 +27,7 @@ typedef struct Renderer {
     GLuint         tex_ui;          /* font + white cell (M2); HUD icons later */
     Batch          batch;
     TerrainGL      terrain;         /* baked map terrain (M6) */
+    SkyGL          sky;             /* sky dome (M7) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif

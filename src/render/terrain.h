@@ -1,12 +1,14 @@
 /*
- * Survive Royale - terrain renderer (PLAN.md 4.3). Draws baked chunk meshes
- * from map.bin with the P0 world shader: one static VBO + IBO for the whole
- * map, per-draw attribute offsets (no base-vertex in ES 2.0), camera-relative
- * MVP per chunk, per-vertex fog.
+ * Survive Royale - terrain renderer (PLAN.md 4.3/4.4). Draws baked chunk
+ * meshes from map.bin with the P0 world shader: one static VBO + IBO for the
+ * whole map, per-draw attribute offsets (no base-vertex in ES 2.0),
+ * camera-relative MVP per chunk, per-vertex fog to the sky's horizon colour.
  *
- * M6: picks the TERRAIN_MAX_DRAWS nearest chunks within the view distance
- * (no frustum culling yet: M7), LOD0 within TERRAIN_LOD0_DIST. Face culling
- * is off for terrain so the skirts work from either side.
+ * M7: chunk AABBs (baked min/max height incl. skirts) are frustum-culled in
+ * camera-relative space and distance-culled at the far plane; the nearest
+ * TERRAIN_MAX_DRAWS survivors are drawn front to back. LOD per chunk with
+ * hysteresis (LOD0 below TERRAIN_LOD0_IN, LOD1 above TERRAIN_LOD0_OUT).
+ * Face culling stays off for terrain so skirts close LOD seams from any side.
  */
 #ifndef SR_TERRAIN_H
 #define SR_TERRAIN_H
@@ -14,18 +16,22 @@
 #include <GLES2/gl2.h>
 #include <android/asset_manager.h>
 
+#include "core/mat4.h"
 #include "render/gl_util.h"
 #include "world/map.h"
 
 typedef struct TerrainView {
     float cam[3];                /* metres, world space */
-    float yaw_deg, pitch_deg, fov_deg;
-    float view_dist, lod0_dist;
+    Mat4  vp;                    /* projection * rotation-only view */
+    float view_dist;
     int   max_draws;
 } TerrainView;
 
 typedef struct TerrainStats {
     int draws, lod0, tris;
+    int in_range;                /* chunks within view distance */
+    int visible;                 /* ... that passed the frustum test */
+    int capped;                  /* visible chunks dropped by max_draws (pop-in risk) */
 } TerrainStats;
 
 typedef struct TerrainGL {
@@ -35,7 +41,10 @@ typedef struct TerrainGL {
     GLuint vbo, ibo;
     uint32_t upload_bytes;
     float  upload_ms;
+    uint8_t lod_state[MAP_CHUNK_COUNT * MAP_CHUNK_COUNT];   /* current LOD per chunk (hysteresis) */
     TerrainStats last;
+    int    capped_frames;        /* frames where the cap dropped a visible chunk (since reset) */
+    int    max_visible;
 } TerrainGL;
 
 /* Uploads from the World's acquired geometry (reacquires the asset if
@@ -43,8 +52,8 @@ typedef struct TerrainGL {
 int  terrain_gl_init(TerrainGL *t, World *w, AAssetManager *am);
 void terrain_gl_lost(TerrainGL *t);
 
-/* Clears colour + depth and draws the terrain. tex: any bound-able texture
- * (M6 meshes have detail weight 0..255; M8 brings the real detail texture). */
+/* Clears colour + depth (to the fog colour) and draws the visible terrain.
+ * tex: bound as the detail texture (weight 0 until M8). */
 void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t width, int32_t height,
                     GLuint tex, RenderCounters *rc);
 

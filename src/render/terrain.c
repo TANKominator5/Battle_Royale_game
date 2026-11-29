@@ -41,6 +41,7 @@ int terrain_gl_init(TerrainGL *t, World *w, AAssetManager *am)
     t->upload_bytes = w->vb_size + w->ib_size;
     world_geometry_release(w);                 /* mapped pages leave the process */
 
+    memset(t->lod_state, 1, sizeof t->lod_state);   /* start coarse; hysteresis refines */
     t->upload_ms = ns_to_ms(clock_now_ns() - t0);
     t->ready = gl_check_errors("terrain_gl_init") == 0;
     LOGI("terrain: uploaded %u bytes (VB+IB) in %.1f ms, asset released", t->upload_bytes, t->upload_ms);
@@ -49,12 +50,36 @@ int terrain_gl_init(TerrainGL *t, World *w, AAssetManager *am)
 
 void terrain_gl_lost(TerrainGL *t) { memset(t, 0, sizeof *t); }
 
-typedef struct Pick { float dist; float center_dist; uint16_t chunk; } Pick;
+typedef struct Pick { float dist; uint16_t chunk; } Pick;
+
+/* Frustum planes (a,b,c,d), normals pointing inward, from a column-major
+ * clip matrix (Gribb/Hartmann). */
+static void frustum_planes(const Mat4 *m, float p[6][4])
+{
+    for (int i = 0; i < 4; ++i) {
+        const float r0 = m->m[i * 4 + 0], r1 = m->m[i * 4 + 1], r2 = m->m[i * 4 + 2], r3 = m->m[i * 4 + 3];
+        p[0][i] = r3 + r0; p[1][i] = r3 - r0;      /* left, right */
+        p[2][i] = r3 + r1; p[3][i] = r3 - r1;      /* bottom, top */
+        p[4][i] = r3 + r2; p[5][i] = r3 - r2;      /* near, far */
+    }
+}
+
+/* AABB (camera-relative) fully outside any plane? Uses the "positive vertex". */
+static int aabb_outside(const float p[6][4], const float mn[3], const float mx[3])
+{
+    for (int k = 0; k < 6; ++k) {
+        const float x = p[k][0] >= 0.0f ? mx[0] : mn[0];
+        const float y = p[k][1] >= 0.0f ? mx[1] : mn[1];
+        const float z = p[k][2] >= 0.0f ? mx[2] : mn[2];
+        if (p[k][0] * x + p[k][1] * y + p[k][2] * z + p[k][3] < 0.0f) return 1;
+    }
+    return 0;
+}
 
 void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t width, int32_t height,
                     GLuint tex, RenderCounters *rc)
 {
-    const float fog_r = 0xB8 / 255.0f, fog_g = 0xC2 / 255.0f, fog_b = 0xC4 / 255.0f;
+    const float fog_r = SKY_FOG_R / 255.0f, fog_g = SKY_FOG_G / 255.0f, fog_b = SKY_FOG_B / 255.0f;
     glViewport(0, 0, width, height);
     glClearColor(fog_r, fog_g, fog_b, 1.0f);
     glClearDepthf(1.0f);
@@ -64,30 +89,38 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     memset(&t->last, 0, sizeof t->last);
     if (!t->ready) return;
 
-    /* Nearest chunks within the view distance (insertion sort, <= 256). */
+    float planes[6][4];
+    frustum_planes(&v->vp, planes);
+
+    /* Visible chunks within the view distance, sorted near to far. */
     Pick picks[CHUNKS];
     int n = 0;
     for (int c = 0; c < (int)CHUNKS; ++c) {
-        const float cx = ((float)(c % MAP_CHUNK_COUNT) + 0.5f) * MAP_CHUNK_M;
-        const float cz = ((float)(c / MAP_CHUNK_COUNT) + 0.5f) * MAP_CHUNK_M;
-        const float dx = cx - v->cam[0], dz = cz - v->cam[2];
-        const float dc = sqrtf(dx * dx + dz * dz);
-        float d = dc - MAP_CHUNK_M * 0.7071f;     /* nearest corner-ish: inclusion + sort */
-        if (d < 0.0f) d = 0.0f;
+        const float ox = (float)(c % MAP_CHUNK_COUNT) * MAP_CHUNK_M, oz = (float)(c / MAP_CHUNK_COUNT) * MAP_CHUNK_M;
+        /* Nearest point of the chunk's footprint to the camera (xz). */
+        const float nx = v->cam[0] < ox ? ox : (v->cam[0] > ox + MAP_CHUNK_M ? ox + MAP_CHUNK_M : v->cam[0]);
+        const float nz = v->cam[2] < oz ? oz : (v->cam[2] > oz + MAP_CHUNK_M ? oz + MAP_CHUNK_M : v->cam[2]);
+        const float d = sqrtf((nx - v->cam[0]) * (nx - v->cam[0]) + (nz - v->cam[2]) * (nz - v->cam[2]));
         if (d > v->view_dist) continue;
+        t->last.in_range++;
+        const ChunkInfo *ci = &w->chunks[c];
+        const float mn[3] = { ox - v->cam[0], ci->min_y - v->cam[1], oz - v->cam[2] };
+        const float mx[3] = { mn[0] + MAP_CHUNK_M, ci->max_y - v->cam[1], mn[2] + MAP_CHUNK_M };
+        if (aabb_outside(planes, mn, mx)) continue;
         int k = n++;
         while (k > 0 && picks[k - 1].dist > d) { picks[k] = picks[k - 1]; --k; }
         picks[k].dist = d;
-        picks[k].center_dist = dc;
         picks[k].chunk = (uint16_t)c;
     }
-    if (n > v->max_draws) n = v->max_draws;
+    t->last.visible = n;
+    if (n > t->max_visible) t->max_visible = n;
+    if (n > v->max_draws) {
+        t->last.capped = n - v->max_draws;
+        t->capped_frames++;
+        n = v->max_draws;
+    }
 
-    const Mat4 proj = mat4_perspective(v->fov_deg, (float)width / (float)height, NEAR_PLANE_M, FAR_PLANE_M);
-    const Mat4 view = mat4_view_yaw_pitch(v->yaw_deg, v->pitch_deg, NULL);
-    const Mat4 vp = mat4_mul(&proj, &view);
     const float scale = 1.0f / MAP_POS_UNITS;
-
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glDisable(GL_CULL_FACE);                   /* skirts are seen from both sides */
@@ -104,11 +137,15 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
 
     for (int i = 0; i < n; ++i) {                /* near to far: early-Z friendly */
         const int c = picks[i].chunk;
-        const int lod = picks[i].center_dist < v->lod0_dist ? 0 : 1;   /* LOD by chunk centre */
-        const ChunkLod *l = &w->chunks[c].lod[lod];
         const float ox = (float)(c % MAP_CHUNK_COUNT) * MAP_CHUNK_M, oz = (float)(c / MAP_CHUNK_COUNT) * MAP_CHUNK_M;
+        const float dx = ox + MAP_CHUNK_M * 0.5f - v->cam[0], dz = oz + MAP_CHUNK_M * 0.5f - v->cam[2];
+        const float centre = sqrtf(dx * dx + dz * dz);
+        if (centre < TERRAIN_LOD0_IN) t->lod_state[c] = 0;            /* hysteresis */
+        else if (centre > TERRAIN_LOD0_OUT) t->lod_state[c] = 1;
+        const int lod = t->lod_state[c];
+        const ChunkLod *l = &w->chunks[c].lod[lod];
         const Mat4 m = mat4_translate_scale(ox - v->cam[0], -v->cam[1], oz - v->cam[2], scale);
-        const Mat4 mvp = mat4_mul(&vp, &m);
+        const Mat4 mvp = mat4_mul(&v->vp, &m);
         glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
         glUniform3f(t->u_cam, (v->cam[0] - ox) * MAP_POS_UNITS, v->cam[1] * MAP_POS_UNITS, (v->cam[2] - oz) * MAP_POS_UNITS);
         const char *base = (const char *)(uintptr_t)l->vb_offset;
@@ -126,5 +163,5 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     glDisableVertexAttribArray(ATTR_COLOR);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    glDisable(GL_DEPTH_TEST);                  /* the UI batch expects depth off */
+    glDisable(GL_DEPTH_TEST);
 }

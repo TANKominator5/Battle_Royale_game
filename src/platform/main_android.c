@@ -27,6 +27,7 @@
 
 #include "config.h"
 #include "core/frame_stats.h"
+#include "core/mat4.h"
 #include "core/pacer.h"
 #include "core/strbuf.h"
 #include "game/game.h"
@@ -543,7 +544,11 @@ static void app_draw_overlay(App *a)
     if (a->scene == SCENE_TERRAIN) {
         StrBuf s;
         sb_init(&s, a->scene_label, (int)sizeof a->scene_label);
-        sb_str(&s, "TERRAIN LOD0 "); sb_i32(&s, a->rend.terrain.last.lod0);
+        sb_str(&s, "TER D");    sb_i32(&s, a->rend.terrain.last.draws);
+        sb_str(&s, " VIS");     sb_i32(&s, a->rend.terrain.last.visible);
+        sb_char(&s, '/');        sb_i32(&s, a->rend.terrain.last.in_range);
+        sb_str(&s, " L0 ");     sb_i32(&s, a->rend.terrain.last.lod0);
+        sb_str(&s, " CAP");     sb_i32(&s, a->rend.terrain.capped_frames);
         sb_str(&s, " POS ");        sb_i32(&s, (int32_t)a->fly[0]);
         sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[1]);
         sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[2]);
@@ -641,16 +646,17 @@ static void app_frame(App *a)
         app_fly(a, (float)dt / 1.0e9f);
         TerrainView tv;
         tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
-        tv.yaw_deg = a->game.yaw_deg;
-        tv.pitch_deg = a->game.pitch_deg;
-        tv.fov_deg = controls_held(&a->controls, BTN_ADS) ? 40.0f : VIEW_FOV_DEG;
+        const float fov = controls_held(&a->controls, BTN_ADS) ? 40.0f : VIEW_FOV_DEG;
+        const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height, NEAR_PLANE_M, FAR_PLANE_M);
+        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg, a->game.pitch_deg, NULL);
+        tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = TERRAIN_VIEW_DIST;
-        tv.lod0_dist = TERRAIN_LOD0_DIST;
         tv.max_draws = TERRAIN_MAX_DRAWS;
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
 #endif
         terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height, a->rend.tex_ui, &a->rend.counters);
+        sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
         a->sub_cpu_n++;

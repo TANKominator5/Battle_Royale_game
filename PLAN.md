@@ -582,7 +582,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M17 | pickup, inventory, capacity, equip/drop/swap, prompt | 900 | 0 mallocs per frame; ≤ 0.1 ms | pickup flow |
 | M18 | HUD v1 + baked font in props.bin | 900 | ≤ 2 draws / ≤ 600 tris / ≤ 0.6 ms; legible at 427×240 | readability |
 | M19 | final controls, thumb zones, inventory panel. **2-touch rule:** every action works with ≤ 2 fingers (left = move, right = look/fire; FIRE look-drags; ADS and other actions are taps; sprint = stick at its edge, not a held button) | 900 | targets ≥ 64 px; 57 | ergonomics |
-| M20 | start screen, helicopter, flight path, Jump, auto-eject, flight checks | 900 | 57 in flight | jump timing |
+| M20 | start screen, helicopter, flight path, Jump, auto-eject, flight checks; **high-altitude view budget** (LOD1-only terrain, larger draw cap; M7 found 25 visible chunks at 86 m) | 900 | 57 in flight | jump timing |
 | M21 | freefall, parachute, landing, camera — **VC4** | 800 | 57; no frame > 50 ms | screenshot |
 | M22 | 5 weapons, hitscan, fire rate, spread, recoil, reload, ADS, flash, tracer | 1,300 | full-auto: 57; ≤ 0.2 ms | weapon feel |
 | M23 | damage, armour, hit marker, damage direction, meds, death | 1,000 | no FPS change; 0 mallocs | heal rules |
@@ -658,4 +658,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M4 | **done, GO, user-verified (no heating); budgets approved** (12k/60 typical + 18k/90 heavy, GPU ≤ 8 ms; 720×405 A/B at M8) | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
 | M5 | **done** (awaiting user phone test) | map load 9.5 ms (mmapped), validator self-test 6/6, error screen, reproducible bake (seed 1, 526,656 B) | `M5: baker skeleton, map.bin v1, loader` |
 | M6 | **done** (awaiting user phone test) | 57.4 FPS, 30 terrain draws, 8.1k tris, first frame 170 ms, PSS 4.8 MB; map.bin v2 3.28 MB | `M6: terrain chunk meshes, fly camera` |
-| M7–M32 | pending | | |
+| M7 | **done** (awaiting user phone test) | 57.4 FPS, 22 terrain draws / ~5.1k tris on foot, no cracks; cap bites only at altitude (drop phase gets its own view budget in M20) | `M7: culling, LOD hysteresis, fog, sky` |
+| M8–M32 | pending | | |

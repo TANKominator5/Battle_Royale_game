@@ -26,7 +26,8 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/test/m4_scene.c \
                     ../src/test/m4_bench.c \
                     ../src/world/map.c \
-                    ../src/render/terrain.c
+                    ../src/render/terrain.c \
+                    ../src/render/sky.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src $(LOCAL_PATH)/../shared
 
 # Cortex-A7: NEON + VFPv4 verified in /proc/cpuinfo (docs/device/).
