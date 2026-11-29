@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m2"
+#define GAME_VERSION  "0.0.1-m3"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -70,7 +70,44 @@
 #define DEV_LOAD_STEPS_MS        { 0, 10, 20 } /* CPU busy-load cycled by middle tap */
 #define DEV_LOAD_STEP_COUNT      3
 
-/* ---- M1/M2 test scene (fog sky, grass band, moving pacing bar) ---------- */
+/* ---- Input (M3) ---------------------------------------------------------- */
+#define INPUT_MAX_POINTERS       10     /* tracked touches; extra fingers are dropped */
+#define INPUT_QUEUE_LEN          64     /* down/up/cancel events between frames */
+
+/* ---- Controls layout, reference units 854x480 (PLAN.md section 8) ------- */
+/* Provisional until M19. Circles: centre x, y, radius. Rects: x, y, w, h.
+ * Touch targets >= 64 px (7.2 mm at 226 ppi). */
+#define CTRL_HIT_SLACK           8.0f   /* extra hit radius / margin */
+#define CTRL_JOY_ZONE_X1         380.0f /* joystick: x < X1 and y > Y0 */
+#define CTRL_JOY_ZONE_Y0         180.0f
+#define CTRL_JOY_RADIUS          70.0f
+#define CTRL_JOY_DEADZONE        0.12f
+#define CTRL_JOY_HINT_X          150.0f /* idle hint position */
+#define CTRL_JOY_HINT_Y          370.0f
+#define CTRL_FIRE                752.0f, 318.0f, 52.0f
+#define CTRL_ADS                 640.0f, 250.0f, 36.0f
+#define CTRL_RELOAD              652.0f, 410.0f, 36.0f
+#define CTRL_JUMP                790.0f, 428.0f, 36.0f
+#define CTRL_MED                 300.0f, 420.0f, 36.0f
+/* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
+#define CTRL_SLOT1               372.0f, 404.0f, 92.0f, 64.0f
+#define CTRL_SLOT2               468.0f, 404.0f, 92.0f, 64.0f
+#define CTRL_PICKUP              400.0f, 240.0f, 170.0f, 64.0f
+#define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
+#define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
+/* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
+#define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
+#define CTRL_DEV_Y               4.0f
+#define CTRL_DEV_W               86.0f
+#define CTRL_DEV_H               64.0f
+#define CTRL_DEV_GAP             3.0f
+#define LOOK_DEG_PER_UNIT        0.25f  /* look sensitivity: degrees per reference unit */
+#define LOOK_PITCH_LIMIT         60.0f
+
+/* ---- M1-M3 test scene (fog sky, grass band, moving pacing bar) ---------- */
+#define M3_PLAYER_SPEED          300.0f /* marker speed, reference units/s at full stick */
+#define M3_FOV_DEG               90.0f  /* horizontal FOV used to place the test "trees" */
+#define M3_TREE_COUNT            12
 #define M1_BAR_SPEED             0.5f   /* screen widths per second */
 #define M1_BAR_WIDTH_FRAC        0.04f  /* bounce margin (fraction of width) */
 #define M1_BAR_WIDTH_PX          6      /* drawn width in render pixels */

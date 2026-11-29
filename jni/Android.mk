@@ -11,6 +11,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/platform/devprops.c \
                     ../src/platform/log.c \
                     ../src/platform/memstat.c \
+                    ../src/platform/input.c \
                     ../src/core/frame_stats.c \
                     ../src/core/pacer.c \
                     ../src/core/strbuf.c \
@@ -20,7 +21,8 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/render/renderer.c \
                     ../src/ui/font.c \
                     ../src/ui/batch.c \
-                    ../src/ui/debug_overlay.c
+                    ../src/ui/debug_overlay.c \
+                    ../src/ui/controls.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src
 
 # Cortex-A7: NEON + VFPv4 verified in /proc/cpuinfo (docs/device/).

@@ -8,14 +8,7 @@
 
 #define C8(v) ((float)(v) / 255.0f)
 
-static void fill_rect(int32_t x, int32_t y, int32_t w, int32_t h, int r, int g, int b)
-{
-    glScissor(x, y, w, h);
-    glClearColor(C8(r), C8(g), C8(b), 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-}
-
-void render_frame(const GameState *g, float alpha, int32_t w, int32_t h)
+void render_frame(const GameState *g, float alpha, int32_t w, int32_t h, Batch *b)
 {
     glViewport(0, 0, w, h);
 
@@ -27,18 +20,42 @@ void render_frame(const GameState *g, float alpha, int32_t w, int32_t h)
     glClearStencil(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
+    /* 2. Grass below a horizon that moves with camera pitch. */
+    const float deg_px = (float)h / 90.0f;                     /* ~90 deg vertical span */
+    float horizon = M1_HORIZON_FRAC * (float)h + g->pitch_deg * deg_px;
+    if (horizon < 0.0f) horizon = 0.0f;
+    if (horizon > (float)h) horizon = (float)h;
     glEnable(GL_SCISSOR_TEST);
-
-    /* 2. Grass band below the horizon (#6F7B3F). GL's origin is bottom-left. */
-    const int32_t ground_h = (int32_t)((1.0f - M1_HORIZON_FRAC) * (float)h);
-    fill_rect(0, 0, w, ground_h, 0x6F, 0x7B, 0x3F);
-
-    /* 3. Pacing bar, interpolated between the last two sim states. Width is
-     *    fixed in render pixels, so lower resolutions look chunkier. */
-    const float x = g->bar_x_prev + (g->bar_x - g->bar_x_prev) * alpha;
-    fill_rect((int32_t)(x * (float)w), 0, M1_BAR_WIDTH_PX, h, 0xE8, 0xE4, 0xD8);
-
+    glScissor(0, 0, w, (int32_t)((float)h - horizon));         /* GL origin bottom-left */
+    glClearColor(C8(0x6F), C8(0x7B), C8(0x3F), 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
+
+    batch_set_canvas(b, (float)w, (float)h);
+
+    /* 3. "Trees": posts every 360/N degrees, placed by camera yaw. */
+    const float px_per_deg = (float)w / M3_FOV_DEG;
+    const float tw = (float)w * 0.018f, th = (float)h * 0.22f;
+    for (int i = 0; i < M3_TREE_COUNT; ++i) {
+        float rel = (float)i * (360.0f / M3_TREE_COUNT) - g->yaw_deg;
+        while (rel > 180.0f) rel -= 360.0f;
+        while (rel < -180.0f) rel += 360.0f;
+        if (rel < -M3_FOV_DEG * 0.6f || rel > M3_FOV_DEG * 0.6f) continue;
+        const float x = (float)w * 0.5f + rel * px_per_deg;
+        const uint32_t col = (i == 0) ? 0xA5532FFFu : 0x3E5A2AFFu;   /* post 0 = "north" */
+        batch_rect(b, x - tw * 0.5f, horizon - th, tw, th, col);
+    }
+
+    /* 4. Joystick marker, interpolated; orange while FIRE is held, bigger on jump. */
+    const float kx = (float)w / DISPLAY_REF_W, ky = (float)h / DISPLAY_REF_H;
+    const float mx = (g->px_prev + (g->px - g->px_prev) * alpha) * kx;
+    const float my = (g->py_prev + (g->py - g->py_prev) * alpha) * ky;
+    const float ms = (g->jump_t > 0.0f ? 34.0f : 22.0f) * kx;
+    batch_rect(b, mx - ms * 0.5f, my - ms * 0.5f, ms, ms, g->firing ? 0xFF9A3CFFu : 0x202326FFu);
+
+    /* 5. Pacing bar (width fixed in render pixels: chunkier at low res). */
+    const float bx = (g->bar_x_prev + (g->bar_x - g->bar_x_prev) * alpha) * (float)w;
+    batch_rect(b, bx, 0.0f, (float)M1_BAR_WIDTH_PX, (float)h, 0xE8E4D8FFu);
 }
 
 void render_end_frame(const GlCaps *caps)

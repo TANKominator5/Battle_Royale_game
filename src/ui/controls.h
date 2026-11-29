@@ -1,0 +1,80 @@
+/*
+ * Survive Royale - touch controls on top of the input layer.
+ *
+ * Ownership: a finger is claimed at touch-down by the first thing it hits,
+ * in priority order: visible buttons (with CTRL_HIT_SLACK), then the
+ * floating joystick zone (lower-left), then the look pad (everything else).
+ * It stays with that owner until it lifts, even if it slides out of the zone.
+ *
+ * Buttons react on PRESS (edge flags + masks), report held state, and can
+ * also act as a look pad while held (FIRE: aim while shooting).
+ * All layout is in reference units (854x480); drawing converts to render pixels.
+ */
+#ifndef SR_CONTROLS_H
+#define SR_CONTROLS_H
+
+#include <stdint.h>
+
+#include "platform/input.h"
+#include "ui/batch.h"
+
+typedef enum ButtonId {
+    BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED,
+    BTN_SLOT1, BTN_SLOT2, BTN_PICKUP, BTN_BAG, BTN_PAUSE,
+    BTN_DEV_RES, BTN_DEV_PACE, BTN_DEV_LOAD, BTN_DEV_VIZ,
+    BTN_COUNT
+} ButtonId;
+
+_Static_assert(BTN_COUNT <= 32, "button masks are 32-bit");
+
+enum { BTN_SHAPE_CIRCLE = 0, BTN_SHAPE_RECT = 1 };
+
+typedef struct UiButton {
+    uint8_t  shape;
+    uint8_t  look_drag;            /* finger on this button also drives look */
+    uint8_t  visible;
+    uint8_t  dev;                  /* dev tool (different tint) */
+    float    x, y, w, h;           /* rect: x,y,w,h. circle: centre x,y and radius w */
+    char     label[12];
+    char     value[12];            /* optional second line */
+    uint32_t owner;                /* touch serial, 0 = free */
+    float    last_x, last_y;       /* look-drag tracking */
+} UiButton;
+
+typedef struct Joystick {
+    uint32_t owner;
+    float    base_x, base_y;
+    float    knob_x, knob_y;
+    float    out_x, out_y;         /* -1..1 after deadzone */
+} Joystick;
+
+typedef struct LookPad {
+    uint32_t owner;
+    float    last_x, last_y;
+} LookPad;
+
+typedef struct Controls {
+    UiButton btn[BTN_COUNT];
+    Joystick stick;
+    LookPad  look;
+    float    look_dx, look_dy;     /* reference units moved this frame */
+    uint32_t pressed_mask;         /* buttons pressed this frame */
+    uint32_t released_mask;        /* buttons released this frame */
+    uint32_t held_mask;            /* buttons currently held */
+} Controls;
+
+void controls_init(Controls *c, int show_dev);
+
+/* Consumes queued touch events and updates drags. Call once per frame. */
+void controls_update(Controls *c, InputState *in);
+
+/* Drops all ownership (e.g. after input_cancel_all was processed). */
+void controls_reset(Controls *c);
+
+/* Draws into the batch in render-pixel space (w x h). viz = debug view. */
+void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, const InputState *in);
+
+static inline int controls_pressed(const Controls *c, ButtonId id) { return (int)((c->pressed_mask >> id) & 1u); }
+static inline int controls_held(const Controls *c, ButtonId id)    { return (int)((c->held_mask >> id) & 1u); }
+
+#endif /* SR_CONTROLS_H */

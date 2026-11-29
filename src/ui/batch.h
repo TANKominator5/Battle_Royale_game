@@ -59,6 +59,10 @@ void batch_set_canvas(Batch *b, float w, float h);   /* flushes pending quads if
 void batch_rect(Batch *b, float x, float y, float w, float h, uint32_t rgba);
 void batch_textured(Batch *b, float x, float y, float w, float h,
                     float tx0, float ty0, float tx1, float ty1, uint32_t rgba);
+/* Anti-aliased disc or ring (SHAPE_DISC / SHAPE_RING) centred at (cx, cy). */
+void batch_shape(Batch *b, int shape, float cx, float cy, float radius, uint32_t rgba);
+/* 1-unit-thick rectangle outline drawn with four quads. */
+void batch_outline(Batch *b, float x, float y, float w, float h, float t, uint32_t rgba);
 /* Built-in font; `scale` = canvas units per font pixel. Returns the end x. */
 float batch_text(Batch *b, float x, float y, float scale, uint32_t rgba, const char *text);
 float batch_text_width(float scale, const char *text);

@@ -71,7 +71,7 @@ foreach ($c in @('INIT_WINDOW', 'TERM_WINDOW', 'PAUSE', 'RESUME', 'GAINED_FOCUS'
 }
 $surfaces = @($ours | Where-Object { $_ -match 'surface \d+x\d+ \(requested' }).Count
 $eglErrors = @($ours | Where-Object { $_ -match 'failed|context lost' }).Count
-$lastPerf = $ours | Where-Object { $_ -match "/${PerfTag}\s*\(" } | Select-Object -Last 1
+$lastPerf = $ours | Where-Object { $_ -match "/${PerfTag}\s*\(" -and $_ -match 'fps \d' } | Select-Object -Last 1
 $focus = (Invoke-Shell 'dumpsys window windows') | Where-Object { $_ -match 'mCurrentFocus' } | Select-Object -First 1
 
 Write-Host ''

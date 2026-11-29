@@ -45,7 +45,7 @@ Record approvals in `docs/decisions.md` with the date.
 ## Toolchain (pinned in scripts/env.ps1)
 NDK r26d (26.3.11579264) · build-tools 34.0.0 (aapt v1) · android-33 jar · JDK 17 (**not** the Java 8 on PATH) · MSVC 2022 x64 for the baker · Windows PowerShell 5.1 scripts, **ASCII only**. Under `$ErrorActionPreference='Stop'`, run native tools through `Invoke-Tool` / `Get-ToolOutput` (PS 5.1 turns redirected stderr into terminating errors). PowerShell `-and`/`-or` share one precedence level, so always parenthesise. The phone's logcat ring buffer is 256 KB: stream long tests to a file. Pass git commit messages with `-F <file>`, not stdin.
 
-Test scripts: `pacing_test.ps1` (pacing/resolution matrix), `lifecycle_test.ps1` (lifecycle stress). Dev overrides via `adb shell setprop debug.sr.{res,swap,pace,load,ptime}`; empty = default. Release builds ignore them.
+Test scripts: `pacing_test.ps1` (pacing/resolution matrix), `lifecycle_test.ps1` (lifecycle stress), `touch_test.ps1` (multitouch injection via `tools/touch_inject`, a host test tool that is never put in the APK). Touch input goes through `platform/input` (pointer table, event queue, stale reconciliation) and `ui/controls` (ownership); nothing else reads AInputEvent. Dev overrides via `adb shell setprop debug.sr.{res,swap,pace,load,ptime}`; empty = default. Release builds ignore them.
 
 ## Privacy
 The repo may be public. Never commit device serials, IMEIs, account data or other apps' names. `scripts/devinfo.ps1` allow-lists and redacts.

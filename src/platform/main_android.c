@@ -27,6 +27,7 @@
 #include "config.h"
 #include "core/frame_stats.h"
 #include "core/pacer.h"
+#include "core/strbuf.h"
 #include "game/game.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
@@ -34,8 +35,10 @@
 #include "platform/gl_info.h"
 #include "platform/log.h"
 #include "platform/memstat.h"
+#include "platform/input.h"
 #include "render/frame.h"
 #include "render/renderer.h"
+#include "ui/controls.h"
 #include "ui/debug_overlay.h"
 
 /* Runtime setters used by dev tools now and by adaptive quality (M28). */
@@ -50,6 +53,13 @@ typedef struct App {
     Pacer      pacer;
     FrameStats stats;               /* PERF log window (5 s) */
     GameState  game;
+    GameInput  gin;                 /* edges latched until a sim step consumes them */
+    InputState input;
+    Controls   controls;
+    int        viz;                 /* touch debug view */
+    int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
+    uint32_t   in_cpu_n;
+    float      in_ms;
 
     int has_window, focused, resumed;
     int res_index;                  /* ladder index, -1 = custom */
@@ -164,6 +174,8 @@ static int app_create_surface(App *a)
         LOGE("surface creation failed (requested %dx%d)", a->res_w, a->res_h);
         return 0;
     }
+    /* Touch arrives in window pixels whatever the buffer size (M1). */
+    input_set_screen(&a->input, a->egl.window_w, a->egl.window_h);
     if (!a->caps_valid) {
         gl_caps_query(&a->caps);
         gl_caps_log(&a->caps);
@@ -278,25 +290,59 @@ static void app_poll_devprops(App *a, int64_t now)
 #endif
 }
 
-/* Left third: cycle resolution ladder. Middle: cycle CPU load. Right: full/half. */
-static void app_dev_tap(App *a, float x, float y)
+/* Dev buttons act on PRESS (M2 lesson: toggle-on-release looked broken). */
+static void app_dev_buttons(App *a)
 {
-    const float fx = x / (float)DISPLAY_REF_W;
-    LOGI("tap at (%.0f, %.0f) raw; surface %dx%d", x, y, a->egl.width, a->egl.height);
-    if (fx < 0.333f) {
+    Controls *c = &a->controls;
+    if (controls_pressed(c, BTN_DEV_RES)) {
         int i = a->res_index < 0 ? RES_DEFAULT_INDEX : a->res_index;
         i = (i + 1) % RES_LADDER_COUNT;
         app_set_resolution(a, k_ladder[i][0], k_ladder[i][1], i);
-    } else if (fx < 0.667f) {
+    }
+    if (controls_pressed(c, BTN_DEV_PACE))
+        app_set_pace(a, a->pacer.mode == PACE_HALF ? PACE_FULL : PACE_HALF);
+    if (controls_pressed(c, BTN_DEV_LOAD)) {
         a->load_index = (a->load_index + 1) % DEV_LOAD_STEP_COUNT;
         a->load_ms = k_load_steps[a->load_index];
         LOGI("dev CPU load -> %d ms/frame", a->load_ms);
         app_reset_timing(a);
-    } else {
-        app_set_pace(a, a->pacer.mode == PACE_HALF ? PACE_FULL : PACE_HALF);
     }
+    if (controls_pressed(c, BTN_DEV_VIZ)) {
+        a->viz = !a->viz;
+        LOGI("touch debug view -> %s", a->viz ? "on" : "off");
+    }
+
+    /* State shown on the buttons themselves. */
+    StrBuf s;
+    sb_init(&s, c->btn[BTN_DEV_RES].value, (int)sizeof c->btn[BTN_DEV_RES].value);
+    sb_i32(&s, a->egl.width);
+    sb_init(&s, c->btn[BTN_DEV_PACE].value, (int)sizeof c->btn[BTN_DEV_PACE].value);
+    sb_str(&s, a->pacer.mode == PACE_HALF ? "HALF" : "FULL");
+    sb_init(&s, c->btn[BTN_DEV_LOAD].value, (int)sizeof c->btn[BTN_DEV_LOAD].value);
+    sb_i32(&s, a->load_ms);
+    sb_init(&s, c->btn[BTN_DEV_VIZ].value, (int)sizeof c->btn[BTN_DEV_VIZ].value);
+    sb_str(&s, a->viz ? "ON" : "OFF");
 }
 #endif
+
+/* Touch -> controls -> game input. Runs once per rendered frame. */
+static void app_update_input(App *a)
+{
+    const int64_t c0 = clock_thread_cpu_ns();
+    controls_update(&a->controls, &a->input);
+#if SR_DEV_TOOLS
+    app_dev_buttons(a);
+#endif
+    const Controls *c = &a->controls;
+    a->gin.move_x = c->stick.out_x;
+    a->gin.move_y = c->stick.out_y;
+    a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+    if (controls_pressed(c, BTN_JUMP)) a->gin.jump_pressed = 1;   /* latched */
+    game_apply_look(&a->game, c->look_dx, c->look_dy);            /* per frame: low latency */
+
+    a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
+    a->in_cpu_n++;
+}
 
 /* ---- Frame ------------------------------------------------------------------ */
 
@@ -317,6 +363,10 @@ static void app_log_perf(App *a, int64_t now)
          a->egl.width, a->egl.height, a->swap_interval, pacer_mode_str(a->pacer.mode),
          (a->pacer.mode == PACE_HALF && a->pacer.use_present_time && a->egl.presentation_time) ? "+pt" : "",
          a->load_ms, ns_to_ms(a->pacer.period_ns));
+    const InputStats *is = &a->input.stats;
+    LOGP("input: active %d max %u | motion %u downs %u ups %u cancels %u stale %u dropped %u",
+         input_active_count(&a->input), is->max_active, is->motion_events,
+         is->downs, is->ups, is->cancels, is->stale, is->dropped);
 
     /* Refine the vsync estimate from clean full-rate windows. */
     if (a->pacer.mode == PACE_FULL && a->swap_interval == 1 && a->load_ms == 0 &&
@@ -351,10 +401,10 @@ static void app_draw_overlay(App *a)
     info.rss_kb = a->mem.rss_kb;
     info.overlay_ms = a->ovl_ms;
     info.overlay_max_ms = a->ovl_max_ms;
+    info.input_ms = a->in_ms;
     info.font_test = a->font_test;
 
     debug_overlay_draw(&a->rend.batch, &info, a->egl.width, a->egl.height);
-    batch_flush(&a->rend.batch, &a->rend.counters);
 
     const int64_t spent = clock_thread_cpu_ns() - c0;
     a->ovl_cpu_acc_ns += spent;
@@ -372,6 +422,11 @@ static void app_frame(App *a)
     const int64_t t_start = pacer_wait(&a->pacer);
     const int64_t cpu_start = clock_thread_cpu_ns();
 
+    app_update_input(a);
+#if SR_DEV_TOOLS
+    if (!app_is_active(a)) return;      /* a dev button may have recreated the surface and failed */
+#endif
+
     /* Fixed-step simulation with accumulator. */
     int64_t dt = t_start - a->sim_prev_ns;
     a->sim_prev_ns = t_start;
@@ -380,7 +435,8 @@ static void app_frame(App *a)
     a->sim_acc_ns += dt;
     int steps = 0;
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
-        game_step(&a->game, (float)SIM_DT_NS / 1.0e9f);
+        game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
+        a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
     }
@@ -395,11 +451,15 @@ static void app_frame(App *a)
     }
 #endif
 
+    /* One batch for everything after the clears: scene quads, controls,
+     * debug view and overlay -> a single draw call. */
     renderer_frame_begin(&a->rend);
-    render_frame(&a->game, alpha, a->egl.width, a->egl.height);
+    render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
+    controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
 #if FEATURE_PERF_OVERLAY
     if (a->rend.ready) app_draw_overlay(a);
 #endif
+    batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);
 
     const int64_t t_swap = clock_now_ns();
@@ -427,6 +487,9 @@ static void app_frame(App *a)
         a->ovl_cpu_acc_ns = 0;
         a->ovl_cpu_n = 0;
         a->ovl_cpu_max_ns = 0;
+        a->in_ms = a->in_cpu_n ? ns_to_ms(a->in_cpu_acc_ns) / (float)a->in_cpu_n : 0.0f;
+        a->in_cpu_acc_ns = 0;
+        a->in_cpu_n = 0;
         frame_stats_new_window(&a->ostats, t_done);
     }
 #endif
@@ -476,6 +539,18 @@ static const char *cmd_name(int32_t cmd)
     }
 }
 
+/* Focus/window loss: Android may never deliver the UP, so release every touch
+ * now and let the controls drop ownership immediately. */
+static void app_release_touches(App *a)
+{
+    if (input_active_count(&a->input) == 0) return;
+    input_cancel_all(&a->input, clock_now_ns());
+    controls_update(&a->controls, &a->input);
+    controls_reset(&a->controls);
+    a->gin.move_x = a->gin.move_y = 0.0f;
+    a->gin.fire_held = 0;
+}
+
 static void on_app_cmd(struct android_app *android, int32_t cmd)
 {
     App *a = (App *)android->userData;
@@ -488,6 +563,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_TERM_WINDOW:
         a->has_window = 0;
+        app_release_touches(a);
         egl_surface_destroy(&a->egl);     /* context and GL objects are kept */
         break;
     case APP_CMD_GAINED_FOCUS:
@@ -496,6 +572,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_LOST_FOCUS:
         a->focused = 0;
+        app_release_touches(a);           /* e.g. notification shade: no UP will come */
         break;
     case APP_CMD_RESUME:
         a->resumed = 1;
@@ -503,6 +580,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_PAUSE:
         a->resumed = 0;
+        app_release_touches(a);
         log_self_memory("pause");
         break;
     case APP_CMD_CONFIG_CHANGED:
@@ -532,16 +610,7 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
             LOGI("back pressed: finishing (pause menu arrives in a later milestone)");
         return 0;   /* system default: back finishes the activity */
     }
-    if (type == AINPUT_EVENT_TYPE_MOTION) {
-#if SR_DEV_TOOLS
-        const int32_t action = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK;
-        if (action == AMOTION_EVENT_ACTION_UP && AMotionEvent_getPointerCount(e) == 1)
-            app_dev_tap(a, AMotionEvent_getX(e, 0), AMotionEvent_getY(e, 0));
-#else
-        (void)a;
-#endif
-        return 1;
-    }
+    if (type == AINPUT_EVENT_TYPE_MOTION) return input_on_motion(&a->input, e);
     return 0;
 }
 
@@ -564,6 +633,8 @@ void android_main(struct android_app *android)
     pacer_init(&a->pacer, PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL, VSYNC_PERIOD_NS_DEFAULT);
     frame_stats_init(&a->stats, PERF_LOG_PERIOD_NS, a->t_start_ns);
     game_reset(&a->game);
+    input_init(&a->input);
+    controls_init(&a->controls, SR_DEV_TOOLS);
 #if FEATURE_PERF_OVERLAY
     frame_stats_init(&a->ostats, OVERLAY_WINDOW_NS, a->t_start_ns);
     memstat_init(&a->mem);

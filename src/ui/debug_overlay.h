@@ -22,6 +22,7 @@ typedef struct OverlayInfo {
     uint32_t     pss_kb, swap_kb, rss_kb;
     float        overlay_ms;       /* thread CPU of overlay + memstat, window avg */
     float        overlay_max_ms;   /* ... window max */
+    float        input_ms;         /* input handlers + controls update, window avg */
     int          font_test;        /* dev: also draw every printable character */
 } OverlayInfo;
 

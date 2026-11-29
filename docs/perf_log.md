@@ -100,3 +100,23 @@ Investigated with a raw-touch capture (`adb shell getevent -lt` + game log): **2
 2. Each tap flips FULL↔HALF, so a follow-up press 1–2.5 s later flipped it back.
 Fix in M3: dev controls become labelled on-screen buttons that react on press and show their state.
 Touch facts for M3: quick taps last 74–119 ms, deliberate presses 1.2–2.6 s; the raw panel is portrait 480×854 and Android maps it to landscape 854×480.
+
+## M3 — multitouch input layer, controls, debug view (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate | 57 FPS | **57.42 FPS, 126/126** consecutive-vsync presents with controls + overlay (1 draw, 412–526 tris) | ✅ |
+| Input CPU (handlers + controls update, thread time) | ≤ 0.2 ms | **0.01–0.02 ms** per frame | ✅ |
+| Stuck pointers after 100 multitouch cycles | 0 | **0**. `touch_test.ps1` seed 42: 100 random 1–5-finger gestures (edge starts, lift-all and one-by-one lifts, fast taps) = 277 contacts → **277 downs, 277 ups, 0 stale, 0 dropped, 0 active** | ✅ |
+| Max simultaneous (injected) | — | **10 tracked** (INPUT_MAX_POINTERS). The real panel limit must be checked by hand | ✅ |
+| Focus loss mid-touch | no stuck | HOME with 3 fingers held → 3 cancels on PAUSE, 0 active after return | ✅ |
+| Lifecycle stress | no crash | `lifecycle_test.ps1` PASS (21 cycles, 12 surface rebuilds, 0 errors) | ✅ |
+| PSS | — | 4.0–4.2 MB | ✅ |
+
+Details:
+- **Test method:** `tools/touch_inject` (host test tool, never in the APK) writes multitouch protocol-A reports into `/dev/input/event2` (the adb shell user is in the `input` group). Injected touches therefore go through kernel → InputReader → app like real fingers.
+- **Input design:** fixed 10-slot pointer table plus an ordered down/up/cancel queue with per-touch serials. Stale reconciliation: every motion event lists all down pointers, so a missing one is released. Cancel-all on PAUSE, LOST_FOCUS, TERM_WINDOW.
+- **Controls:** buttons react on press (dev toggles verified: PACE changes 0.7 s into a 1.5 s hold), floating joystick (radius 70, deadzone 0.12), look-drag (0.25°/ref unit), FIRE also look-drags. One shared atlas (font + anti-aliased disc/ring), so everything stays in one draw call.
+- **Layout fix vs PLAN §8:** slots 1/2 overlapped RELOAD and PICK UP overlapped FIRE/ADS, so slots moved to x 372/468 and PICK UP to (400, 240, 170×64).
+- **Observation for M28:** one half-rate sample read 2/122/2 instead of 0/126/0 (app-side misses 0). Possibly the desired-present phase sits near a vsync boundary; anchor half-rate present times to the vsync phase in M28.
+- Screenshots: `docs/shots/M3_controls.png`, `M3_viz_joystick.png`, `M3_pace_during_hold.png`.

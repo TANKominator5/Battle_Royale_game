@@ -133,6 +133,24 @@ void batch_textured(Batch *b, float x, float y, float w, float h,
               to_unorm16(tx1 / b->tex_w), to_unorm16(ty1 / b->tex_h), rgba);
 }
 
+void batch_shape(Batch *b, int shape, float cx, float cy, float radius, uint32_t rgba)
+{
+    float x0, y0, x1, y1;
+    font_shape_rect(shape, &x0, &y0, &x1, &y1);
+    /* The texture's shape spans SHAPE_SIZE with a 2 px margin; scale the quad
+     * so the visible edge lands on `radius`. */
+    const float half = radius * (SHAPE_SIZE * 0.5f) / (SHAPE_SIZE * 0.5f - 2.0f);
+    batch_textured(b, cx - half, cy - half, 2.0f * half, 2.0f * half, x0, y0, x1, y1, rgba);
+}
+
+void batch_outline(Batch *b, float x, float y, float w, float h, float t, uint32_t rgba)
+{
+    batch_rect(b, x, y, w, t, rgba);
+    batch_rect(b, x, y + h - t, w, t, rgba);
+    batch_rect(b, x, y + t, t, h - 2.0f * t, rgba);
+    batch_rect(b, x + w - t, y + t, t, h - 2.0f * t, rgba);
+}
+
 float batch_text_width(float scale, const char *text)
 {
     return (float)strlen(text) * FONT_ADVANCE * scale;

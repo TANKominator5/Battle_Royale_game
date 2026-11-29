@@ -6,9 +6,12 @@
  * texture once at GL init. M18 replaces it with a baked font in props.bin,
  * after which no texture is generated at runtime.
  *
- * Texture: FONT_TEX_W x FONT_TEX_H, GL_LUMINANCE_ALPHA, 16x6 cells of 8x8 px.
- * Glyph pixels sit at (cell + 1, cell + 1); cell 95 is solid white (for
- * untextured quads), so text and rectangles share one texture and one draw.
+ * Texture: FONT_TEX_W x FONT_TEX_H, GL_LUMINANCE_ALPHA.
+ *   rows 0..47:  16x6 cells of 8x8 px; glyph pixels at (cell + 1, cell + 1);
+ *                cell 95 is solid white (untextured quads)
+ *   rows 64..127: anti-aliased shapes for controls (M3): disc and ring,
+ *                SHAPE_SIZE px each
+ * Text, rectangles and control shapes share one texture and one draw call.
  */
 #ifndef SR_FONT_H
 #define SR_FONT_H
@@ -16,7 +19,10 @@
 #include <stdint.h>
 
 #define FONT_TEX_W      128
-#define FONT_TEX_H      64
+#define FONT_TEX_H      128
+#define SHAPE_SIZE      64
+
+enum { SHAPE_DISC = 0, SHAPE_RING = 1 };
 #define FONT_CELL       8
 #define FONT_GLYPH_W    5
 #define FONT_GLYPH_H    7
@@ -31,5 +37,8 @@ void font_glyph_rect(char c, int *x0, int *y0, int *x1, int *y1);
 
 /* Texel coordinates of the centre of the solid white cell. */
 void font_white_texel(float *u, float *v);
+
+/* Texel rectangle of a control shape (SHAPE_DISC / SHAPE_RING). */
+void font_shape_rect(int shape, float *x0, float *y0, float *x1, float *y1);
 
 #endif /* SR_FONT_H */

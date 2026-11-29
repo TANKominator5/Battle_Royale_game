@@ -1,0 +1,317 @@
+/* Survive Royale - touch controls (see controls.h). */
+#include "ui/controls.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "config.h"
+#include "core/strbuf.h"
+#include "ui/font.h"
+
+/* ---- Layout ----------------------------------------------------------------- */
+
+static void set_circle(UiButton *b, const char *label, float cx, float cy, float r)
+{
+    b->shape = BTN_SHAPE_CIRCLE;
+    b->x = cx; b->y = cy; b->w = r; b->h = r;
+    strncpy(b->label, label, sizeof b->label - 1);
+    b->visible = 1;
+}
+
+static void set_rect(UiButton *b, const char *label, float x, float y, float w, float h)
+{
+    b->shape = BTN_SHAPE_RECT;
+    b->x = x; b->y = y; b->w = w; b->h = h;
+    strncpy(b->label, label, sizeof b->label - 1);
+    b->visible = 1;
+}
+
+#define CIRCLE(b, label, args) set_circle(b, label, args)
+#define RECT(b, label, args)   set_rect(b, label, args)
+
+void controls_init(Controls *c, int show_dev)
+{
+    memset(c, 0, sizeof *c);
+    CIRCLE(&c->btn[BTN_FIRE],   "FIRE",   CTRL_FIRE);
+    CIRCLE(&c->btn[BTN_ADS],    "ADS",    CTRL_ADS);
+    CIRCLE(&c->btn[BTN_RELOAD], "R",      CTRL_RELOAD);
+    CIRCLE(&c->btn[BTN_JUMP],   "JUMP",   CTRL_JUMP);
+    CIRCLE(&c->btn[BTN_MED],    "MED",    CTRL_MED);
+    RECT(&c->btn[BTN_SLOT1],    "1",      CTRL_SLOT1);
+    RECT(&c->btn[BTN_SLOT2],    "2",      CTRL_SLOT2);
+    RECT(&c->btn[BTN_PICKUP],   "PICK UP", CTRL_PICKUP);
+    RECT(&c->btn[BTN_BAG],      "BAG",    CTRL_BAG);
+    RECT(&c->btn[BTN_PAUSE],    "II",     CTRL_PAUSE);
+    c->btn[BTN_FIRE].look_drag = 1;
+    c->btn[BTN_PICKUP].visible = 0;           /* contextual: shown when loot is near (M17) */
+
+    static const char *const dev_labels[4] = { "RES", "PACE", "LOAD", "VIZ" };
+    for (int i = 0; i < 4; ++i) {
+        UiButton *b = &c->btn[BTN_DEV_RES + i];
+        set_rect(b, dev_labels[i], CTRL_DEV_X0 + (float)i * (CTRL_DEV_W + CTRL_DEV_GAP),
+                 CTRL_DEV_Y, CTRL_DEV_W, CTRL_DEV_H);
+        b->dev = 1;
+        b->visible = (uint8_t)(show_dev != 0);
+    }
+}
+
+/* ---- Hit testing -------------------------------------------------------------- */
+
+static int button_hit(const UiButton *b, float x, float y)
+{
+    if (!b->visible) return 0;
+    if (b->shape == BTN_SHAPE_CIRCLE) {
+        const float dx = x - b->x, dy = y - b->y, r = b->w + CTRL_HIT_SLACK;
+        return dx * dx + dy * dy <= r * r;
+    }
+    return x >= b->x - CTRL_HIT_SLACK && x <= b->x + b->w + CTRL_HIT_SLACK &&
+           y >= b->y - CTRL_HIT_SLACK && y <= b->y + b->h + CTRL_HIT_SLACK;
+}
+
+static int in_joy_zone(float x, float y)
+{
+    return x < CTRL_JOY_ZONE_X1 && y > CTRL_JOY_ZONE_Y0;
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+static void stick_set_knob(Joystick *s, float x, float y)
+{
+    float dx = x - s->base_x, dy = y - s->base_y;
+    const float d = sqrtf(dx * dx + dy * dy);
+    if (d > CTRL_JOY_RADIUS) {
+        dx *= CTRL_JOY_RADIUS / d;
+        dy *= CTRL_JOY_RADIUS / d;
+    }
+    s->knob_x = s->base_x + dx;
+    s->knob_y = s->base_y + dy;
+    const float mag = (d > CTRL_JOY_RADIUS ? CTRL_JOY_RADIUS : d) / CTRL_JOY_RADIUS;
+    if (mag < CTRL_JOY_DEADZONE || d <= 0.0f) {
+        s->out_x = s->out_y = 0.0f;
+    } else {
+        const float scaled = (mag - CTRL_JOY_DEADZONE) / (1.0f - CTRL_JOY_DEADZONE);
+        s->out_x = dx / (mag * CTRL_JOY_RADIUS) * scaled;
+        s->out_y = dy / (mag * CTRL_JOY_RADIUS) * scaled;
+    }
+}
+
+/* ---- Update --------------------------------------------------------------------- */
+
+static void on_down(Controls *c, const TouchEvent *ev)
+{
+    for (int i = BTN_COUNT - 1; i >= 0; --i) {             /* dev row first, then game buttons */
+        UiButton *b = &c->btn[i];
+        if (!button_hit(b, ev->x, ev->y)) continue;
+        if (b->owner == 0) {
+            b->owner = ev->serial;
+            b->last_x = ev->x;
+            b->last_y = ev->y;
+            c->pressed_mask |= 1u << i;
+        }
+        return;   /* a second finger on a held button is swallowed, never leaks to look */
+    }
+    if (in_joy_zone(ev->x, ev->y)) {
+        if (c->stick.owner == 0) {
+            c->stick.owner = ev->serial;
+            c->stick.base_x = clampf(ev->x, CTRL_JOY_RADIUS, DISPLAY_REF_W - CTRL_JOY_RADIUS);
+            c->stick.base_y = clampf(ev->y, CTRL_JOY_RADIUS, DISPLAY_REF_H - CTRL_JOY_RADIUS);
+            stick_set_knob(&c->stick, ev->x, ev->y);
+        }
+        return;
+    }
+    if (c->look.owner == 0) {
+        c->look.owner = ev->serial;
+        c->look.last_x = ev->x;
+        c->look.last_y = ev->y;
+    }
+}
+
+static void on_up(Controls *c, const TouchEvent *ev)
+{
+    for (int i = 0; i < BTN_COUNT; ++i) {
+        UiButton *b = &c->btn[i];
+        if (b->owner != ev->serial) continue;
+        if (b->look_drag) {
+            c->look_dx += ev->x - b->last_x;
+            c->look_dy += ev->y - b->last_y;
+        }
+        b->owner = 0;
+        c->released_mask |= 1u << i;
+        return;
+    }
+    if (c->stick.owner == ev->serial) {
+        c->stick.owner = 0;
+        c->stick.out_x = c->stick.out_y = 0.0f;
+        return;
+    }
+    if (c->look.owner == ev->serial) {
+        c->look_dx += ev->x - c->look.last_x;
+        c->look_dy += ev->y - c->look.last_y;
+        c->look.owner = 0;
+    }
+}
+
+void controls_update(Controls *c, InputState *in)
+{
+    c->pressed_mask = 0;
+    c->released_mask = 0;
+    c->look_dx = c->look_dy = 0.0f;
+
+    TouchEvent ev;
+    while (input_pop(in, &ev)) {
+        if (ev.type == TOUCH_DOWN) on_down(c, &ev);
+        else on_up(c, &ev);                    /* UP and CANCEL both release */
+    }
+
+    /* Continuous drags from current positions. A missing pointer here means
+     * its release is still to come; ownership is only dropped by events. */
+    const TouchPointer *p;
+    if (c->stick.owner && (p = input_find(in, c->stick.owner)) != NULL)
+        stick_set_knob(&c->stick, p->x, p->y);
+    if (c->look.owner && (p = input_find(in, c->look.owner)) != NULL) {
+        c->look_dx += p->x - c->look.last_x;
+        c->look_dy += p->y - c->look.last_y;
+        c->look.last_x = p->x;
+        c->look.last_y = p->y;
+    }
+    c->held_mask = 0;
+    for (int i = 0; i < BTN_COUNT; ++i) {
+        UiButton *b = &c->btn[i];
+        if (!b->owner) continue;
+        c->held_mask |= 1u << i;
+        if (b->look_drag && (p = input_find(in, b->owner)) != NULL) {
+            c->look_dx += p->x - b->last_x;
+            c->look_dy += p->y - b->last_y;
+            b->last_x = p->x;
+            b->last_y = p->y;
+        }
+    }
+}
+
+void controls_reset(Controls *c)
+{
+    for (int i = 0; i < BTN_COUNT; ++i) c->btn[i].owner = 0;
+    c->stick.owner = 0;
+    c->stick.out_x = c->stick.out_y = 0.0f;
+    c->look.owner = 0;
+    c->held_mask = 0;
+}
+
+/* ---- Drawing ------------------------------------------------------------------- */
+
+#define COL_FILL       0xFFFFFF26u
+#define COL_FILL_HELD  0xFFFFFF80u
+#define COL_EDGE       0xFFFFFFB0u
+#define COL_TEXT       0xFFFFFFE6u
+#define COL_DEV_FILL   0xE0A03040u
+#define COL_DEV_HELD   0xE0A030C0u
+#define COL_DEV_EDGE   0xF2C14EE0u
+
+typedef struct Px { float kx, ky, ts; } Px;    /* reference -> pixel scale, text scale */
+
+static void draw_label(Batch *b, const Px *px, float cx, float cy, const char *l1, const char *l2, uint32_t col)
+{
+    const float lh = FONT_LINE_H * px->ts;
+    const int two = l2 && l2[0];
+    float y = cy * px->ky - (two ? lh : lh * 0.5f) + px->ts;
+    batch_text(b, cx * px->kx - batch_text_width(px->ts, l1) * 0.5f, y, px->ts, col, l1);
+    if (two) {
+        y += lh;
+        batch_text(b, cx * px->kx - batch_text_width(px->ts, l2) * 0.5f, y, px->ts, col, l2);
+    }
+}
+
+static void draw_button(Batch *b, const Px *px, const UiButton *u)
+{
+    const int held = u->owner != 0;
+    const uint32_t fill = u->dev ? (held ? COL_DEV_HELD : COL_DEV_FILL) : (held ? COL_FILL_HELD : COL_FILL);
+    const uint32_t edge = u->dev ? COL_DEV_EDGE : COL_EDGE;
+    if (u->shape == BTN_SHAPE_CIRCLE) {
+        const float r = u->w * px->kx;
+        batch_shape(b, SHAPE_DISC, u->x * px->kx, u->y * px->ky, r, fill);
+        batch_shape(b, SHAPE_RING, u->x * px->kx, u->y * px->ky, r, edge);
+        draw_label(b, px, u->x, u->y, u->label, u->value, COL_TEXT);
+    } else {
+        const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;
+        batch_rect(b, x, y, w, h, fill);
+        batch_outline(b, x, y, w, h, px->ts > 2.0f ? 2.0f : 1.0f, edge);
+        draw_label(b, px, u->x + u->w * 0.5f, u->y + u->h * 0.5f, u->label, u->value, COL_TEXT);
+    }
+}
+
+static void sb_signed(StrBuf *s, float v, int decimals)
+{
+    if (v >= 0.0f) sb_char(s, '+');
+    sb_fixed(s, v, decimals);
+}
+
+void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, const InputState *in)
+{
+    Px px;
+    px.kx = (float)w / (float)DISPLAY_REF_W;
+    px.ky = (float)h / (float)DISPLAY_REF_H;
+    int ts = (h + 90) / 180;
+    if (ts < 2) ts = 2;
+    px.ts = (float)ts;
+
+    if (viz) {
+        /* Zones: joystick (lower-left) and the look/joystick boundary. */
+        const float zx = CTRL_JOY_ZONE_X1 * px.kx, zy = CTRL_JOY_ZONE_Y0 * px.ky;
+        batch_outline(b, 0.0f, zy, zx, (float)h - zy, 1.0f, 0x7CDB7C90u);
+        batch_rect(b, zx, 0.0f, 1.0f, (float)h, 0x5BB8F290u);
+    }
+
+    for (int i = 0; i < BTN_COUNT; ++i)
+        if (c->btn[i].visible) draw_button(b, &px, &c->btn[i]);
+
+    /* Joystick: live base + knob, or a faint hint where it usually appears. */
+    const float jr = CTRL_JOY_RADIUS * px.kx;
+    if (c->stick.owner) {
+        batch_shape(b, SHAPE_RING, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, COL_EDGE);
+        batch_shape(b, SHAPE_DISC, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, COL_FILL);
+        batch_shape(b, SHAPE_DISC, c->stick.knob_x * px.kx, c->stick.knob_y * px.ky, jr * 0.45f, COL_FILL_HELD);
+    } else {
+        batch_shape(b, SHAPE_RING, CTRL_JOY_HINT_X * px.kx, CTRL_JOY_HINT_Y * px.ky, jr, 0xFFFFFF40u);
+    }
+
+    if (!viz || !in) return;
+
+    /* Every tracked touch: disc + serial number, coloured by owner. */
+    for (int i = 0; i < INPUT_MAX_POINTERS; ++i) {
+        const TouchPointer *p = &in->ptr[i];
+        if (!p->active) continue;
+        uint32_t col = 0xF26B5BC0u;                      /* unowned: red */
+        if (p->serial == c->stick.owner) col = 0x7CDB7CC0u;
+        else if (p->serial == c->look.owner) col = 0x5BB8F2C0u;
+        else for (int k = 0; k < BTN_COUNT; ++k) if (c->btn[k].owner == p->serial) col = 0xF2C14EC0u;
+        batch_shape(b, SHAPE_DISC, p->x * px.kx, p->y * px.ky, 26.0f * px.kx, col);
+        char num[12];
+        StrBuf s;
+        sb_init(&s, num, (int)sizeof num);
+        sb_u32(&s, p->serial % 1000u);
+        batch_text(b, p->x * px.kx - batch_text_width(px.ts, num) * 0.5f,
+                   p->y * px.ky - 3.5f * px.ts, px.ts, 0x000000FFu, num);
+    }
+
+    /* Status lines, bottom-centre. */
+    char l1[48], l2[48];
+    StrBuf s1, s2;
+    sb_init(&s1, l1, (int)sizeof l1);
+    sb_init(&s2, l2, (int)sizeof l2);
+    sb_str(&s1, "TOUCH ");  sb_u32(&s1, (uint32_t)input_active_count(in));
+    sb_str(&s1, " MAX ");   sb_u32(&s1, in->stats.max_active);
+    sb_str(&s1, " D ");     sb_u32(&s1, in->stats.downs);
+    sb_str(&s1, " U ");     sb_u32(&s1, in->stats.ups);
+    sb_str(&s1, " C ");     sb_u32(&s1, in->stats.cancels);
+    sb_str(&s1, " ST ");    sb_u32(&s1, in->stats.stale);
+    sb_str(&s2, "MOVE ");   sb_signed(&s2, c->stick.out_x, 2); sb_char(&s2, ' '); sb_signed(&s2, c->stick.out_y, 2);
+    sb_str(&s2, " LOOK ");  sb_signed(&s2, c->look_dx, 0); sb_char(&s2, ' '); sb_signed(&s2, c->look_dy, 0);
+
+    const float lh = FONT_LINE_H * px.ts;
+    const float tw = batch_text_width(px.ts, l1) > batch_text_width(px.ts, l2)
+                   ? batch_text_width(px.ts, l1) : batch_text_width(px.ts, l2);
+    const float x0 = ((float)w - tw) * 0.5f, y0 = (float)h * 0.62f;
+    batch_rect(b, x0 - 2.0f * px.ts, y0 - 2.0f * px.ts, tw + 4.0f * px.ts, 2.0f * lh + 3.0f * px.ts, 0x101214B8u);
+    batch_text(b, x0, y0, px.ts, 0xF2F2F2FFu, l1);
+    batch_text(b, x0, y0 + lh, px.ts, 0xF2F2F2FFu, l2);
+}
