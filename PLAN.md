@@ -64,7 +64,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | ~~Fragment precision, GL_MAX_* limits, in-app GL strings~~ | ✅ M1 (1.2) |
 | ~~`setBuffersGeometry` scaling; HWC vs GLES composition~~ | ✅ M1: scaling works; scaled = GLES composition |
 | ~~Present cadence at swap intervals 0/1/2; surface-recreate stall~~ | ✅ M1: 2 = 1; 0 = unthrottled; stall 5–7 ms |
-| Max simultaneous touches; coordinates with a scaled buffer | M3 |
+| Max simultaneous touches (coordinates: ✅ always 854×480 screen space, whatever the buffer size — M1) | M3 |
 | GPU fill / vertex throughput; **cost of SurfaceFlinger's GLES composition** (640×360 scaled vs native 854×480 on HWC); thermal over 5 min | M4 |
 | eMMC cold read speed (map load) | M5 |
 | 30-minute thermal / frame-time drift | M29 |
@@ -646,5 +646,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | ID | Status | Gate result | Commit |
 |---|---|---|---|
 | M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
-| M1 | **done** (awaiting user phone test) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
+| M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
 | M2–M32 | pending | | |

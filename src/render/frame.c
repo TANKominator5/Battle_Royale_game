@@ -8,7 +8,38 @@
 
 #define C8(v) ((float)(v) / 255.0f)
 
-void render_frame(const GameState *g, float alpha, int32_t w, int32_t h)
+static void fill_rect(int32_t x, int32_t y, int32_t w, int32_t h, int r, int g, int b)
+{
+    glScissor(x, y, w, h);
+    glClearColor(C8(r), C8(g), C8(b), 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static void draw_dev_indicators(const DevIndicators *d, int32_t w, int32_t h)
+{
+    (void)w;
+    int32_t u = h / 24;                 /* square size, ~same physical size at any resolution */
+    if (u < 4) u = 4;
+    const int32_t gap = u / 3 + 1;
+    const int32_t y = h - u - gap;      /* top row (GL origin bottom-left) */
+    int32_t x = gap;
+
+    fill_rect(0, y - gap, (u + gap) * 11 + gap, u + 2 * gap, 0x20, 0x22, 0x24);   /* backing strip */
+    for (int i = 0; i < 5; ++i, x += u + gap) {
+        if (i < d->res_level) fill_rect(x, y, u, u, 0xF0, 0xF0, 0xF0);
+        else fill_rect(x, y, u, u, 0x50, 0x52, 0x55);
+    }
+    x += gap;
+    if (d->pace_half) fill_rect(x, y, u, u, 0xE0, 0xA0, 0x30);
+    else              fill_rect(x, y, u, u, 0x4C, 0xAF, 0x50);
+    x += u + 2 * gap;
+    for (int i = 0; i < 2; ++i, x += u + gap) {
+        if (i < d->load_level) fill_rect(x, y, u, u, 0xD0, 0x30, 0x30);
+        else fill_rect(x, y, u, u, 0x50, 0x52, 0x55);
+    }
+}
+
+void render_frame(const GameState *g, float alpha, int32_t w, int32_t h, const DevIndicators *dev)
 {
     glViewport(0, 0, w, h);
 
@@ -30,12 +61,12 @@ void render_frame(const GameState *g, float alpha, int32_t w, int32_t h)
 
     /* 3. Pacing bar, interpolated between the last two sim states. Smooth
      *    motion = good pacing; stutter = missed vsyncs or uneven steps. */
+    /*    Width is fixed in render pixels, so lower resolutions show a visibly
+     *    chunkier bar (resolution feedback). */
     const float x = g->bar_x_prev + (g->bar_x - g->bar_x_prev) * alpha;
-    int32_t bw = (int32_t)(M1_BAR_WIDTH_FRAC * (float)w);
-    if (bw < 2) bw = 2;
-    glScissor((int32_t)(x * (float)w), 0, bw, h);
-    glClearColor(C8(0xE8), C8(0xE4), C8(0xD8), 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    fill_rect((int32_t)(x * (float)w), 0, M1_BAR_WIDTH_PX, h, 0xE8, 0xE4, 0xD8);
+
+    if (dev && dev->enabled) draw_dev_indicators(dev, w, h);
 
     glDisable(GL_SCISSOR_TEST);
 }

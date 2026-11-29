@@ -67,3 +67,9 @@ Measured with `scripts/pacing_test.ps1` (SurfaceFlinger present times = ground t
 - **The MENU key opened NativeActivity's empty options panel** and paused the game; it is now consumed. Test scripts send MENU only while the keyguard shows.
 - The logcat ring buffer is only 256 KB, so long tests stream the log to a file.
 - Screenshot: `docs/shots/M1_pacing_scene.png`.
+
+User phone test (2026-11-29): ✅ smooth bar; ✅ screen off/on and home/return.
+The dev tap tests "didn't work" because nothing on screen changed, even though every tap registered (log: resolution → 854×480, load → 10 ms, pacing toggled about 15×). Fixed by adding status squares (top-left: white = resolution level, green/orange = full/half pacing, red = CPU load) and a bar whose width is fixed in render pixels. Verified via `adb shell input tap` and screenshots `docs/shots/M1_indicators_*.png`.
+
+Extra fact (for M3): **touch coordinates are always in 854×480 screen space**, whatever the render-buffer size (taps at x = 750 logged as 750 with a 569×320 surface).
+Extra data point (for M4): at native 854×480 (HWC) with 10 ms load, the app logged ~5 missed vsyncs per 5 s (56.4 FPS) vs ~0–2 at 640×360.

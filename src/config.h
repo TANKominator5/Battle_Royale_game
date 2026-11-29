@@ -61,7 +61,8 @@
 
 /* ---- M1 test scene (fog sky, grass band, moving pacing bar) ------------- */
 #define M1_BAR_SPEED             0.5f   /* screen widths per second */
-#define M1_BAR_WIDTH_FRAC        0.04f
+#define M1_BAR_WIDTH_FRAC        0.04f  /* bounce margin (fraction of width) */
+#define M1_BAR_WIDTH_PX          6      /* drawn width in render pixels */
 #define M1_HORIZON_FRAC          0.45f  /* from the top */
 
 #endif /* SR_CONFIG_H */

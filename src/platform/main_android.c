@@ -269,6 +269,25 @@ static void app_dev_tap(App *a, float x, float y)
 
 /* ---- Frame ------------------------------------------------------------------ */
 
+static void app_fill_dev_indicators(const App *a, DevIndicators *d)
+{
+    memset(d, 0, sizeof *d);
+#if SR_DEV_TOOLS
+    d->enabled = 1;
+    if (a->res_w == 0 && a->res_h == 0) {
+        d->res_level = RES_LADDER_COUNT;                 /* native */
+    } else {
+        for (int i = 0; i < RES_LADDER_COUNT; ++i)
+            if (k_ladder[i][0] == a->res_w && k_ladder[i][1] == a->res_h)
+                d->res_level = RES_LADDER_COUNT - i;     /* 5 = sharpest */
+    }
+    d->pace_half = a->pacer.mode == PACE_HALF;
+    d->load_level = a->load_ms <= 0 ? 0 : (a->load_ms <= 10 ? 1 : 2);
+#else
+    (void)a;
+#endif
+}
+
 static void app_log_perf(App *a, int64_t now)
 {
     FrameSummary s;
@@ -323,7 +342,9 @@ static void app_frame(App *a)
     }
 #endif
 
-    render_frame(&a->game, alpha, a->egl.width, a->egl.height);
+    DevIndicators dev;
+    app_fill_dev_indicators(a, &dev);
+    render_frame(&a->game, alpha, a->egl.width, a->egl.height, &dev);
     render_end_frame(&a->caps);
 
     const int64_t t_swap = clock_now_ns();
