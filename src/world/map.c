@@ -8,10 +8,17 @@
 #include "config.h"
 #include "platform/clock.h"
 #include "platform/log.h"
+#include "world/collide.h"
 
 #define CHUNKS (MAP_CHUNK_COUNT * MAP_CHUNK_COUNT)
 
 static uint16_t s_heights[MAP_HM_RES * MAP_HM_RES];   /* 526 KB, CPU-resident (collision, camera) */
+static Collider s_colliders[MAP_MAX_COLLIDERS];        /* 320 KB */
+static uint16_t s_grid_first[MAP_GRID_COUNT * MAP_GRID_COUNT], s_grid_count[MAP_GRID_COUNT * MAP_GRID_COUNT];
+static uint16_t s_grid_idx[MAP_MAX_GRID_INDICES];
+static float    s_block_max[WORLD_BLOCK_N * WORLD_BLOCK_N], s_block_slope[WORLD_BLOCK_N * WORLD_BLOCK_N];
+static uint16_t s_rgrid_first[WORLD_RGRID_N * WORLD_RGRID_N], s_rgrid_count[WORLD_RGRID_N * WORLD_RGRID_N];
+static uint16_t s_rgrid_idx[WORLD_RGRID_MAX_IDX];
 static char s_reason[96];
 
 static const char *fail(const char *fmt, uint32_t a, uint32_t b)
@@ -146,7 +153,33 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         rd.size != rd.count * MAP_ROADPT_SIZE)
         return fail("roads section missing or bad (%u points)", rd.count, 0);
     if (!find_section(d, MAPSEC_APRON, &ap)) return fail("apron section missing", 0, 0);
-    return check_mesh_section(d, &ap);
+    const char *mesh_err = check_mesh_section(d, &ap);
+    if (mesh_err) return mesh_err;
+
+    SecRef cl, gr;
+    if (!find_section(d, MAPSEC_COLLIDERS, &cl) || cl.stride != MAP_COLLIDER_SIZE || cl.count > MAP_MAX_COLLIDERS ||
+        cl.size != cl.count * MAP_COLLIDER_SIZE)
+        return fail("colliders section missing or bad (%u)", cl.count, 0);
+    for (uint32_t i = 0; i < cl.count; ++i) {
+        const uint8_t *e = d + cl.off + i * MAP_COLLIDER_SIZE;
+        const int16_t x0 = (int16_t)le_rd16(e + MCL_MINX), y0 = (int16_t)le_rd16(e + MCL_MINY), z0 = (int16_t)le_rd16(e + MCL_MINZ);
+        const int16_t x1 = (int16_t)le_rd16(e + MCL_MAXX), y1 = (int16_t)le_rd16(e + MCL_MAXY), z1 = (int16_t)le_rd16(e + MCL_MAXZ);
+        const uint32_t type = e[MCL_TYPE];
+        if ((type != MAP_COLL_BOX && type != MAP_COLL_CYL) || x0 > x1 || y0 > y1 || z0 > z1 ||
+            (type == MAP_COLL_CYL && x1 - x0 != z1 - z0))
+            return fail("collider %u bad (type %u)", i, type);
+    }
+    if (!find_section(d, MAPSEC_GRID, &gr) || gr.count > MAP_MAX_GRID_INDICES ||
+        gr.size != MAP_GRID_HEADER_SIZE + gr.count * 2u)
+        return fail("grid section missing or bad (%u indices)", gr.count, 0);
+    for (uint32_t c = 0; c < MAP_GRID_COUNT * MAP_GRID_COUNT; ++c) {
+        const uint32_t first = le_rd16(d + gr.off + c * 4u), n = le_rd16(d + gr.off + c * 4u + 2u);
+        if (first + n > gr.count) return fail("grid cell %u range past the index list", c, 0);
+    }
+    for (uint32_t i = 0; i < gr.count; ++i)
+        if (le_rd16(d + gr.off + MAP_GRID_HEADER_SIZE + i * 2u) >= cl.count)
+            return fail("grid index %u >= %u colliders", le_rd16(d + gr.off + MAP_GRID_HEADER_SIZE + i * 2u), cl.count);
+    return NULL;
 }
 
 static void set_geometry(World *w, AAsset *a, const uint8_t *d)
@@ -215,6 +248,49 @@ int world_load(World *w, AAssetManager *am, const char *name)
         ci->min_y = (float)(int32_t)le_rd32(e + MC_MIN_Y) / MAP_POS_UNITS;
         ci->max_y = (float)(int32_t)le_rd32(e + MC_MAX_Y) / MAP_POS_UNITS;
     }
+    /* Colliders + grid (decoded once; CPU-resident). */
+    {
+        SecRef cl, gr;
+        find_section(data, MAPSEC_COLLIDERS, &cl);
+        find_section(data, MAPSEC_GRID, &gr);
+        for (uint32_t i = 0; i < cl.count; ++i) {
+            const uint8_t *e = data + cl.off + i * MAP_COLLIDER_SIZE;
+            Collider *c = &s_colliders[i];
+            c->x0 = (float)(int16_t)le_rd16(e + MCL_MINX) / MAP_COLL_UNITS;
+            c->y0 = (float)(int16_t)le_rd16(e + MCL_MINY) / MAP_COLL_UNITS;
+            c->z0 = (float)(int16_t)le_rd16(e + MCL_MINZ) / MAP_COLL_UNITS;
+            c->x1 = (float)(int16_t)le_rd16(e + MCL_MAXX) / MAP_COLL_UNITS;
+            c->y1 = (float)(int16_t)le_rd16(e + MCL_MAXY) / MAP_COLL_UNITS;
+            c->z1 = (float)(int16_t)le_rd16(e + MCL_MAXZ) / MAP_COLL_UNITS;
+            c->type = e[MCL_TYPE];
+            c->flags = e[MCL_FLAGS];
+            c->owner = le_rd16(e + MCL_OWNER);
+            collider_finish(c);
+        }
+        for (uint32_t c = 0; c < MAP_GRID_COUNT * MAP_GRID_COUNT; ++c) {
+            s_grid_first[c] = le_rd16(data + gr.off + c * 4u);
+            s_grid_count[c] = le_rd16(data + gr.off + c * 4u + 2u);
+        }
+        for (uint32_t i = 0; i < gr.count; ++i) s_grid_idx[i] = le_rd16(data + gr.off + MAP_GRID_HEADER_SIZE + i * 2u);
+        w->colliders = s_colliders;
+        w->ncolliders = cl.count;
+        w->grid_first = s_grid_first;
+        w->grid_count = s_grid_count;
+        w->grid_idx = s_grid_idx;
+        w->grid_nidx = gr.count;
+        /* Fine ray grid derived from the baked colliders (acceleration data, not content). */
+        if (collide_build_ray_grid(s_colliders, cl.count, s_rgrid_first, s_rgrid_count, s_rgrid_idx,
+                                   WORLD_RGRID_MAX_IDX) < 0) {
+            snprintf(mi->error, sizeof mi->error, "too many colliders for the ray grid");
+            LOGE("map: %s", mi->error);
+            AAsset_close(a);
+            return 0;
+        }
+        w->rgrid_first = s_rgrid_first;
+        w->rgrid_count = s_rgrid_count;
+        w->rgrid_idx = s_rgrid_idx;
+    }
+
     /* Sites, roads, water share, apron extent. */
     SecRef si, rd, ap;
     find_section(data, MAPSEC_SITES, &si);
@@ -269,6 +345,9 @@ int world_load(World *w, AAssetManager *am, const char *name)
     const int64_t t3 = clock_now_ns();
 
     w->heights = s_heights;
+    collide_block_max(s_heights, s_block_max, s_block_slope);
+    w->block_max = s_block_max;
+    w->block_slope = s_block_slope;
     mi->h_min_m = (float)lo / MAP_HEIGHT_UNITS;
     mi->h_max_m = (float)hi / MAP_HEIGHT_UNITS;
     mi->t_open_ms = ns_to_ms(t1 - t0);
@@ -349,11 +428,11 @@ int map_selftest(AAssetManager *am, const char *name)
     if (len > sizeof s_scratch) { AAsset_close(a); LOGE("map selftest: asset too big"); return 1; }
     const uint8_t *src = (const uint8_t *)AAsset_getBuffer(a);
 
-    static const char *const names[8] = { "pristine", "flipped byte", "bad magic", "truncated by 1000 bytes",
+    static const char *const names[9] = { "pristine", "flipped byte", "bad magic", "truncated by 1000 bytes",
                                           "version 99", "section offset past end", "chunk index range past IB",
-                                          "apron index past vertices" };
+                                          "apron index past vertices", "grid index past colliders" };
     int failures = 0;
-    for (int c = 0; c < 8; ++c) {
+    for (int c = 0; c < 9; ++c) {
         memcpy(s_scratch, src, len);
         uint32_t n = len;
         switch (c) {
@@ -375,6 +454,15 @@ int map_selftest(AAssetManager *am, const char *name)
             const uint32_t nv = le_rd32(s_scratch + ap.off), ni = le_rd32(s_scratch + ap.off + 4);
             if (ni) le_wr16(s_scratch + ap.off + 8u + nv * MAP_VERTEX_STRIDE, (uint16_t)nv);
             else le_wr32(s_scratch + ap.off + 4, 3);   /* no apron: claim indices that are not there */
+            reseal(s_scratch, len);
+            break;
+        }
+        case 8: {
+            SecRef cl, gr;
+            find_section(s_scratch, MAPSEC_COLLIDERS, &cl);
+            find_section(s_scratch, MAPSEC_GRID, &gr);
+            if (gr.count) le_wr16(s_scratch + gr.off + MAP_GRID_HEADER_SIZE, (uint16_t)cl.count);
+            else le_wr16(s_scratch + gr.off + 2u, 1);   /* empty grid: claim an index that is not there */
             reseal(s_scratch, len);
             break;
         }

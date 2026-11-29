@@ -43,6 +43,7 @@
 #include "render/renderer.h"
 #include "ui/controls.h"
 #include "ui/debug_overlay.h"
+#include "world/collide.h"
 #include "world/map.h"
 #if SR_DEV_TOOLS
 #include "test/m4_bench.h"
@@ -68,6 +69,8 @@ typedef struct App {
     float      fly[3];              /* debug fly camera position, metres (M6) */
     int        fly_init;
     char       map_line[48];
+    char       ray_line[48];         /* dev: last FIRE ray (M12) */
+    int        fire_ray_pending;
     int        force_565;           /* dev: RGB565 detail texture even with ETC1 */
     InputState input;
     Controls   controls;
@@ -113,7 +116,7 @@ typedef struct App {
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
     uint32_t sub_cpu_n;
     float    sub_ms;
-    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest;
+    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
@@ -285,6 +288,8 @@ static void app_handle_swap_error(App *a, EGLint err)
 /* ---- Dev tools (properties + tap zones) ------------------------------------ */
 
 #if SR_DEV_TOOLS
+static void app_raybench(App *a);   /* defined with the overlay helpers */
+
 static void app_poll_devprops(App *a, int64_t now)
 {
     if (now < a->devprop_next_ns) return;
@@ -359,14 +364,14 @@ static void app_poll_devprops(App *a, int64_t now)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
     if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) player_selftest();
+    if (devprop_changed(&a->prop_raybench, v) && v[0] && atoi(v)) app_raybench(a);
     if (devprop_changed(&a->prop_tp, v) && v[0] && a->world.info.ok) {   /* debug.sr.tp "x z": teleport the player */
-        const char *q = v;
-        const float x = (float)atoi(q);
-        while (*q && *q != ' ') ++q;
-        const float z = (float)atoi(q);
-        if (*q) ++q;
-        while (*q && *q != ' ') ++q;
-        if (*q) { a->game.yaw_deg = (float)atoi(q); a->game.pitch_deg = 0.0f; }   /* optional "x z yaw" */
+        char *q = NULL;                                   /* "x z [yaw]", decimals allowed */
+        const float x = strtof(v, &q);
+        const float z = strtof(q, &q);
+        const char *yq = q;
+        const float yaw = strtof(yq, &q);
+        if (q != yq) { a->game.yaw_deg = yaw; a->game.pitch_deg = 0.0f; }
         if (x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f) {
             Player *pl = &a->game.player;
             pl->x = pl->px = x;
@@ -491,6 +496,9 @@ static void app_update_input(App *a)
     a->gin.move_x = c->stick.out_x;
     a->gin.move_y = c->stick.out_y;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+#if SR_DEV_TOOLS
+    if (controls_pressed(c, BTN_FIRE)) a->fire_ray_pending = 1;    /* dev ray readout (M12) */
+#endif
     if (controls_pressed(c, BTN_JUMP)) a->gin.jump_pressed = 1;   /* latched */
     game_apply_look(&a->game, c->look_dx, c->look_dy);            /* per frame: low latency */
 
@@ -546,6 +554,88 @@ static void app_log_perf(App *a, int64_t now)
 
 #if FEATURE_PERF_OVERLAY
 /* Overlay + memory sampling; its own thread-CPU cost is measured and shown. */
+#if SR_DEV_TOOLS
+/* Dev: ray from the camera through the screen centre; result on the overlay. */
+static void app_fire_ray(App *a, const float cam[3])
+{
+    const float y = a->game.yaw_deg * 3.14159265f / 180.0f, p = a->game.pitch_deg * 3.14159265f / 180.0f;
+    const float d[3] = { sinf(y) * cosf(p), sinf(p), -cosf(y) * cosf(p) };
+    RayHit h;
+    const int64_t t0 = clock_thread_cpu_ns();
+    world_raycast(&a->world, cam, d, RAY_TEST_MAX_M, MAP_COLL_SHOT, 1, &h);
+    const float ms = ns_to_ms(clock_thread_cpu_ns() - t0);
+    StrBuf s;
+    sb_init(&s, a->ray_line, (int)sizeof a->ray_line);
+    sb_str(&s, "RAY ");
+    if (h.kind == RAY_HIT_NONE) {
+        sb_str(&s, "MISS");
+    } else {
+        sb_fixed(&s, h.t, 1);
+        sb_char(&s, 'M');
+        if (h.kind == RAY_HIT_TERRAIN) sb_str(&s, " GROUND");
+        else {
+            const Collider *c = &a->world.colliders[h.collider];
+            sb_str(&s, c->type == MAP_COLL_BOX ? " WALL" : (c->y1 - c->y0 > 3.0f ? " TREE" : " ROCK"));
+        }
+    }
+    sb_str(&s, " ");
+    sb_fixed(&s, ms, 3);
+    sb_str(&s, "MS");
+}
+
+/* Dev: ray + collision benchmark (thread CPU; this clock ticks at ~30.5 us, so
+ * each figure is the average of 10 repetitions). 100 rays from eye height,
+ * pitch -8..+8 deg, directions precomputed outside the timer. */
+static float bench_rays(App *a, const float eye[3], float dirs[100][3], const float *len, unsigned flags, int terrain,
+                        int counts[3])
+{
+    RayHit h;
+    if (counts) counts[0] = counts[1] = counts[2] = 0;
+    const int64_t t0 = clock_thread_cpu_ns();
+    for (int r = 0; r < 10; ++r)
+        for (int i = 0; i < 100; ++i) {
+            const int k = world_raycast(&a->world, eye, dirs[i], len ? len[i] : 150.0f, flags, terrain, &h);
+            if (counts && r == 0) counts[k]++;
+        }
+    return ns_to_ms(clock_thread_cpu_ns() - t0) / 10.0f;
+}
+
+static void app_raybench(App *a)
+{
+    if (!a->world.info.ok) return;
+    const Player *pl = &a->game.player;
+    const float eye[3] = { pl->x, pl->y + 1.6f, pl->z };
+    static float dirs[100][3], mixed[100];
+    uint32_t ps = 12345u;
+    for (int i = 0; i < 100; ++i) {
+        ps = ps * 1664525u + 1013904223u;
+        const float yaw = (float)(ps >> 8) / 16777216.0f * 6.2831853f;
+        ps = ps * 1664525u + 1013904223u;
+        const float pitch = ((float)(ps >> 8) / 16777216.0f - 0.5f) * 0.28f;
+        dirs[i][0] = sinf(yaw) * cosf(pitch); dirs[i][1] = sinf(pitch); dirs[i][2] = -cosf(yaw) * cosf(pitch);
+        mixed[i] = 30.0f + 120.0f * (float)i / 99.0f;      /* plan profile: 30..150 m perception rays */
+    }
+    int counts[3];
+    bench_rays(a, eye, dirs, NULL, MAP_COLL_SHOT, 1, NULL);               /* warm the caches */
+    const float empty = bench_rays(a, eye, dirs, NULL, 0u, 0, NULL);
+    const float coll = bench_rays(a, eye, dirs, NULL, MAP_COLL_SHOT, 0, NULL);
+    const float terr = bench_rays(a, eye, dirs, NULL, 0u, 1, NULL);
+    const float full = bench_rays(a, eye, dirs, NULL, MAP_COLL_SHOT, 1, counts);
+    const float mix = bench_rays(a, eye, dirs, mixed, MAP_COLL_SHOT, 1, NULL);
+    const int64_t t1 = clock_thread_cpu_ns();
+    for (int rep = 0; rep < 100; ++rep)
+        for (int i = 0; i < 21; ++i) {                     /* 21 characters around the player */
+            float x = pl->x + (float)(i % 7) * 1.5f - 4.5f, z = pl->z + (float)(i / 7) * 1.5f - 1.5f;
+            collide_resolve(&a->world, &x, &z, world_height(&a->world, x, z), PLAYER_HEIGHT_M, PLAYER_RADIUS_M);
+        }
+    const float coll_ms = ns_to_ms(clock_thread_cpu_ns() - t1) / 100.0f;
+    LOGI("raybench at %.0f,%.0f: 100 rays x 150 m %.3f ms (colliders %.3f, terrain %.3f, empty call %.3f) "
+         "hits terrain %d colliders %d miss %d | 100 rays 30-150 m %.3f ms | 21 x collide_resolve %.3f ms",
+         pl->x, pl->z, full, coll, terr, empty, counts[RAY_HIT_TERRAIN], counts[RAY_HIT_COLLIDER], counts[RAY_HIT_NONE],
+         mix, coll_ms);
+}
+#endif
+
 static void app_draw_overlay(App *a)
 {
     const int64_t c0 = clock_thread_cpu_ns();
@@ -571,6 +661,7 @@ static void app_draw_overlay(App *a)
     info.sim_ms = a->sim_ms;
     info.font_test = a->font_test;
     info.map_line = a->map_line;
+    info.extra = a->ray_line;
 #if SR_DEV_TOOLS
     info.submit_ms = a->sub_ms;
     if (a->scene == SCENE_PLAYER || a->scene == SCENE_FLY) {
@@ -699,6 +790,9 @@ static void app_frame(App *a)
                                 controls_held(&a->controls, BTN_ADS));
             tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
             fov = cv.fov_deg;
+#if SR_DEV_TOOLS
+            if (a->fire_ray_pending) { a->fire_ray_pending = 0; app_fire_ray(a, tv.cam); }
+#endif
         } else {
             app_fly(a, (float)dt / 1.0e9f);
             tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
@@ -723,6 +817,11 @@ static void app_frame(App *a)
         a->sub_cpu_n++;
 #endif
         batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
+    }
+    if (scene == SCENE_PLAYER) {                       /* crosshair (screen centre = camera ray) */
+        const float cx = (float)a->egl.width * 0.5f, cy = (float)a->egl.height * 0.5f;
+        batch_rect(&a->rend.batch, cx - 6.0f, cy - 1.0f, 12.0f, 2.0f, 0xFFFFFFB0u);
+        batch_rect(&a->rend.batch, cx - 1.0f, cy - 6.0f, 2.0f, 12.0f, 0xFFFFFFB0u);
     }
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
     app_draw_map_error(a);
@@ -945,6 +1044,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_tex, "debug.sr.tex");
     devprop_init(&a->prop_tp, "debug.sr.tp");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
+    devprop_init(&a->prop_raybench, "debug.sr.raybench");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

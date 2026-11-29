@@ -42,6 +42,19 @@ typedef struct ChunkInfo {
     float    min_y, max_y;       /* metres, incl. skirts */
 } ChunkInfo;
 
+/* Decoded Collider16 (world metres). Cylinders: centre (cx, cz), radius r. */
+typedef struct Collider {
+    float    x0, y0, z0, x1, y1, z1;
+    float    cx, cz, r;
+    float    rb;                 /* xz bounding radius (cylinder: r; box: half diagonal) for cheap ray rejection */
+    uint8_t  type, flags;        /* MAP_COLL_BOX / MAP_COLL_CYL; MAP_COLL_MOVE | SHOT | CAMERA */
+    uint16_t owner;
+} Collider;
+
+#define WORLD_BLOCK_N    64      /* terrain max-height blocks per side (8 x 8 heightmap steps) */
+#define WORLD_RGRID_N    64      /* ray grid cells per side (15.625 m), derived from the colliders at load */
+#define WORLD_RGRID_MAX_IDX 16384u
+
 typedef struct MapSite {
     float    x, z, r, y;         /* metres (r: pad radius, compound: half side) */
     int      type;               /* MAP_SITE_TOWN / MAP_SITE_COMPOUND */
@@ -57,6 +70,14 @@ typedef struct World {
     float           road_km;
     float           water_pct;   /* heightmap samples below sea level */
     float           apron_min[2], apron_max[2];   /* xz extent of the sea apron (empty if none) */
+    /* Collision (M12): colliders + 32x32 grid of 31.25 m cells, terrain block maxima for rays. */
+    const Collider *colliders;
+    uint32_t        ncolliders;
+    const uint16_t *grid_first, *grid_count, *grid_idx;
+    uint32_t        grid_nidx;
+    const float    *block_max;   /* WORLD_BLOCK_N^2, metres */
+    const float    *block_slope; /* WORLD_BLOCK_N^2: steepest gradient of the bilinear surface in the block */
+    const uint16_t *rgrid_first, *rgrid_count, *rgrid_idx;   /* WORLD_RGRID_N^2 fine grid for rays */
     /* Geometry, valid only between acquire and release. */
     AAsset         *asset;
     const uint8_t  *vb, *ib;

@@ -26,6 +26,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/test/m4_scene.c \
                     ../src/test/m4_bench.c \
                     ../src/world/map.c \
+                    ../src/world/collide.c \
                     ../src/render/terrain.c \
                     ../src/render/sky.c \
                     ../src/render/detail_tex.c \

@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m11"
+#define GAME_VERSION  "0.0.1-m12"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -105,6 +105,12 @@
 #define CAM_ADS_RIGHT_M          0.45f
 #define CAM_ADS_FOV_DEG          45.0f
 #define CAM_GROUND_PAD_M         0.25f  /* camera stays this far above the terrain */
+#define CAM_WALL_PAD_M           0.25f  /* camera stops this far in front of CAMERA colliders */
+#define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
+#define PLAYER_HEIGHT_M          1.80f
+#define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
+#define COLL_RAY_MAX_SLOPE       1.2f   /* terrain ray march assumes no steeper ground (seed max 0.91) */
+#define RAY_TEST_MAX_M           400.0f /* dev FIRE ray readout */
 
 /* ---- Input (M3) ---------------------------------------------------------- */
 #define INPUT_MAX_POINTERS       10     /* tracked touches; extra fingers are dropped */

@@ -1,0 +1,59 @@
+/*
+ * Survive Royale - collision queries on the baked colliders + terrain (M12).
+ *
+ * Characters are vertical cylinders (radius, feet .. feet + height) pushed
+ * out of MOVE colliders found through the 31.25 m grid. Colliders whose top
+ * is within COLL_STEP_M of the feet are stepped over.
+ *
+ * Rays: Amanatides-Woo DDA over a fine 7.8 m ray grid derived at load (each
+ * collider tested once per query via a stamp) and a hierarchical terrain
+ * march: 15.6 m blocks are skipped while the ray stays above the block's
+ * highest sample; inside a block the step follows the ray's clearance above
+ * the ground (safe for slopes up to COLL_RAY_MAX_SLOPE), then the crossing is
+ * bisected.
+ * No allocation; all scratch is fixed-size.
+ */
+#ifndef SR_COLLIDE_H
+#define SR_COLLIDE_H
+
+#include <stdint.h>
+
+#include "world/map.h"
+
+#define RAY_HIT_NONE      0
+#define RAY_HIT_TERRAIN   1
+#define RAY_HIT_COLLIDER  2
+
+typedef struct RayHit {
+    int      kind;               /* RAY_HIT_* */
+    float    t;                  /* distance along the (unit) direction */
+    float    pos[3], normal[3];
+    int      collider;           /* index when kind == RAY_HIT_COLLIDER */
+} RayHit;
+
+/* Nearest hit along a unit direction within max_t. flags: colliders with any
+ * of these MAP_COLL_* flags are tested (0 = none); terrain: also test the
+ * ground. Colliders containing the origin are ignored. Returns hit->kind. */
+int  world_raycast(const World *w, const float o[3], const float d[3], float max_t, unsigned flags, int terrain,
+                   RayHit *hit);
+
+/* Pushes a character cylinder out of MOVE colliders. Returns 1 if moved. */
+int  collide_resolve(const World *w, float *x, float *z, float feet_y, float height, float radius);
+
+/* Terrain block maxima and steepest gradients (WORLD_BLOCK_N^2 each) from a heightmap. */
+void collide_block_max(const uint16_t *heights, float *out_max, float *out_slope);
+
+/* Builds a grid for a collider list (tests / tools): fills first/count
+ * (MAP_GRID_COUNT^2 each) and idx; returns the index count or -1 if idx_cap
+ * is too small. */
+int  collide_build_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx,
+                        uint32_t idx_cap);
+/* Same for the fine ray grid (WORLD_RGRID_N^2 cells). Derived acceleration
+ * data only: the colliders themselves are baked. */
+int  collide_build_ray_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx,
+                            uint32_t idx_cap);
+
+/* Fills the derived fields of a collider from its bounds. */
+void collider_finish(Collider *c);
+
+#endif /* SR_COLLIDE_H */

@@ -92,6 +92,7 @@ typedef struct MapStats {
     uint32_t audit_tris, audit_draws, audit_views;
     double   audit_x, audit_z, audit_yaw;
     uint32_t audit_alt_tris, audit_alt_draws;   /* at helicopter altitude (M20 budget) */
+    uint32_t colliders, grid_indices, grid_cell_max;
 } MapStats;
 
 /* Growable byte buffer (host only). */
@@ -150,6 +151,7 @@ void mesh_player_build(Bytes *out, uint32_t *vcount);
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);
+void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s);
 
 typedef struct OutSection { uint32_t id, count, stride, size; const uint8_t *data; } OutSection;
 /* Writes the map.bin container. Returns 0 on success. */

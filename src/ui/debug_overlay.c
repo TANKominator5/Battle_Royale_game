@@ -10,7 +10,7 @@
 #define COL_BAD   0xF26B5BFFu
 #define COL_PANEL 0x101214B8u
 
-#define LINES 7
+#define LINES 8
 
 static void sb_mb(StrBuf *s, uint32_t kb)
 {
@@ -45,6 +45,7 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     int scene_line = -1;
     if (in->scene && in->scene[0]) { scene_line = lines; sb_str(&s[lines++], in->scene); }
     if (in->map_line && in->map_line[0]) sb_str(&s[lines++], in->map_line);
+    if (in->extra && in->extra[0]) sb_str(&s[lines++], in->extra);
 
     sb_i32(&s[3], in->res_w);          sb_char(&s[3], 'X');   sb_i32(&s[3], in->res_h);
     sb_str(&s[3], in->pace_half ? (in->present_time ? "  HALF+PT" : "  HALF") : "  FULL");

@@ -4,6 +4,7 @@
 #include <math.h>
 
 #include "config.h"
+#include "world/collide.h"
 
 #define COLLIDE_STEPS 12
 
@@ -36,6 +37,21 @@ void camera_third_person(CameraView *c, const World *w, const float t[3], float 
     }
     if (ok < 0.15f) ok = 0.15f;
     for (int k = 0; k < 3; ++k) c->pos[k] = pivot[k] + (want[k] - pivot[k]) * ok;
+    /* Walls / buildings (CAMERA colliders; thin trunks do not pull the camera in). */
+    {
+        const float dx = c->pos[0] - pivot[0], dy = c->pos[1] - pivot[1], dz = c->pos[2] - pivot[2];
+        const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (len > 0.01f) {
+            const float dir[3] = { dx / len, dy / len, dz / len };
+            RayHit hit;
+            if (world_raycast(w, pivot, dir, len, MAP_COLL_CAMERA, 0, &hit)) {
+                float tw = hit.t - CAM_WALL_PAD_M;
+                if (tw < 0.3f) tw = 0.3f;
+                for (int k = 0; k < 3; ++k) c->pos[k] = pivot[k] + dir[k] * tw;
+                ok = tw / (back > 0.01f ? back : 1.0f);
+            }
+        }
+    }
     float ground = world_height(w, c->pos[0], c->pos[2]);
     if (ground < MAP_SEA_LEVEL_M) ground = MAP_SEA_LEVEL_M;
     ground += CAM_GROUND_PAD_M;

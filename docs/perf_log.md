@@ -342,3 +342,29 @@ Baker:
 
 Known: no collision yet, so you can walk through trees and rocks (M12).
 
+## M12 — colliders, collision grid, player collision, raycast API (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Collision CPU | ≤ 0.3 ms | **21 characters × push-out: 0.012–0.016 ms** (forest, lake, open ground) | ✅ |
+| 100 rays | ≤ 0.5 ms | **0.41–0.45 ms** with the plan's perception profile (30–150 m, PLAN 3.2) | ✅ |
+| 100 rays, all at the full 150 m | (worst case) | 0.53–0.64 ms (colliders 0.20–0.27, terrain 0.32–0.39) | ⚠️ noted |
+| No walking through objects | user + self-test | head-on into a trunk stops at the expected 0.66 m (on device: z 552.66, BLK); 11/11 self-tests | ✅ / ⏳ user |
+| Frame rate | 57 FPS | 57.4–57.8 FPS, sim 0.01–0.02 ms | ✅ |
+| Map self-test / lifecycle / release build | pass | 9/9 (new: grid index past colliders), PASS, clean | ✅ |
+
+Rays are measured over 1,000 rays per figure: this device's thread-CPU clock ticks at ~30.5 µs, so single 100-ray readings were coarse. Early readings of 1.6–1.9 ms were mostly the benchmark's own sin/cos inside the timer.
+
+**map.bin v4** (6.11 MB): `COLLIDERS` (Collider16 exactly as PLAN 2.3: int16 min/max at 1/16 m, type, flags, owner) and `GRID` (32×32 cells of 31.25 m, u16 first/count + index list). Seed 1: 3,009 colliders (2,403 trunks + 606 rocks), 3,197 grid entries, at most 17 per cell.
+- Pines: trunk cylinder from the ground to the treetop (a shot through the middle of a pine hits the trunk); blocks movement and shots, not the camera.
+- Rocks: cylinder 0.85 × radius; blocks shots, and movement only above 0.45 m (small rocks are stepped over; step height 0.35 m).
+- Flags MOVE / SHOT / CAMERA; only walls and buildings (M13+) will carry CAMERA, so trunks never yank the third-person camera.
+
+Game (`world/collide.c`):
+- Character push-out against cylinders and boxes via the baked grid, 3 iterations; the push must still pass the slope and wading checks.
+- `world_raycast`: DDA over a fine 15.6 m ray grid **derived at load** from the baked colliders (acceleration data only), with per-collider rejection by perpendicular distance before the exact cylinder/box test; terrain march with per-block max-height skipping and a per-block gradient bound for safe large steps, then bisection.
+- Camera pulls in front of CAMERA colliders (none yet).
+- Dev: FIRE casts the screen-centre ray, shown on overlay line 8 (`RAY 13.3M TREE`); crosshair; `debug.sr.raybench 1`; teleport accepts decimals.
+
+Found by the validator: cylinders rounded min and max separately, so x and z extents could differ by 1/16 m. The loader rejected the map (error screen); the baker now quantises centre and radius once.
+

@@ -19,7 +19,8 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       3u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron */
+#define MAPFILE_VERSION       4u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+                                             * v4 (M12): + colliders, collision grid */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -74,6 +75,9 @@ enum MapSectionId {
     MAPSEC_ROADS      = 6,  /* MAP_ROADPT_SIZE road polyline points (MRP_*), grouped by road id */
     MAPSEC_APRON      = 7,  /* sea beyond the map edge: u32 nv, u32 ni, nv world vertices in
                              * MAP_APRON_UNITS per metre (absolute x/z), ni u16 indices */
+    MAPSEC_COLLIDERS  = 8,  /* MAP_COLLIDER_SIZE records (Collider16, MCL_* offsets) */
+    MAPSEC_GRID       = 9,  /* MAP_GRID_COUNT^2 cells {u16 first, u16 count}, then u16 collider
+                             * indices; count = index entries, stride 0 */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -132,6 +136,34 @@ enum MapSectionId {
 #define MAP_ROAD_WIDTH_M      6.0f
 
 #define MAP_APRON_UNITS       16.0f     /* apron vertex units per metre (absolute, +-2 km) */
+
+/* ---- Colliders (M12) ---------------------------------------------------------
+ * Collider16: axis-aligned bounds (int16, MAP_COLL_UNITS per metre, absolute),
+ * type, flags, owner. A cylinder is a vertical cylinder inscribed in its
+ * (square) bounds: centre = mid, radius = half the x extent. Buildings rotate
+ * only in 90 degree steps, so boxes stay axis-aligned. Grid: 32 x 32 cells of
+ * MAP_GRID_CELL_M; a collider is listed in every cell its xz bounds touch. */
+#define MAP_MAX_COLLIDERS     8192u
+#define MAP_MAX_GRID_INDICES  32768u
+#define MAP_COLLIDER_SIZE     16u
+#define MAP_COLL_UNITS        16.0f
+#define MAP_GRID_CELL_M       31.25f
+#define MAP_GRID_HEADER_SIZE  (MAP_GRID_COUNT * MAP_GRID_COUNT * 4u)
+#define MCL_MINX     0   /* int16 */
+#define MCL_MINY     2
+#define MCL_MINZ     4
+#define MCL_MAXX     6
+#define MCL_MAXY     8
+#define MCL_MAXZ     10
+#define MCL_TYPE     12  /* u8: MAP_COLL_BOX / MAP_COLL_CYL */
+#define MCL_FLAGS    13  /* u8: MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA */
+#define MCL_OWNER    14  /* u16: owning house / bunker, 0xFFFF = none */
+#define MAP_COLL_BOX          1u
+#define MAP_COLL_CYL          2u
+#define MAP_COLL_MOVE         1u   /* blocks characters */
+#define MAP_COLL_SHOT         2u   /* blocks bullets and sight */
+#define MAP_COLL_CAMERA       4u   /* pushes the third-person camera in (walls; not thin trunks) */
+#define MAP_COLL_OWNER_NONE   0xFFFFu
 
 /* RNG feature ids for per-feature streams (PLAN.md 6.1): frozen forever. */
 enum MapFeatureId {

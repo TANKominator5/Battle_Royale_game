@@ -88,8 +88,9 @@ int main(int argc, char **argv)
         }
     }
     static TerrainMesh terrain;
-    static Bytes apron;
-    uint32_t apron_v = 0;
+    static Bytes apron, coll, grid;
+    uint32_t apron_v = 0, ncoll = 0, nidx = 0;
+    colliders_build(&g_map, &coll, &ncoll, &grid, &nidx, &st);   /* 11 */
     if (do_full) {
         terrain_light(&g_map);       /* 9 */
         terrain_mesh_build(&g_map, &terrain, &st);   /* 10 */
@@ -98,7 +99,7 @@ int main(int argc, char **argv)
     }
     char reasons[96];
     const int pass = verdict(&g_map, &st, reasons, (int)sizeof reasons);
-    char line[512];
+    char line[1024];
     const int n = stats_format(&g_map, &st, line, (int)sizeof line);
     snprintf(line + n, sizeof line - (size_t)n, " verdict=%s reasons=%s", pass ? "PASS" : "FAIL", reasons);
     printf("STATS %s\n", line);
@@ -140,7 +141,7 @@ int main(int argc, char **argv)
                 e[MRP_FLAGS] = (uint8_t)(rd->asphalt ? MAP_ROAD_ASPHALT : 0);
             }
         }
-        const OutSection sec[8] = {
+        const OutSection sec[10] = {
             { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
             { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
             { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
@@ -148,10 +149,12 @@ int main(int argc, char **argv)
             { MAPSEC_SITES, (uint32_t)g_map.nsites, MAP_SITE_SIZE, (uint32_t)g_map.nsites * MAP_SITE_SIZE, sites },
             { MAPSEC_ROADS, road_pts, MAP_ROADPT_SIZE, roads.size, roads.p },
             { MAPSEC_APRON, apron_v, MAP_VERTEX_STRIDE, apron.size, apron.p },
+            { MAPSEC_COLLIDERS, ncoll, MAP_COLLIDER_SIZE, coll.size, coll.p },
+            { MAPSEC_GRID, nidx, 0, grid.size, grid.p },
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 8, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 10, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

@@ -27,6 +27,7 @@ typedef struct OverlayInfo {
     float        submit_ms;        /* 3D scene draw submission (thread CPU), window avg */
     const char  *scene;            /* optional line (test scene description) */
     const char  *map_line;         /* optional line (loaded map summary) */
+    const char  *extra;            /* optional line (dev readouts, e.g. the FIRE ray) */
     int          font_test;        /* dev: also draw every printable character */
 } OverlayInfo;
 
