@@ -46,4 +46,8 @@ void game_apply_look(GameState *g, float dx_ref, float dy_ref);
 void player_spawn(Player *p, const World *w);
 void player_step(Player *p, const World *w, const GameInput *in, float dt_s, float yaw_deg);
 
+/* Dev: walks the real player_step up synthetic ramps (30 deg must climb,
+ * 45 deg must block) and into synthetic water. Returns failures (0 = pass). */
+int  player_selftest(void);
+
 #endif /* SR_GAME_H */

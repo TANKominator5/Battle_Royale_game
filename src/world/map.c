@@ -1,6 +1,7 @@
 /* Survive Royale - map.bin loader + validator (see map.h). */
 #include "world/map.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -94,6 +95,20 @@ const char *container_validate(const uint8_t *d, uint32_t len, uint32_t magic, u
     return NULL;
 }
 
+/* Mesh section layout: u32 nv, u32 ni, nv * 12-byte vertices, ni u16 indices. */
+static const char *check_mesh_section(const uint8_t *d, const SecRef *s)
+{
+    if (s->stride != MAP_VERTEX_STRIDE || s->size < 8u) return fail("mesh section malformed (stride %u, size %u)", s->stride, s->size);
+    const uint32_t nv = le_rd32(d + s->off), ni = le_rd32(d + s->off + 4);
+    if (nv != s->count || nv > 65535u || ni % 3u || (nv == 0) != (ni == 0) ||
+        (uint64_t)8u + (uint64_t)nv * MAP_VERTEX_STRIDE + (uint64_t)ni * 2u > s->size)
+        return fail("mesh counts bad (%u vertices, %u indices)", nv, ni);
+    const uint8_t *ib = d + s->off + 8u + nv * MAP_VERTEX_STRIDE;
+    for (uint32_t i = 0; i < ni; ++i)
+        if (le_rd16(ib + i * 2u) >= nv) return fail("mesh index %u out of range (%u vertices)", le_rd16(ib + i * 2u), nv);
+    return NULL;
+}
+
 const char *map_validate(const uint8_t *d, uint32_t len)
 {
     const char *err = container_validate(d, len, MAPFILE_MAGIC, MAPFILE_VERSION);
@@ -117,19 +132,38 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         if (!lod_err) lod_err = check_lod(e, 1, &vb, &ib);
         if (lod_err) return lod_err;
     }
-    return NULL;
+    SecRef si, rd, ap;
+    if (!find_section(d, MAPSEC_SITES, &si) || si.stride != MAP_SITE_SIZE || si.count > MAP_MAX_SITES ||
+        si.size != si.count * MAP_SITE_SIZE)
+        return fail("sites section missing or bad (%u sites)", si.count, 0);
+    for (uint32_t i = 0; i < si.count; ++i) {
+        const uint8_t *e = d + si.off + i * MAP_SITE_SIZE;
+        const uint32_t type = e[MSI_TYPE];
+        if ((type != MAP_SITE_TOWN && type != MAP_SITE_COMPOUND) || le_rd16(e + MSI_X) > 16000u || le_rd16(e + MSI_Z) > 16000u)
+            return fail("site %u bad (type %u)", i, type);
+    }
+    if (!find_section(d, MAPSEC_ROADS, &rd) || rd.stride != MAP_ROADPT_SIZE || rd.count > MAP_MAX_ROAD_POINTS ||
+        rd.size != rd.count * MAP_ROADPT_SIZE)
+        return fail("roads section missing or bad (%u points)", rd.count, 0);
+    if (!find_section(d, MAPSEC_APRON, &ap)) return fail("apron section missing", 0, 0);
+    return check_mesh_section(d, &ap);
 }
 
 static void set_geometry(World *w, AAsset *a, const uint8_t *d)
 {
-    SecRef vb, ib;
+    SecRef vb, ib, ap;
     find_section(d, MAPSEC_VB_TERRAIN, &vb);
     find_section(d, MAPSEC_IB_TERRAIN, &ib);
+    find_section(d, MAPSEC_APRON, &ap);
     w->asset = a;
     w->vb = d + vb.off;
     w->vb_size = vb.size;
     w->ib = d + ib.off;
     w->ib_size = ib.size;
+    w->apron_vcount = le_rd32(d + ap.off);
+    w->apron_icount = le_rd32(d + ap.off + 4);
+    w->apron_vb = d + ap.off + 8u;
+    w->apron_ib = w->apron_vb + w->apron_vcount * MAP_VERTEX_STRIDE;
 }
 
 int world_load(World *w, AAssetManager *am, const char *name)
@@ -180,6 +214,47 @@ int world_load(World *w, AAssetManager *am, const char *name)
         }
         ci->min_y = (float)(int32_t)le_rd32(e + MC_MIN_Y) / MAP_POS_UNITS;
         ci->max_y = (float)(int32_t)le_rd32(e + MC_MAX_Y) / MAP_POS_UNITS;
+    }
+    /* Sites, roads, water share, apron extent. */
+    SecRef si, rd, ap;
+    find_section(data, MAPSEC_SITES, &si);
+    find_section(data, MAPSEC_ROADS, &rd);
+    find_section(data, MAPSEC_APRON, &ap);
+    w->nsites = (int)si.count;
+    for (int i = 0; i < w->nsites; ++i) {
+        const uint8_t *e = data + si.off + (uint32_t)i * MAP_SITE_SIZE;
+        MapSite *s = &w->sites[i];
+        s->x = le_rd16(e + MSI_X) / 16.0f;
+        s->z = le_rd16(e + MSI_Z) / 16.0f;
+        s->r = le_rd16(e + MSI_RADIUS) / 16.0f;
+        s->y = (float)(int16_t)le_rd16(e + MSI_Y) / MAP_POS_UNITS;
+        s->type = e[MSI_TYPE];
+        if (s->type == MAP_SITE_TOWN) w->towns++;
+    }
+    w->road_points = rd.count;
+    float road_m = 0.0f;
+    for (uint32_t i = 1; i < rd.count; ++i) {
+        const uint8_t *a0 = data + rd.off + (i - 1) * MAP_ROADPT_SIZE, *a1 = a0 + MAP_ROADPT_SIZE;
+        if (a0[MRP_ROAD] != a1[MRP_ROAD]) continue;
+        const float dx = ((float)le_rd16(a1 + MRP_X) - (float)le_rd16(a0 + MRP_X)) / 16.0f;
+        const float dz = ((float)le_rd16(a1 + MRP_Z) - (float)le_rd16(a0 + MRP_Z)) / 16.0f;
+        road_m += sqrtf(dx * dx + dz * dz);
+    }
+    w->road_km = road_m / 1000.0f;
+    uint32_t wet = 0;
+    const uint16_t sea = (uint16_t)(MAP_SEA_LEVEL_M * MAP_HEIGHT_UNITS);
+    for (uint32_t i = 0; i < MAP_HM_RES * MAP_HM_RES; ++i) wet += s_heights[i] < sea;
+    w->water_pct = 100.0f * (float)wet / (float)(MAP_HM_RES * MAP_HM_RES);
+    const uint32_t anv = le_rd32(data + ap.off);
+    w->apron_min[0] = w->apron_min[1] = 1e9f;
+    w->apron_max[0] = w->apron_max[1] = -1e9f;
+    for (uint32_t i = 0; i < anv; ++i) {
+        const uint8_t *v = data + ap.off + 8u + i * MAP_VERTEX_STRIDE;
+        const float x = (float)(int16_t)le_rd16(v) / MAP_APRON_UNITS, z = (float)(int16_t)le_rd16(v + 4) / MAP_APRON_UNITS;
+        if (x < w->apron_min[0]) w->apron_min[0] = x;
+        if (z < w->apron_min[1]) w->apron_min[1] = z;
+        if (x > w->apron_max[0]) w->apron_max[0] = x;
+        if (z > w->apron_max[1]) w->apron_max[1] = z;
     }
     if (find_section(data, MAPSEC_STATS, &st)) {
         uint32_t n = st.size < sizeof mi->stats - 1 ? st.size : (uint32_t)sizeof mi->stats - 1;
@@ -234,6 +309,7 @@ void world_geometry_release(World *w)
     w->asset = NULL;
     w->vb = w->ib = NULL;
     w->vb_size = w->ib_size = 0;
+    w->apron_vb = w->apron_ib = NULL;   /* counts stay: the renderer keeps its upload */
 }
 
 float world_height(const World *w, float x, float z)
@@ -273,10 +349,11 @@ int map_selftest(AAssetManager *am, const char *name)
     if (len > sizeof s_scratch) { AAsset_close(a); LOGE("map selftest: asset too big"); return 1; }
     const uint8_t *src = (const uint8_t *)AAsset_getBuffer(a);
 
-    static const char *const names[7] = { "pristine", "flipped byte", "bad magic", "truncated by 1000 bytes",
-                                          "version 99", "section offset past end", "chunk index range past IB" };
+    static const char *const names[8] = { "pristine", "flipped byte", "bad magic", "truncated by 1000 bytes",
+                                          "version 99", "section offset past end", "chunk index range past IB",
+                                          "apron index past vertices" };
     int failures = 0;
-    for (int c = 0; c < 7; ++c) {
+    for (int c = 0; c < 8; ++c) {
         memcpy(s_scratch, src, len);
         uint32_t n = len;
         switch (c) {
@@ -289,6 +366,15 @@ int map_selftest(AAssetManager *am, const char *name)
             SecRef ch;
             find_section(s_scratch, MAPSEC_CHUNKS, &ch);
             le_wr32(s_scratch + ch.off + 255 * MAP_CHUNK_ENTRY_SIZE + MC_LOD1_IB, 0x7FFFFFF0u);
+            reseal(s_scratch, len);
+            break;
+        }
+        case 7: {
+            SecRef ap;
+            find_section(s_scratch, MAPSEC_APRON, &ap);
+            const uint32_t nv = le_rd32(s_scratch + ap.off), ni = le_rd32(s_scratch + ap.off + 4);
+            if (ni) le_wr16(s_scratch + ap.off + 8u + nv * MAP_VERTEX_STRIDE, (uint16_t)nv);
+            else le_wr32(s_scratch + ap.off + 4, 3);   /* no apron: claim indices that are not there */
             reseal(s_scratch, len);
             break;
         }

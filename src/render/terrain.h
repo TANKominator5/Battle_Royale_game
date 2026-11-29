@@ -40,6 +40,9 @@ typedef struct TerrainGL {
     GLuint prog;
     GLint  u_mvp, u_cam, u_fog, u_uv, u_fogcol;
     GLuint vbo, ibo;
+    GLuint apron_vbo, apron_ibo;  /* sea beyond the map edge (M10), one draw */
+    GLsizei apron_icount;
+    int    apron_drawn;          /* last frame */
     uint32_t upload_bytes;
     float  upload_ms;
     uint8_t lod_state[MAP_CHUNK_COUNT * MAP_CHUNK_COUNT];   /* current LOD per chunk (hysteresis) */

@@ -42,14 +42,27 @@ typedef struct ChunkInfo {
     float    min_y, max_y;       /* metres, incl. skirts */
 } ChunkInfo;
 
+typedef struct MapSite {
+    float    x, z, r, y;         /* metres (r: pad radius, compound: half side) */
+    int      type;               /* MAP_SITE_TOWN / MAP_SITE_COMPOUND */
+} MapSite;
+
 typedef struct World {
     MapInfo         info;
     const uint16_t *heights;     /* MAP_HM_RES^2, 1/256 m, NULL if not loaded */
     ChunkInfo       chunks[MAP_CHUNK_COUNT * MAP_CHUNK_COUNT];
-    /* Terrain geometry, valid only between acquire and release. */
+    int             nsites, towns;
+    MapSite         sites[MAP_MAX_SITES];
+    uint32_t        road_points;
+    float           road_km;
+    float           water_pct;   /* heightmap samples below sea level */
+    float           apron_min[2], apron_max[2];   /* xz extent of the sea apron (empty if none) */
+    /* Geometry, valid only between acquire and release. */
     AAsset         *asset;
     const uint8_t  *vb, *ib;
     uint32_t        vb_size, ib_size;
+    const uint8_t  *apron_vb, *apron_ib;          /* apron vertices (MAP_APRON_UNITS) + u16 indices */
+    uint32_t        apron_vcount, apron_icount;
 } World;
 
 /* Generic container checks shared by map.bin and props.bin: magic, version,

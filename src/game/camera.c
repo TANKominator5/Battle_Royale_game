@@ -20,7 +20,9 @@ void camera_third_person(CameraView *c, const World *w, const float t[3], float 
                       pivot[2] - fz * back + rz * side };
     /* Looking up puts the camera below the pivot: keep the full distance and
      * skim the ground instead of pulling into the player's back. */
-    const float floor_y = world_height(w, want[0], want[2]) + CAM_GROUND_PAD_M;
+    float floor_y = world_height(w, want[0], want[2]);
+    if (floor_y < MAP_SEA_LEVEL_M) floor_y = MAP_SEA_LEVEL_M;      /* never below the water surface */
+    floor_y += CAM_GROUND_PAD_M;
     if (want[1] < floor_y) want[1] = floor_y;
 
     /* March pivot -> desired position (hills in between); stop one step before the terrain. */
@@ -34,7 +36,9 @@ void camera_third_person(CameraView *c, const World *w, const float t[3], float 
     }
     if (ok < 0.15f) ok = 0.15f;
     for (int k = 0; k < 3; ++k) c->pos[k] = pivot[k] + (want[k] - pivot[k]) * ok;
-    const float ground = world_height(w, c->pos[0], c->pos[2]) + CAM_GROUND_PAD_M;
+    float ground = world_height(w, c->pos[0], c->pos[2]);
+    if (ground < MAP_SEA_LEVEL_M) ground = MAP_SEA_LEVEL_M;
+    ground += CAM_GROUND_PAD_M;
     if (c->pos[1] < ground) c->pos[1] = ground;
 
     c->yaw_deg = yaw_deg;

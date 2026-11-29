@@ -2,9 +2,9 @@
  * Survive Royale - map baker CLI (host tool, never in the APK).
  *
  *   baker --seed N --preview [--preview-out file.bmp]
- *       fast stages only (M5: heightmap) + preview image + stats line
- *   baker --seed N --full --out assets/map.bin [--preview-out file.bmp] [--props-out assets/props.bin]
- *       everything + map.bin
+ *       stages 1-5 (terrain, water, sites, roads, pads) + preview + stats
+ *   baker --seed N --full --out assets/map.bin [--preview-out file.bmp] [--props-out assets/props.bin] [--force]
+ *       everything + map.bin; a FAIL verdict exits 5 unless --force
  * Exit code 0 on success. One stats line on stdout:  STATS <key=value ...>
  */
 #include <stdlib.h>
@@ -13,22 +13,39 @@
 #include "baker.h"
 #include "propsfile.h"
 
-static Map g_map;      /* ~2 MB of doubles: static, not on the stack */
+static Map g_map;      /* ~10 MB: static, not on the stack */
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: baker --seed N [--preview] [--full --out map.bin] [--preview-out file.bmp]\n");
+    fprintf(stderr, "usage: baker --seed N [--preview] [--full --out map.bin] [--preview-out file.bmp] "
+                    "[--props-out props.bin] [--force]\n");
+}
+
+/* PLAN.md 6.4 hard-reject checks active since M10. Returns 1 = PASS. */
+static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
+{
+    reasons[0] = '\0';
+    int ok = 1;
+#define REJECT(txt) do { ok = 0; strncat(reasons, reasons[0] ? "," txt : txt, (size_t)cap - strlen(reasons) - 1); } while (0)
+    if (s->water_pct < 3.0 || s->water_pct > 25.0) REJECT("water_share");
+    if (m->roads_failed > 0) REJECT("site_unconnected");
+    if (s->road_grade_max_pct > 15.0) REJECT("road_grade");
+    if (s->towns < 2) REJECT("too_few_sites");
+#undef REJECT
+    if (ok) strncat(reasons, "-", (size_t)cap - 1);
+    return ok;
 }
 
 int main(int argc, char **argv)
 {
     uint64_t seed = 0;
-    int have_seed = 0, do_preview = 0, do_full = 0;
+    int have_seed = 0, do_preview = 0, do_full = 0, force = 0;
     const char *out = NULL, *preview_out = NULL, *props_out = NULL;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seed") && i + 1 < argc) { seed = strtoull(argv[++i], NULL, 10); have_seed = 1; }
         else if (!strcmp(argv[i], "--preview")) do_preview = 1;
         else if (!strcmp(argv[i], "--full")) do_full = 1;
+        else if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--out") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(argv[i], "--preview-out") && i + 1 < argc) preview_out = argv[++i];
         else if (!strcmp(argv[i], "--props-out") && i + 1 < argc) props_out = argv[++i];
@@ -39,21 +56,38 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    /* Stages 1-5 (fixed order, PLAN.md 6.1). */
     memset(&g_map, 0, sizeof g_map);
     g_map.seed = seed;
-    heightmap_generate(&g_map);
+    heightmap_generate(&g_map);     /* 1 */
+    water_apply(&g_map);            /* 2 */
+    sites_place(&g_map);            /* 3 */
+    pads_apply(&g_map);             /* 5a: pads first so roads route over them */
+    roads_build(&g_map);            /* 4 */
+    roads_carve(&g_map);            /* 5b */
     heightmap_quantize(&g_map);
 
     MapStats st;
     memset(&st, 0, sizeof st);
     heightmap_stats(&g_map, &st);
-    static TerrainMesh terrain;
-    if (do_full) {
-        terrain_light(&g_map);
-        terrain_mesh_build(&g_map, &terrain, &st);
+    roads_measure(&g_map, &st);
+    for (int i = 0; i < g_map.nsites; ++i) {
+        if (g_map.sites[i].type == MAP_SITE_TOWN) ++st.towns;
+        else ++st.compound;
     }
-    char line[256];
-    stats_format(&g_map, &st, line, (int)sizeof line);
+    static TerrainMesh terrain;
+    static Bytes apron;
+    uint32_t apron_v = 0;
+    if (do_full) {
+        terrain_light(&g_map);       /* 9 */
+        terrain_mesh_build(&g_map, &terrain, &st);   /* 10 */
+        apron_mesh_build(&g_map, &apron, &apron_v);
+    }
+    char reasons[96];
+    const int pass = verdict(&g_map, &st, reasons, (int)sizeof reasons);
+    char line[512];
+    const int n = stats_format(&g_map, &st, line, (int)sizeof line);
+    snprintf(line + n, sizeof line - (size_t)n, " verdict=%s reasons=%s", pass ? "PASS" : "FAIL", reasons);
     printf("STATS %s\n", line);
 
     if (preview_out) {
@@ -61,18 +95,50 @@ int main(int argc, char **argv)
         if (r) { fprintf(stderr, "preview write failed (%d): %s\n", r, preview_out); return 2; }
         printf("PREVIEW %s\n", preview_out);
     }
+    if (do_full && !pass && !force) {
+        fprintf(stderr, "seed %llu FAILS the hard checks (%s): not writing map.bin (use --force)\n",
+                (unsigned long long)seed, reasons);
+        return 5;
+    }
     if (do_full) {
         static uint8_t hm[HM_N * HM_N * 2];
         for (int i = 0; i < HM_N * HM_N; ++i) le_wr16(&hm[i * 2], g_map.hq[i]);
-        const OutSection sec[5] = {
+        static uint8_t sites[MAP_MAX_SITES * MAP_SITE_SIZE];
+        memset(sites, 0, sizeof sites);
+        for (int i = 0; i < g_map.nsites; ++i) {
+            const Site *s = &g_map.sites[i];
+            uint8_t *e = sites + i * MAP_SITE_SIZE;
+            le_wr16(e + MSI_X, (uint16_t)(s->x * 16.0 + 0.5));
+            le_wr16(e + MSI_Z, (uint16_t)(s->z * 16.0 + 0.5));
+            le_wr16(e + MSI_RADIUS, (uint16_t)(s->r * 16.0 + 0.5));
+            le_wr16(e + MSI_Y, (uint16_t)(int16_t)(s->y * MAP_POS_UNITS + 0.5));
+            e[MSI_TYPE] = (uint8_t)s->type;
+        }
+        static Bytes roads;
+        uint32_t road_pts = 0;
+        for (int r = 0; r < g_map.nroads; ++r) {
+            const Road *rd = &g_map.roads[r];
+            for (int k = 0; k < rd->n && road_pts < MAP_MAX_ROAD_POINTS; ++k, ++road_pts) {
+                uint8_t *e = bytes_grow(&roads, MAP_ROADPT_SIZE);
+                le_wr16(e + MRP_X, (uint16_t)(rd->x[k] * 16.0 + 0.5));
+                le_wr16(e + MRP_Z, (uint16_t)(rd->z[k] * 16.0 + 0.5));
+                le_wr16(e + MRP_Y, (uint16_t)(int16_t)(hm_bilinear(&g_map, rd->x[k], rd->z[k]) * MAP_POS_UNITS + 0.5));
+                e[MRP_ROAD] = (uint8_t)r;
+                e[MRP_FLAGS] = (uint8_t)(rd->asphalt ? MAP_ROAD_ASPHALT : 0);
+            }
+        }
+        const OutSection sec[8] = {
             { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
             { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
             { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
             { MAPSEC_IB_TERRAIN, terrain.ib.size / 2u, 2, terrain.ib.size, terrain.ib.p },
+            { MAPSEC_SITES, (uint32_t)g_map.nsites, MAP_SITE_SIZE, (uint32_t)g_map.nsites * MAP_SITE_SIZE, sites },
+            { MAPSEC_ROADS, road_pts, MAP_ROADPT_SIZE, roads.size, roads.p },
+            { MAPSEC_APRON, apron_v, MAP_VERTEX_STRIDE, apron.size, apron.p },
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 5, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 8, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

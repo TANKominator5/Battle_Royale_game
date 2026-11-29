@@ -40,6 +40,18 @@ int terrain_gl_init(TerrainGL *t, World *w, AAssetManager *am)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     t->upload_bytes = w->vb_size + w->ib_size;
+    if (w->apron_icount && w->apron_vb) {
+        glGenBuffers(1, &t->apron_vbo);
+        glGenBuffers(1, &t->apron_ibo);
+        glBindBuffer(GL_ARRAY_BUFFER, t->apron_vbo);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(w->apron_vcount * MAP_VERTEX_STRIDE), w->apron_vb, GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, t->apron_ibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(w->apron_icount * 2u), w->apron_ib, GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        t->apron_icount = (GLsizei)w->apron_icount;
+        t->upload_bytes += w->apron_vcount * MAP_VERTEX_STRIDE + w->apron_icount * 2u;
+    }
     world_geometry_release(w);                 /* mapped pages leave the process */
 
     memset(t->lod_state, 1, sizeof t->lod_state);   /* start coarse; hysteresis refines */
@@ -159,6 +171,30 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     }
     rc->draws += (uint32_t)t->last.draws;
     rc->tris += (uint32_t)t->last.tris;
+
+    /* Sea apron: one draw when the camera is within view distance of it. */
+    t->apron_drawn = 0;
+    if (t->apron_icount) {
+        const float nx = v->cam[0] < w->apron_min[0] ? w->apron_min[0] : (v->cam[0] > w->apron_max[0] ? w->apron_max[0] : v->cam[0]);
+        const float nz = v->cam[2] < w->apron_min[1] ? w->apron_min[1] : (v->cam[2] > w->apron_max[1] ? w->apron_max[1] : v->cam[2]);
+        const float d = sqrtf((nx - v->cam[0]) * (nx - v->cam[0]) + (nz - v->cam[2]) * (nz - v->cam[2]));
+        if (d < v->view_dist) {
+            const float as = 1.0f / MAP_APRON_UNITS;
+            const Mat4 m = mat4_translate_scale(-v->cam[0], -v->cam[1], -v->cam[2], as);
+            const Mat4 mvp = mat4_mul(&v->vp, &m);
+            glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
+            glUniform3f(t->u_cam, v->cam[0] * MAP_APRON_UNITS, v->cam[1] * MAP_APRON_UNITS, v->cam[2] * MAP_APRON_UNITS);
+            glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), as, 0.0f);
+            glBindBuffer(GL_ARRAY_BUFFER, t->apron_vbo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, t->apron_ibo);
+            glVertexAttribPointer(ATTR_POS, 4, GL_SHORT, GL_FALSE, MAP_VERTEX_STRIDE, (const void *)0);
+            glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, MAP_VERTEX_STRIDE, (const void *)8);
+            glDrawElements(GL_TRIANGLES, t->apron_icount, GL_UNSIGNED_SHORT, 0);
+            rc->draws++;
+            rc->tris += (uint32_t)t->apron_icount / 3u;
+            t->apron_drawn = 1;
+        }
+    }
 
     glDisableVertexAttribArray(ATTR_POS);
     glDisableVertexAttribArray(ATTR_COLOR);

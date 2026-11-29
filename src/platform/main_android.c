@@ -113,7 +113,7 @@ typedef struct App {
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
     uint32_t sub_cpu_n;
     float    sub_ms;
-    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp;
+    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest;
     int      force_map_error;       /* dev: show the map error screen */
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
@@ -358,11 +358,15 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
+    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) player_selftest();
     if (devprop_changed(&a->prop_tp, v) && v[0] && a->world.info.ok) {   /* debug.sr.tp "x z": teleport the player */
         const char *q = v;
         const float x = (float)atoi(q);
         while (*q && *q != ' ') ++q;
         const float z = (float)atoi(q);
+        if (*q) ++q;
+        while (*q && *q != ' ') ++q;
+        if (*q) { a->game.yaw_deg = (float)atoi(q); a->game.pitch_deg = 0.0f; }   /* optional "x z yaw" */
         if (x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f) {
             Player *pl = &a->game.player;
             pl->x = pl->px = x;
@@ -940,6 +944,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
     devprop_init(&a->prop_tex, "debug.sr.tex");
     devprop_init(&a->prop_tp, "debug.sr.tp");
+    devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
@@ -961,10 +966,12 @@ void android_main(struct android_app *android)
         if (a->world.info.ok) {
             sb_str(&s, "MAP SEED ");  sb_u32(&s, (uint32_t)a->world.info.seed);
             sb_str(&s, " V");         sb_u32(&s, a->world.info.version);
-            sb_str(&s, " LOAD ");     sb_fixed(&s, a->world.info.t_total_ms, 1);
-            sb_str(&s, "MS H ");      sb_fixed(&s, a->world.info.h_min_m, 0);
-            sb_char(&s, '-');         sb_fixed(&s, a->world.info.h_max_m, 0);
-            sb_char(&s, 'M');
+            sb_str(&s, " ");          sb_fixed(&s, a->world.info.t_total_ms, 0);
+            sb_str(&s, "MS T");       sb_i32(&s, a->world.towns);
+            sb_str(&s, " C");         sb_i32(&s, a->world.nsites - a->world.towns);
+            sb_str(&s, " RD ");       sb_fixed(&s, a->world.road_km, 1);
+            sb_str(&s, "KM W");       sb_fixed(&s, a->world.water_pct, 0);
+            sb_char(&s, '%');
         } else {
             sb_str(&s, "MAP ERROR");
         }

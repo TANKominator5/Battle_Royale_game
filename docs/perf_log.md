@@ -279,3 +279,33 @@ Details:
 - At ground level 26 chunks can be visible against the 24-draw terrain cap (M7 gate); the 2 dropped chunks are the farthest, 200+ m out and almost fully fogged into the horizon colour. Kept the cap; revisit in M12 with trees in view.
 - New dev props: `debug.sr.tp "x z"` (teleport), `debug.sr.scene fly` (old fly camera).
 
+## M10 — water, sites, roads (map.bin v3) (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Map load | ≤ 1.5 s | **48 ms** (validate + CRC 44.5 ms), cold start 0.35–0.40 s | ✅ |
+| Frame rate | 57 FPS | **57.2–57.9 FPS** at the lake, sea, asphalt road, dirt road and map edge | ✅ |
+| GPU per frame (fence-timed, 720×405) | ≤ 8 ms | lake 3.68, sea 4.76, asphalt road 5.05 ms avg (max 7.7) | ✅ |
+| Water share (hard check) | 3–25 % | **9.97 %** (sea on the south edge + lake) | ✅ |
+| Road grade (hard check) | ≤ 15 % | **12.6 %** max, measured on the final quantised heightmap | ✅ |
+| Every site connected (hard check) | A* path for every edge | 7/7 roads | ✅ |
+| Sweep, seeds 1–12 | | **12/12 PASS**, road grade 8.6–12.6 %, water 8.5–11 % | ✅ |
+| Slope limit (carried over from M9) | 40° | on-device self-test with the real `player_step`: 30° ramp climbed 22 m, 45° ramp blocked at its foot, shore stop at 1.19 m depth | ✅ |
+| Map self-test / lifecycle / release build | pass | 8/8 (new: apron index out of range), PASS, clean | ✅ |
+| Roads, shore look | user | `docs/shots/M10_*.png`, map `M10_map_seed1.png` | ⏳ user |
+
+Seed 1: 6 towns + 1 compound, 7 roads (1.83 km, one asphalt), south coast, lake. Chunk max 714 tris LOD0 / 266 LOD1; water 3,460 tris and road ribbons 916 tris over the whole map. map.bin 3.46 MB (was 3.28 MB). Bake 0.4 s, reproducible.
+
+Baker:
+- **Base terrain raised to 11.5–45 m**, so all water now comes from stage 2 (the old noise basins are gone).
+- **Water (stage 2):** sea on one random edge with a noisy coastline (35–145 m in) sloping to a 4.5 m seabed; lake (70 % chance) in the lowest of 64 inland candidates, noisy rim, same 10 m water plane.
+- **Sites (stage 3):** 4–6 towns by Poisson disk over 4,096 fixed candidates (mean slope < 8°, ≥ 3 m above water, 180 m spacing, 60 m from edges); compound = flattest 90×90 m square ≥ 200 m from towns.
+- **Pads (5a):** towns flatten to their mean height within 45 m (blend 30 m); compound square likewise.
+- **Roads (stage 4):** Euclidean MST + the shortest extra edge (one loop); A* on a 3.9 m grid with grade cost and a steep penalty above 10 %; Douglas–Peucker 2.5 m (removes the grid switchbacks), Chaikin ×4, resample 4 m; height profile = moving average + grade limit 12 % per actual step length. Longest MST road is asphalt.
+- **Carve (5b):** flat 5.5 m each side of the centre line, blend to 11 m; where roads converge their profiles are blended by distance weight (no steps). Shoulders get a dirt tint.
+- **Meshes:** opaque water quads (one per 7.8 m cell touching water, depth-tinted) and road ribbons (6 m, +0.10 m LOD0 / +0.35 m LOD1, asphalt +0.03 m) are merged into the chunk meshes (no extra draws); terrain quads fully under water are dropped. A **sea apron** (separate section, 1 draw) continues the sea 400 m beyond the map edge so the horizon is water, not a cut.
+
+Game: v3 loader validates sites, roads and the apron mesh (every index); camera never goes below the water surface; overlay map line shows towns / compound / road km / water %; dev `debug.sr.tp "x z yaw"`, `debug.sr.slopetest 1`.
+
+Known: where land reaches the map edge the terrain just ends. At ground level it reads as a crest against the sky; from the helicopter (M20) it will look like a cliff. To be handled with the high-altitude view (M20) or an edge treatment at VC2 (M14).
+

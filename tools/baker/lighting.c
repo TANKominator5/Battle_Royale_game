@@ -22,21 +22,6 @@ static void mix3(double o[3], const double a[3], const double b[3], double t)
     for (int k = 0; k < 3; ++k) o[k] = a[k] + (b[k] - a[k]) * t;
 }
 
-/* Bilinear quantised height at world metres. */
-static double hm_bilinear(const Map *m, double x, double z)
-{
-    double fx = x / HM_STEP_M, fz = z / HM_STEP_M;
-    if (fx < 0.0) fx = 0.0;
-    if (fz < 0.0) fz = 0.0;
-    if (fx > HM_N - 1.0001) fx = HM_N - 1.0001;
-    if (fz > HM_N - 1.0001) fz = HM_N - 1.0001;
-    const int ix = (int)fx, iz = (int)fz;
-    const double tx = fx - ix, tz = fz - iz;
-    const double a = hq_m(m, ix, iz) + (hq_m(m, ix + 1, iz) - hq_m(m, ix, iz)) * tx;
-    const double b = hq_m(m, ix, iz + 1) + (hq_m(m, ix + 1, iz + 1) - hq_m(m, ix, iz + 1)) * tx;
-    return a + (b - a) * tz;
-}
-
 /* Integer-hash value noise (same scheme as the heightmap, own salt). */
 static uint32_t hash3(int32_t x, int32_t z, uint32_t s)
 {
@@ -91,11 +76,13 @@ void terrain_light(Map *m)
                 memcpy(c, under, sizeof c);
                 weight = 90;
             } else {
+                const double road = m->roadmask[zi * HM_N + xi] / 255.0;
                 mix3(c, grass, dry, (h - 12.0) / 26.0 + (n1 - 0.5) * 0.9);
                 if (n2 > 0.66) { mix3(t, c, dirt, (n2 - 0.66) / 0.14); memcpy(c, t, sizeof c); }
                 if (h < MAP_SEA_LEVEL_M + 1.3) { mix3(t, sand, c, (h - MAP_SEA_LEVEL_M - 0.6) / 0.7); memcpy(c, t, sizeof c); weight = 140; }
                 const double rk = clamp01((slope - 0.38) / 0.30) + clamp01((h - 37.0) / 6.0);
                 if (rk > 0.0) { mix3(t, c, rock, rk); memcpy(c, t, sizeof c); if (rk > 0.5) weight = 170; }
+                if (road > 0.0) { mix3(t, c, dirt, road * 0.55); memcpy(c, t, sizeof c); }   /* road shoulder */
             }
 
             /* ---- sun: Lambert x soft shadow (ray-march towards the sun) ---- */
@@ -131,7 +118,12 @@ void terrain_light(Map *m)
 
             /* ---- combine, desaturate, store ---- */
             double o[3];
-            for (int k = 0; k < 3; ++k) o[k] = c[k] * (amb_c[k] * 0.62 * ao + sun_c[k] * 1.05 * sun);
+            float *lf = m->light[zi * HM_N + xi];
+            for (int k = 0; k < 3; ++k) {
+                const double l = amb_c[k] * 0.62 * ao + sun_c[k] * 1.05 * sun;
+                lf[k] = (float)l;
+                o[k] = c[k] * l;
+            }
             const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
             float *dst = m->lit[zi * HM_N + xi];
             for (int k = 0; k < 3; ++k) dst[k] = (float)(lum + (o[k] - lum) * 0.85);

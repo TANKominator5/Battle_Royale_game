@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       2u           /* v2 (M6): + terrain chunks, VB, IB */
+#define MAPFILE_VERSION       3u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -70,6 +70,10 @@ enum MapSectionId {
     MAPSEC_CHUNKS     = 2,  /* MAP_CHUNK_COUNT^2 entries of MAP_CHUNK_ENTRY_SIZE (MC_* offsets) */
     MAPSEC_VB_TERRAIN = 3,  /* terrain vertices, MAP_VERTEX_STRIDE bytes each */
     MAPSEC_IB_TERRAIN = 4,  /* u16 indices, relative to each draw's first vertex */
+    MAPSEC_SITES      = 5,  /* MAP_SITE_SIZE records (MSI_* offsets), count = sites */
+    MAPSEC_ROADS      = 6,  /* MAP_ROADPT_SIZE road polyline points (MRP_*), grouped by road id */
+    MAPSEC_APRON      = 7,  /* sea beyond the map edge: u32 nv, u32 ni, nv world vertices in
+                             * MAP_APRON_UNITS per metre (absolute x/z), ni u16 indices */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -100,6 +104,34 @@ enum MapSectionId {
 #define MC_MIN_Y        32   /* lowest y incl. skirts, MAP_POS_UNITS (signed in u32) */
 #define MC_MAX_Y        36
 /* 40..63 reserved, zero */
+
+/* ---- Sites, roads, sea (M10) ---------------------------------------------
+ * Water: one flat plane at MAP_SEA_LEVEL_M (sea on one map edge + optional
+ * lake at the same level), baked into the chunk meshes as opaque quads;
+ * terrain cells fully under water are dropped. Roads are ribbons laid on the
+ * carved terrain, also part of the chunk meshes. */
+#define MAP_MAX_SITES         8u
+#define MAP_SITE_SIZE         16u
+#define MSI_X        0   /* u16, 1/16 m */
+#define MSI_Z        2   /* u16, 1/16 m */
+#define MSI_RADIUS   4   /* u16, 1/16 m (pad radius; compound: half side) */
+#define MSI_Y        6   /* int16, MAP_POS_UNITS (pad height) */
+#define MSI_TYPE     8   /* u8: MAP_SITE_TOWN or MAP_SITE_COMPOUND */
+/* 9..15 reserved, zero */
+#define MAP_SITE_TOWN         1u
+#define MAP_SITE_COMPOUND     2u
+
+#define MAP_MAX_ROAD_POINTS   4096u
+#define MAP_ROADPT_SIZE       8u
+#define MRP_X        0   /* u16, 1/16 m */
+#define MRP_Z        2   /* u16, 1/16 m */
+#define MRP_Y        4   /* int16, MAP_POS_UNITS (road surface) */
+#define MRP_ROAD     6   /* u8 road id (consecutive points with the same id form one polyline) */
+#define MRP_FLAGS    7   /* u8: MAP_ROAD_ASPHALT */
+#define MAP_ROAD_ASPHALT      1u
+#define MAP_ROAD_WIDTH_M      6.0f
+
+#define MAP_APRON_UNITS       16.0f     /* apron vertex units per metre (absolute, +-2 km) */
 
 /* RNG feature ids for per-feature streams (PLAN.md 6.1): frozen forever. */
 enum MapFeatureId {

@@ -114,3 +114,75 @@ void game_apply_look(GameState *g, float dx_ref, float dy_ref)
     if (g->pitch_deg > LOOK_PITCH_LIMIT) g->pitch_deg = LOOK_PITCH_LIMIT;
     if (g->pitch_deg < -LOOK_PITCH_LIMIT) g->pitch_deg = -LOOK_PITCH_LIMIT;
 }
+
+/* ---- Dev self-test (M10): slope and wading limits on synthetic terrain ---------- */
+#if SR_DEV_TOOLS
+#include "platform/log.h"
+
+static uint16_t s_test_hm[MAP_HM_RES * MAP_HM_RES];   /* 526 KB, dev builds only */
+
+/* Ramp rising towards -Z from z = 600 m: h = base + tan * (600 - z). */
+static void test_ramp(float base_m, float tan_a)
+{
+    const float step = 1000.0f / (float)(MAP_HM_RES - 1);
+    for (int zi = 0; zi < (int)MAP_HM_RES; ++zi) {
+        const float z = (float)zi * step;
+        float h = base_m + (z < 600.0f ? tan_a * (600.0f - z) : 0.0f);
+        if (h > 250.0f) h = 250.0f;
+        if (h < 0.0f) h = 0.0f;
+        for (int xi = 0; xi < (int)MAP_HM_RES; ++xi) s_test_hm[zi * MAP_HM_RES + xi] = (uint16_t)(h * MAP_HEIGHT_UNITS + 0.5f);
+    }
+}
+
+/* Walks forward (-Z) for 4 s from z = 610 m; returns metres moved towards -Z. */
+static float test_walk(const World *w, int *blocked)
+{
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = 500.0f; p.z = p.pz = 610.0f;
+    p.y = p.py = world_height(w, p.x, p.z);
+    p.on_ground = 1;
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.move_y = -1.0f;
+    *blocked = 0;
+    for (int i = 0; i < 240; ++i) {
+        player_step(&p, w, &in, 1.0f / 60.0f, 0.0f);
+        if (p.blocked) *blocked = 1;
+    }
+    return 610.0f - p.z;
+}
+
+int player_selftest(void)
+{
+    static World w;
+    memset(&w, 0, sizeof w);
+    w.heights = s_test_hm;
+    int failures = 0, blocked = 0;
+
+    test_ramp(20.0f, 0.5774f);                       /* 30 deg: must climb */
+    float d = test_walk(&w, &blocked);
+    const int ok30 = d > 9.0f && !blocked;
+    LOGI("player selftest  30 deg ramp: moved %.2f m, blocked %d -> %s", d, blocked, ok30 ? "PASS" : "FAIL");
+    failures += !ok30;
+
+    test_ramp(20.0f, 1.0f);                          /* 45 deg: must stop at the foot */
+    d = test_walk(&w, &blocked);
+    const int ok45 = d < 10.5f && d > 9.0f && blocked;   /* walks the 10 m flat, then stops */
+    LOGI("player selftest  45 deg ramp: moved %.2f m, blocked %d -> %s", d, blocked, ok45 ? "PASS" : "FAIL");
+    failures += !ok45;
+
+    /* Water: flat shore at 10.5 m to z = 600, then the bed drops 0.5 m per metre (wade limit 1.2 m). */
+    test_ramp(10.5f, -0.5f);
+    d = test_walk(&w, &blocked);
+    const float stop_depth = MAP_SEA_LEVEL_M - world_height(&w, 500.0f, 610.0f - d);
+    const int okw = blocked && stop_depth <= PLAYER_WADE_MAX_M + 0.05f && stop_depth > PLAYER_WADE_MAX_M - 0.4f;
+    LOGI("player selftest  shore:       moved %.2f m, stopped at depth %.2f m, blocked %d -> %s", d, stop_depth,
+         blocked, okw ? "PASS" : "FAIL");
+    failures += !okw;
+    LOGI("player selftest: %d failure(s)", failures);
+    return failures;
+}
+#else
+int player_selftest(void) { return 0; }
+#endif

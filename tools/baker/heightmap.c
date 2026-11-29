@@ -55,9 +55,35 @@ static double fbm(double x, double z, double wavelength, int octaves, uint32_t s
     return sum / norm;
 }
 
+double noise2(double x, double z, uint32_t salt) { return value_noise(x, z, salt); }
+
+static double bilinear_d(const double *h, double x, double z)
+{
+    double fx = clampd(x / HM_STEP_M, 0.0, HM_N - 1.0001), fz = clampd(z / HM_STEP_M, 0.0, HM_N - 1.0001);
+    const int ix = (int)fx, iz = (int)fz;
+    const double tx = fx - ix, tz = fz - iz;
+    const double *r0 = &h[iz * HM_N + ix], *r1 = r0 + HM_N;
+    const double a = r0[0] + (r0[1] - r0[0]) * tx, b = r1[0] + (r1[1] - r1[0]) * tx;
+    return a + (b - a) * tz;
+}
+
+double h_bilinear(const Map *m, double x, double z) { return bilinear_d(m->h, x, z); }
+
+double hm_bilinear(const Map *m, double x, double z)
+{
+    double fx = clampd(x / HM_STEP_M, 0.0, HM_N - 1.0001), fz = clampd(z / HM_STEP_M, 0.0, HM_N - 1.0001);
+    const int ix = (int)fx, iz = (int)fz;
+    const double tx = fx - ix, tz = fz - iz;
+    const double a = hq_m(m, ix, iz) + (hq_m(m, ix + 1, iz) - hq_m(m, ix, iz)) * tx;
+    const double b = hq_m(m, ix, iz + 1) + (hq_m(m, ix + 1, iz + 1) - hq_m(m, ix, iz + 1)) * tx;
+    return a + (b - a) * tz;
+}
+
+int hm_in_water(const Map *m, int xi, int zi) { return hq_m(m, xi, zi) < MAP_SEA_LEVEL_M; }
+
 /* Rolling hills: domain-warped fBm, contrast-shaped with t*sqrt(t)
- * (exactly-rounded ops only), range ~4..44 m. Water bodies and the
- * coastline are carved in M10 (own stream FEAT_WATER). */
+ * (exactly-rounded ops only), range 11.5..45 m: always above the sea, so all
+ * water comes from stage 2 (sea edge + lake, own stream FEAT_WATER). */
 void heightmap_generate(Map *m)
 {
     const uint64_t ss = baker_stream_seed(m->seed, FEAT_TERRAIN);
@@ -71,7 +97,7 @@ void heightmap_generate(Map *m)
             t = (t - 0.2) / 0.6;                                     /* stretch the middle */
             if (t < 0.0) t = 0.0;
             if (t > 1.0) t = 1.0;
-            m->h[zi * HM_N + xi] = 4.0 + 40.0 * t * sqrt(t);
+            m->h[zi * HM_N + xi] = 11.5 + 33.5 * t * sqrt(t);
         }
     }
 }
@@ -125,7 +151,12 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
 {
     /* Fixed decimals: identical text for identical doubles on any CRT. */
     return snprintf(buf, (size_t)cap,
-                    "seed=%llu h_min=%.2f h_max=%.2f h_mean=%.2f water_pct=%.2f slope_max_pct=%.1f slope_mean_pct=%.2f terrain_verts=%u tris_lod0=%u tris_lod1=%u",
+                    "seed=%llu h_min=%.2f h_max=%.2f h_mean=%.2f water_pct=%.2f slope_max_pct=%.1f slope_mean_pct=%.2f "
+                    "towns=%d compound=%d roads=%d road_m=%.0f road_grade_max_pct=%.1f coast=%c lake=%d "
+                    "verts=%u tris_lod0=%u tris_lod1=%u chunk_max_lod0=%u chunk_max_lod1=%u water_tris=%u road_tris=%u",
                     (unsigned long long)m->seed, s->h_min, s->h_max, s->h_mean, s->water_pct,
-                    s->slope_max_pct, s->slope_mean_pct, s->terrain_vertices, s->terrain_tris_lod0, s->terrain_tris_lod1);
+                    s->slope_max_pct, s->slope_mean_pct, s->towns, s->compound, m->nroads, s->road_m,
+                    s->road_grade_max_pct, "NESW"[m->coast_edge & 3], m->has_lake,
+                    s->terrain_vertices, s->terrain_tris_lod0, s->terrain_tris_lod1, s->chunk_tris_lod0_max,
+                    s->chunk_tris_lod1_max, s->water_tris, s->road_tris);
 }

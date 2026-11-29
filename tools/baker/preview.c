@@ -63,6 +63,47 @@ int preview_write_bmp(const Map *m, const char *path)
             px[xi * 3 + 2] = (uint8_t)c[0];
         }
     }
+    /* Overlays: roads (dirt / asphalt, 6 m wide = 3 px) and site outlines. */
+    for (int r = 0; r < m->nroads; ++r) {
+        const Road *rd = &m->roads[r];
+        const uint8_t col[3] = { rd->asphalt ? 0x4A : 0x8A, rd->asphalt ? 0x4C : 0x7A, rd->asphalt ? 0x4E : 0x5E };
+        for (int k = 0; k < rd->n; ++k) {
+            const int cx = (int)(rd->x[k] / HM_STEP_M + 0.5), cz = (int)(rd->z[k] / HM_STEP_M + 0.5);
+            for (int dz = -1; dz <= 1; ++dz)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int x = cx + dx, z = cz + dz;
+                    if (x < 0 || z < 0 || x >= w || z >= h) continue;
+                    uint8_t *p = buf + 54 + z * row + x * 3;
+                    p[0] = col[2]; p[1] = col[1]; p[2] = col[0];
+                }
+        }
+    }
+    for (int s = 0; s < m->nsites; ++s) {
+        const Site *st = &m->sites[s];
+        const int comp = st->type == MAP_SITE_COMPOUND;
+        const double rr = st->r / HM_STEP_M;
+        for (int k = 0; k < 720; ++k) {
+            /* Outline by stepping a square / circle perimeter with exact ops only. */
+            double ox, oz;
+            const double t = k / 720.0;
+            if (comp) {
+                const double e = t * 4.0, f = e - (int)e;
+                const int side = (int)e;
+                ox = side == 0 ? -1.0 + 2.0 * f : (side == 1 ? 1.0 : (side == 2 ? 1.0 - 2.0 * f : -1.0));
+                oz = side == 0 ? -1.0 : (side == 1 ? -1.0 + 2.0 * f : (side == 2 ? 1.0 : 1.0 - 2.0 * f));
+            } else {
+                /* Rational circle parametrisation: (1-u^2, 2u)/(1+u^2), u in [-1, 1] per half. */
+                const double u = (t < 0.5 ? t * 4.0 - 1.0 : (t - 0.5) * 4.0 - 1.0);
+                const double d = 1.0 + u * u;
+                ox = (1.0 - u * u) / d * (t < 0.5 ? 1.0 : -1.0);
+                oz = 2.0 * u / d;
+            }
+            const int x = (int)(st->x / HM_STEP_M + ox * rr + 0.5), z = (int)(st->z / HM_STEP_M + oz * rr + 0.5);
+            if (x < 0 || z < 0 || x >= w || z >= h) continue;
+            uint8_t *p = buf + 54 + z * row + x * 3;
+            p[0] = p[1] = p[2] = comp ? 0x20 : 0xF0;
+        }
+    }
     FILE *f = fopen(path, "wb");
     if (!f) { free(buf); return 2; }
     const size_t wrote = fwrite(buf, 1, file_size, f);
