@@ -222,7 +222,7 @@ Measured with thread-CPU timers (`SRPerf` log) and `scripts/calibrate.ps1` (sect
 - **Typical-scene caps: 12k tris, 60 draws.** **Heavy-scene hard caps (towns + combat): 18k tris, 90 draws.** Both apply at 640×360: 18.9k tris / 89 draws measured 126/126 at 57.4 FPS. 4 programs, 3 textures (≤ 512² POT).
 - **GPU time ≤ 8 ms per frame** for our own rendering (fence-timed). The M4 reference scene uses 4.0 ms; this keeps ≥ 9 ms for SurfaceFlinger's GPU composition, spikes and thermal margin.
 - **Fill:** one extra full-screen P0 layer at 640×360 costs 1.30 ms (≈ 177 Mpix/s). Keep average shaded overdraw ≤ 2.5. Textures ≤ 0.5 MB (ETC1 vs RGB565 made no measurable difference).
-- **Resolution:** 640×360 is the default. **Native 854×480 is rejected**: ≈ 4× the GPU/pipeline time and 2–3 missed vsyncs per 126 frames. **720×405 will be A/B-tested at M8 (VC1)** for sharpness (estimated +0.7 ms GPU); you pick.
+- **Resolution:** **720×405 is the default** (chosen at VC1, M8; GPU 3.76 ms on terrain); 640×360 is the first adaptive step down. **Native 854×480 is rejected**: ≈ 4× the GPU/pipeline time and 2–3 missed vsyncs per 126 frames. **720×405 will be A/B-tested at M8 (VC1)** for sharpness (estimated +0.7 ms GPU); you pick.
 - **How measured:** fence timing (`EGL_KHR_fence_sync`, dev prop `debug.sr.gputime`), SurfaceFlinger presents, and a headroom search with full-screen layers (`scripts/calibrate.ps1`). Never use swap interval 0 to measure cost on this driver.
 
 ---
@@ -659,5 +659,6 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M5 | **done** (awaiting user phone test) | map load 9.5 ms (mmapped), validator self-test 6/6, error screen, reproducible bake (seed 1, 526,656 B) | `M5: baker skeleton, map.bin v1, loader` |
 | M6 | **done** (awaiting user phone test) | 57.4 FPS, 30 terrain draws, 8.1k tris, first frame 170 ms, PSS 4.8 MB; map.bin v2 3.28 MB | `M6: terrain chunk meshes, fly camera` |
 | M7 | **done** (awaiting user phone test) | 57.4 FPS, 22 terrain draws / ~5.1k tris on foot, no cracks; cap bites only at altitude (drop phase gets its own view budget in M20) | `M7: culling, LOD hysteresis, fog, sky` |
-| M8 | **done; VC1 + resolution pick await the user** | 57.4 FPS on ETC1 and 565 paths, ETC1 detail 43.7 KB; GPU 3.31 ms @640×360 vs 3.76 ms @720×405 | `M8: palette, baked sun + AO, detail texture (VC1)` |
-| M9–M32 | pending | | |
+| M8 | **done, VC1 approved; default 720×405** | 57.4 FPS on ETC1 and 565 paths, ETC1 detail 43.7 KB; GPU 3.31 ms @640×360 vs 3.76 ms @720×405 | `M8: palette, baked sun + AO, detail texture (VC1)` |
+| M9 | **done** (feel awaits the user) | 57.4 FPS at 720×405, sim 0.01 ms, water limit verified, slope limit pending steeper terrain (M10) | `M9: third-person camera, player movement` |
+| M10–M32 | pending | | |

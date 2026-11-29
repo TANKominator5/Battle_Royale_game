@@ -30,6 +30,7 @@
 #include "core/mat4.h"
 #include "core/pacer.h"
 #include "core/strbuf.h"
+#include "game/camera.h"
 #include "game/game.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
@@ -51,7 +52,7 @@
 /* Runtime setters used by dev tools now and by adaptive quality (M28). */
 #define SR_MAYBE_UNUSED __attribute__((unused))
 
-enum { SCENE_TERRAIN = 0, SCENE_M4 = 1, SCENE_M3 = 2 };
+enum { SCENE_PLAYER = 0, SCENE_M4 = 1, SCENE_M3 = 2, SCENE_FLY = 3 };
 
 typedef struct App {
     struct android_app *android;
@@ -72,6 +73,8 @@ typedef struct App {
     Controls   controls;
     int        viz;                 /* touch debug view */
     int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
+    int64_t    sim_cpu_acc_ns;      /* fixed-step simulation, per overlay window */
+    float      sim_ms;
     uint32_t   in_cpu_n;
     float      in_ms;
 
@@ -110,7 +113,7 @@ typedef struct App {
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
     uint32_t sub_cpu_n;
     float    sub_ms;
-    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex;
+    DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp;
     int      force_map_error;       /* dev: show the map error screen */
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
@@ -325,7 +328,7 @@ static void app_poll_devprops(App *a, int64_t now)
     /* M4 calibration knobs. */
     int m4_changed = 0;
     if (devprop_changed(&a->prop_scene, v)) {
-        a->scene = !strcmp(v, "m4") ? SCENE_M4 : (!strcmp(v, "m3") ? SCENE_M3 : SCENE_TERRAIN);
+        a->scene = !strcmp(v, "m4") ? SCENE_M4 : (!strcmp(v, "m3") ? SCENE_M3 : (!strcmp(v, "fly") ? SCENE_FLY : SCENE_PLAYER));
         m4_changed = 1;
     }
     if (devprop_changed(&a->prop_m4load, v)) {
@@ -341,7 +344,7 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_m4tex, v)) { a->m4p.use_etc1 = strcmp(v, "565") != 0; m4_changed = 1; }
     if (devprop_changed(&a->prop_m4order, v)) { a->m4p.back_to_front = strcmp(v, "back") == 0; m4_changed = 1; }
     if (m4_changed) {
-        LOGI("scene -> %s load %d%% fill %d tex %s order %s", a->scene == SCENE_M4 ? "m4" : (a->scene == SCENE_M3 ? "m3" : "terrain"),
+        LOGI("scene -> %s load %d%% fill %d tex %s order %s", a->scene == SCENE_M4 ? "m4" : (a->scene == SCENE_M3 ? "m3" : (a->scene == SCENE_FLY ? "fly" : "player")),
              a->m4p.load_pct, a->m4p.fill_layers, a->m4p.use_etc1 ? "etc1" : "565",
              a->m4p.back_to_front ? "back-to-front" : "front-to-back");
         app_reset_timing(a);
@@ -355,6 +358,22 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
+    if (devprop_changed(&a->prop_tp, v) && v[0] && a->world.info.ok) {   /* debug.sr.tp "x z": teleport the player */
+        const char *q = v;
+        const float x = (float)atoi(q);
+        while (*q && *q != ' ') ++q;
+        const float z = (float)atoi(q);
+        if (x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f) {
+            Player *pl = &a->game.player;
+            pl->x = pl->px = x;
+            pl->z = pl->pz = z;
+            pl->y = pl->py = world_height(&a->world, x, z);
+            pl->vy = 0.0f;
+            pl->on_ground = 1;
+            a->game.player_spawned = 1;
+            LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
+        }
+    }
     if (devprop_changed(&a->prop_tex, v)) {               /* debug.sr.tex 565: test the fallback path */
         a->force_565 = strcmp(v, "565") == 0;
         if (a->rend.ready) {
@@ -545,22 +564,26 @@ static void app_draw_overlay(App *a)
     info.overlay_ms = a->ovl_ms;
     info.overlay_max_ms = a->ovl_max_ms;
     info.input_ms = a->in_ms;
+    info.sim_ms = a->sim_ms;
     info.font_test = a->font_test;
     info.map_line = a->map_line;
 #if SR_DEV_TOOLS
     info.submit_ms = a->sub_ms;
-    if (a->scene == SCENE_TERRAIN) {
+    if (a->scene == SCENE_PLAYER || a->scene == SCENE_FLY) {
         StrBuf s;
         sb_init(&s, a->scene_label, (int)sizeof a->scene_label);
-        sb_str(&s, "TER D");    sb_i32(&s, a->rend.terrain.last.draws);
-        sb_str(&s, " VIS");     sb_i32(&s, a->rend.terrain.last.visible);
-        sb_char(&s, '/');        sb_i32(&s, a->rend.terrain.last.in_range);
-        sb_str(&s, " L0 ");     sb_i32(&s, a->rend.terrain.last.lod0);
-        sb_str(&s, " CAP");     sb_i32(&s, a->rend.terrain.capped_frames);
+        /* Compact: T draws/visible, L lod0 count, C capped frames, texture path, position, state. */
+        sb_str(&s, "T");        sb_i32(&s, a->rend.terrain.last.draws);
+        sb_char(&s, '/');        sb_i32(&s, a->rend.terrain.last.visible);
+        sb_str(&s, " L");       sb_i32(&s, a->rend.terrain.last.lod0);
+        sb_str(&s, " C");       sb_i32(&s, a->rend.terrain.capped_frames);
         sb_str(&s, a->rend.detail.tex ? (a->rend.detail.etc1 ? " ETC1" : " 565") : " NOTEX");
-        sb_str(&s, " POS ");        sb_i32(&s, (int32_t)a->fly[0]);
-        sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[1]);
-        sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[2]);
+        const Player *pl = &a->game.player;
+        const float *ps = a->scene == SCENE_FLY ? a->fly : &pl->x;
+        sb_char(&s, ' ');            sb_i32(&s, (int32_t)ps[0]);
+        sb_char(&s, ' ');            sb_i32(&s, (int32_t)ps[1]);
+        sb_char(&s, ' ');            sb_i32(&s, (int32_t)ps[2]);
+        if (a->scene == SCENE_PLAYER) sb_str(&s, pl->on_ground ? (pl->blocked ? " BLK" : " GND") : " AIR");
         info.scene = a->scene_label;
     }
     if (a->scene == SCENE_M4) {
@@ -604,13 +627,18 @@ static void app_frame(App *a)
     if (dt > DT_CLAMP_NS) dt = DT_CLAMP_NS;
     a->sim_acc_ns += dt;
     int steps = 0;
+    if (!a->game.player_spawned && a->world.info.ok) { player_spawn(&a->game.player, &a->world); a->game.player_spawned = 1; }
+    const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
         game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
+        if (a->game.player_spawned)
+            player_step(&a->game.player, &a->world, &a->gin, (float)SIM_DT_NS / 1.0e9f, a->game.yaw_deg);
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
     }
     if (a->sim_acc_ns >= SIM_DT_NS) a->sim_acc_ns = 0;   /* spiral guard: drop backlog */
+    a->sim_cpu_acc_ns += clock_thread_cpu_ns() - sim0;
     const float alpha = (float)a->sim_acc_ns / (float)SIM_DT_NS;
 
 #if SR_DEV_TOOLS
@@ -624,7 +652,7 @@ static void app_frame(App *a)
     /* One batch for everything after the clears: scene quads, controls,
      * debug view and overlay -> a single draw call. */
     renderer_frame_begin(&a->rend);
-    int scene = SCENE_TERRAIN;
+    int scene = SCENE_PLAYER;
 #if SR_DEV_TOOLS
     scene = a->scene;
 #endif
@@ -652,10 +680,26 @@ static void app_frame(App *a)
     if (scene == SCENE_M3) {
         render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
     } else {
-        app_fly(a, (float)dt / 1.0e9f);
         TerrainView tv;
-        tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
-        const float fov = controls_held(&a->controls, BTN_ADS) ? 40.0f : VIEW_FOV_DEG;
+        float fov = VIEW_FOV_DEG;
+        float feet[3] = { 0.0f, 0.0f, 0.0f };
+        const int player_view = scene == SCENE_PLAYER && a->game.player_spawned;
+        if (player_view) {
+            /* Third-person camera around the interpolated player (the only gameplay camera). */
+            const Player *pl = &a->game.player;
+            feet[0] = pl->px + (pl->x - pl->px) * alpha;
+            feet[1] = pl->py + (pl->y - pl->py) * alpha;
+            feet[2] = pl->pz + (pl->z - pl->pz) * alpha;
+            CameraView cv;
+            camera_third_person(&cv, &a->world, feet, a->game.yaw_deg, a->game.pitch_deg,
+                                controls_held(&a->controls, BTN_ADS));
+            tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
+            fov = cv.fov_deg;
+        } else {
+            app_fly(a, (float)dt / 1.0e9f);
+            tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
+            if (controls_held(&a->controls, BTN_ADS)) fov = 40.0f;
+        }
         const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height, NEAR_PLANE_M, FAR_PLANE_M);
         const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg, a->game.pitch_deg, NULL);
         tv.vp = mat4_mul(&proj, &view);
@@ -666,6 +710,9 @@ static void app_frame(App *a)
 #endif
         terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
                        a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
+        if (player_view)
+            terrain_draw_mesh(&a->rend.terrain, &a->rend.player_mesh, &tv.vp, tv.cam, feet, a->game.yaw_deg,
+                              &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
@@ -717,6 +764,8 @@ static void app_frame(App *a)
         a->ovl_cpu_n = 0;
         a->ovl_cpu_max_ns = 0;
         a->in_ms = a->in_cpu_n ? ns_to_ms(a->in_cpu_acc_ns) / (float)a->in_cpu_n : 0.0f;
+        a->sim_ms = a->in_cpu_n ? ns_to_ms(a->sim_cpu_acc_ns) / (float)a->in_cpu_n : 0.0f;
+        a->sim_cpu_acc_ns = 0;
         a->in_cpu_acc_ns = 0;
         a->in_cpu_n = 0;
 #if SR_DEV_TOOLS
@@ -890,7 +939,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_maptest, "debug.sr.maptest");
     devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
     devprop_init(&a->prop_tex, "debug.sr.tex");
-    a->scene = SCENE_TERRAIN;
+    devprop_init(&a->prop_tp, "debug.sr.tp");
+    a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
 #endif

@@ -15,3 +15,5 @@
 | 2026-11-29 | M4 GO: full rate 57.4 FPS at 640×360; native 854×480 rejected | measured (M4) |
 | 2026-11-29 | Budgets: typical 12k tris / 60 draws; heavy-scene hard cap 18k / 90; GPU ≤ 8 ms per frame | user (M4 approval) |
 | 2026-11-29 | A/B 640×360 vs 720×405 at M8 (VC1); the user picks the default render size | user (M4 approval) |
+| 2026-11-29 | VC1 approved; default render size **720×405** (GPU 3.76 ms vs 3.31 ms at 640×360) | user (M8) |
+| 2026-11-29 | One camera only: third-person behind the player, no camera-mode option (shoulder offset kept as a config value) | user (M9) |

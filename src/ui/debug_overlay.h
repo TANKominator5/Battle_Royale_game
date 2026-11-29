@@ -23,6 +23,7 @@ typedef struct OverlayInfo {
     float        overlay_ms;       /* thread CPU of overlay + memstat, window avg */
     float        overlay_max_ms;   /* ... window max */
     float        input_ms;         /* input handlers + controls update, window avg */
+    float        sim_ms;           /* fixed-step simulation (thread CPU per frame), window avg */
     float        submit_ms;        /* 3D scene draw submission (thread CPU), window avg */
     const char  *scene;            /* optional line (test scene description) */
     const char  *map_line;         /* optional line (loaded map summary) */

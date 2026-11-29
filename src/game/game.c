@@ -1,6 +1,7 @@
 /* Survive Royale - game state (see game.h). */
 #include "game/game.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "config.h"
@@ -34,6 +35,74 @@ void game_step(GameState *g, float dt_s, const GameInput *in)
     if (in->jump_pressed) g->jump_t = 0.3f;
     if (g->jump_t > 0.0f) g->jump_t -= dt_s;
     g->ticks++;
+}
+
+/* ---- Player (M9) ----------------------------------------------------------- */
+
+static int on_map(float x, float z) { return x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f; }
+
+void player_spawn(Player *p, const World *w)
+{
+    memset(p, 0, sizeof *p);
+    float x = PLAYER_SPAWN_X, z = PLAYER_SPAWN_Z;
+    /* Walk outward in rings until the ground is dry. */
+    for (float r = 0.0f; r < 500.0f; r += 8.0f) {
+        int found = 0;
+        for (int k = 0; k < 16 && !found; ++k) {
+            const float a = (float)k * 0.3926991f;
+            const float tx = PLAYER_SPAWN_X + cosf(a) * r, tz = PLAYER_SPAWN_Z + sinf(a) * r;
+            if (on_map(tx, tz) && world_height(w, tx, tz) > MAP_SEA_LEVEL_M + 0.5f) { x = tx; z = tz; found = 1; }
+        }
+        if (found) break;
+    }
+    p->x = p->px = x;
+    p->z = p->pz = z;
+    p->y = p->py = world_height(w, x, z);
+    p->on_ground = 1;
+}
+
+/* May the player step from (x0,z0) to (x1,z1)? Map edge, deep water, steep uphill. */
+static int step_ok(const World *w, const Player *p, float x1, float z1)
+{
+    if (!on_map(x1, z1)) return 0;
+    const float h1 = world_height(w, x1, z1);
+    if (MAP_SEA_LEVEL_M - h1 > PLAYER_WADE_MAX_M) return 0;
+    if (p->on_ground) {
+        const float dx = x1 - p->x, dz = z1 - p->z, d = sqrtf(dx * dx + dz * dz);
+        const float h0 = world_height(w, p->x, p->z);
+        if (d > 1e-5f && (h1 - h0) / d > PLAYER_SLOPE_MAX_TAN) return 0;
+    }
+    return 1;
+}
+
+void player_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
+{
+    p->px = p->x; p->py = p->y; p->pz = p->z;
+    const float yaw = yaw_deg * 3.14159265f / 180.0f;
+    const float f = -in->move_y, s = in->move_x;                  /* stick up = forward */
+    const float vx = (sinf(yaw) * f + cosf(yaw) * s) * PLAYER_RUN_SPEED;
+    const float vz = (-cosf(yaw) * f + sinf(yaw) * s) * PLAYER_RUN_SPEED;
+
+    /* Horizontal: full step, else slide along one axis, else stop. */
+    p->blocked = 0;
+    if (vx != 0.0f || vz != 0.0f) {
+        const float nx = p->x + vx * dt, nz = p->z + vz * dt;
+        if (step_ok(w, p, nx, nz)) { p->x = nx; p->z = nz; }
+        else if (step_ok(w, p, nx, p->z)) { p->x = nx; p->blocked = 1; }
+        else if (step_ok(w, p, p->x, nz)) { p->z = nz; p->blocked = 1; }
+        else p->blocked = 1;
+    }
+
+    /* Vertical: ground snap, jump, gravity. */
+    const float ground = world_height(w, p->x, p->z);
+    if (p->on_ground && in->jump_pressed) { p->vy = PLAYER_JUMP_V; p->on_ground = 0; }
+    if (p->on_ground) {
+        p->y = ground;
+    } else {
+        p->vy -= GRAVITY * dt;
+        p->y += p->vy * dt;
+        if (p->y <= ground) { p->y = ground; p->vy = 0.0f; p->on_ground = 1; }
+    }
 }
 
 void game_apply_look(GameState *g, float dx_ref, float dy_ref)

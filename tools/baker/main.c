@@ -77,14 +77,16 @@ int main(int argc, char **argv)
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }
     if (props_out) {
-        static Bytes etc1, rgb565;
-        uint32_t levels = 0, crc = 0, size = 0;
+        static Bytes etc1, rgb565, player;
+        uint32_t levels = 0, crc = 0, size = 0, player_v = 0;
         detail_texture_build(&etc1, &rgb565, &levels);
-        const OutSection ps[2] = {
+        mesh_player_build(&player, &player_v);
+        const OutSection ps[3] = {
             { PROPSEC_DETAIL_ETC1, levels, PROPS_DETAIL_SIZE, etc1.size, etc1.p },
             { PROPSEC_DETAIL_565, levels, PROPS_DETAIL_SIZE, rgb565.size, rgb565.p },
+            { PROPSEC_MESH_PLAYER, player_v, MAP_VERTEX_STRIDE, player.size, player.p },
         };
-        const int r = mapfile_write(PROPSFILE_MAGIC, PROPSFILE_VERSION, 0, ps, 2, props_out, &crc, &size);
+        const int r = mapfile_write(PROPSFILE_MAGIC, PROPSFILE_VERSION, 0, ps, 3, props_out, &crc, &size);
         if (r) { fprintf(stderr, "props write failed (%d): %s\n", r, props_out); return 4; }
         printf("PROPS %s size=%u crc32=%08X levels=%u etc1=%u B rgb565=%u B\n", props_out, size, crc, levels, etc1.size, rgb565.size);
     }

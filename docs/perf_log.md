@@ -255,3 +255,27 @@ Details:
 - Game: `container_validate()` shared by map.bin and props.bin; `render/detail_tex.c` picks ETC1 when the extension is present, else 565; 3.0 ms load.
 - Bake time 0.69 s; both files reproducible (map.bin `BD56B751…`, props.bin `50505D82…`). map.bin layout unchanged (still v2).
 - 720×405 added to the dev RES cycle (854 → 720 → 640 → 569 → 480 → 427) for the on-device A/B.
+
+## M9 — third-person camera, player movement, slope / water limits (2026-11-29)
+
+Render size is now **720×405** (user's VC1 choice).
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate on foot | 57 FPS | **57.4–57.9 FPS**, 27 draws / 7.3k tris (terrain 24 + player 1 + sky + UI) | ✅ |
+| Simulation CPU | ≤ 0.5 ms | **0.01 ms** per frame (thread CPU, overlay SIM) | ✅ |
+| Water limit | stop at wading depth | walking north from shore (590, 356) stops at z = 320 where the ground is 1.2 m below sea level; overlay BLK while pushing | ✅ |
+| Slope limit (40°) | refuse steeper uphill | logic in place; **not exercisable yet**: the steepest slope on seed 1 is 24° (checked over the whole heightmap). Re-check when M10 adds coast/cliffs | ⏳ |
+| Jump / gravity | lands back on the ground | AIR → GND, +1.3 m apex | ✅ |
+| Camera vs terrain | never inside a hill | collision march + ground skim; looking straight up keeps the full distance | ✅ |
+| Lifecycle / map self-test / release build | pass | PASS / 0 failures / clean | ✅ |
+| Feel | user | | ⏳ user |
+
+Details:
+- One gameplay camera (user decision): pivot 1.5 m above the feet, 3.6 m back, 0.6 m right shoulder, 0.3 m up; ADS 1.3 m back, FOV 45°. All in `config.h` (`CAM_*`).
+- Player: 5.5 m/s camera-relative run, jump 4.2 m/s, gravity 9.8, axis-slide when a step is refused, map-edge clamp, spawn search for dry land. Fixed 60 Hz steps, interpolated for rendering.
+- Placeholder player mesh (13 boxes, 156 tris, sun-lit in the baker) in `props.bin` section 3; drawn with the terrain program (still 4 programs max). The real soldier comes in M15.
+- **Fixed a chunk-edge seam in the detail texture**: the 8 m repeat did not divide the 62.5 m chunk, so the grain jumped at every chunk edge. Repeat is now 7.8125 m (8 tiles per chunk).
+- At ground level 26 chunks can be visible against the 24-draw terrain cap (M7 gate); the 2 dropped chunks are the farthest, 200+ m out and almost fully fogged into the horizon colour. Kept the cap; revisit in M12 with trees in view.
+- New dev props: `debug.sr.tp "x z"` (teleport), `debug.sr.scene fly` (old fly camera).
+

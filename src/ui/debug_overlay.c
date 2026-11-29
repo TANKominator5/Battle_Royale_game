@@ -31,6 +31,7 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
 
     sb_str(&s[1], "CPU ");             sb_fixed(&s[1], f->cpu_avg_ms, 2);
     sb_str(&s[1], " IN ");             sb_fixed(&s[1], in->input_ms, 2);
+    sb_str(&s[1], " SIM ");            sb_fixed(&s[1], in->sim_ms, 2);
     sb_str(&s[1], " OVL ");            sb_fixed(&s[1], in->overlay_ms, 2);
     sb_char(&s[1], '/');               sb_fixed(&s[1], in->overlay_max_ms, 1);
 

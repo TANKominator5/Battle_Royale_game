@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m8"
+#define GAME_VERSION  "0.0.1-m9"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -39,7 +39,7 @@
 #define DISPLAY_REF_H            480
 #define RES_LADDER_COUNT         6
 #define RES_LADDER_INIT          { {854, 480}, {720, 405}, {640, 360}, {569, 320}, {480, 270}, {427, 240} }
-#define RES_DEFAULT_INDEX        2      /* 640x360 (720x405 under A/B review, M8 VC1) */
+#define RES_DEFAULT_INDEX        1      /* 720x405: chosen by the user at VC1 (M8) */
 #define EGL_DEPTH_PREF           24     /* OES_depth24 present; 16 would be ~1.9 m at 250 m */
 #define RES_MIN_DIM              64
 #define RES_MAX_DIM              2048
@@ -88,6 +88,23 @@
 #define FLY_CLIMB                12.0f  /* m/s: JUMP up, R down */
 #define FLY_MIN_AGL              1.5f   /* metres above the terrain */
 #define FLY_MAX_Y                300.0f
+
+/* ---- Player + third-person camera (M9) ----------------------------------- */
+#define PLAYER_RUN_SPEED         5.5f   /* m/s at full stick */
+#define PLAYER_JUMP_V            4.2f   /* m/s */
+#define GRAVITY                  9.8f
+#define PLAYER_SLOPE_MAX_TAN     0.8391f /* tan(40 deg): steeper uphill steps are refused */
+#define PLAYER_WADE_MAX_M        1.2f   /* deepest water the player may enter */
+#define PLAYER_SPAWN_X           500.0f /* searched outward for dry land */
+#define PLAYER_SPAWN_Z           520.0f
+#define CAM_PIVOT_Y              1.50f  /* pivot height above the feet */
+#define CAM_BACK_M               3.6f   /* whole body in frame at pitch 0 */
+#define CAM_RIGHT_M              0.6f   /* shoulder offset (0 = centred camera) */
+#define CAM_UP_M                 0.30f
+#define CAM_ADS_BACK_M           1.3f
+#define CAM_ADS_RIGHT_M          0.45f
+#define CAM_ADS_FOV_DEG          45.0f
+#define CAM_GROUND_PAD_M         0.25f  /* camera stays this far above the terrain */
 
 /* ---- Input (M3) ---------------------------------------------------------- */
 #define INPUT_MAX_POINTERS       10     /* tracked touches; extra fingers are dropped */

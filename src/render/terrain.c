@@ -9,6 +9,7 @@
 #include "core/mat4.h"
 #include "platform/clock.h"
 #include "platform/log.h"
+#include "propsfile.h"
 #include "render/shaders.h"
 
 #define CHUNKS (MAP_CHUNK_COUNT * MAP_CHUNK_COUNT)
@@ -125,7 +126,7 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     glDepthFunc(GL_LESS);
     glDisable(GL_CULL_FACE);                   /* skirts are seen from both sides */
     glUseProgram(t->prog);
-    glUniform1f(t->u_uv, 1.0f / (8.0f * MAP_POS_UNITS));
+    glUniform1f(t->u_uv, 1.0f / (PROPS_DETAIL_REPEAT_M * MAP_POS_UNITS));
     glUniform3f(t->u_fogcol, fog_r, fog_g, fog_b);
     glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), scale, 0.0f);
     glActiveTexture(GL_TEXTURE0);
@@ -164,4 +165,43 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glDisable(GL_DEPTH_TEST);
+}
+
+void terrain_draw_mesh(const TerrainGL *t, const PropsMesh *m, const Mat4 *vp, const float cam[3],
+                       const float pos[3], float yaw_deg, RenderCounters *rc)
+{
+    if (!t->ready || !m->ready) return;
+    const float scale = 1.0f / PROPS_MESH_UNITS;
+    /* Facing: the mesh faces -Z; rotate so it faces the camera's yaw. */
+    Mat4 model = mat4_translate_scale(pos[0] - cam[0], pos[1] - cam[1], pos[2] - cam[2], scale);
+    const Mat4 rot = mat4_rotate_y(-yaw_deg);
+    model = mat4_mul(&model, &rot);
+    const Mat4 mvp = mat4_mul(vp, &model);
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+    glUseProgram(t->prog);
+    glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
+    /* Fog distance in model units (rotation ignored: the mesh is ~2 m tall). */
+    glUniform3f(t->u_cam, (cam[0] - pos[0]) * PROPS_MESH_UNITS, (cam[1] - pos[1]) * PROPS_MESH_UNITS,
+                (cam[2] - pos[2]) * PROPS_MESH_UNITS);
+    glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), scale, 0.0f);
+    glBindBuffer(GL_ARRAY_BUFFER, m->vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo);
+    glEnableVertexAttribArray(ATTR_POS);
+    glEnableVertexAttribArray(ATTR_COLOR);
+    glVertexAttribPointer(ATTR_POS, 4, GL_SHORT, GL_FALSE, MAP_VERTEX_STRIDE, (const void *)0);
+    glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, MAP_VERTEX_STRIDE, (const void *)8);
+    glDrawElements(GL_TRIANGLES, m->icount, GL_UNSIGNED_SHORT, 0);
+    glDisableVertexAttribArray(ATTR_POS);
+    glDisableVertexAttribArray(ATTR_COLOR);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    rc->draws++;
+    rc->tris += (uint32_t)m->icount / 3u;
 }

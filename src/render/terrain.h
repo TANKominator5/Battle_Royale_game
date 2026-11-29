@@ -18,6 +18,7 @@
 
 #include "core/mat4.h"
 #include "render/gl_util.h"
+#include "render/props_mesh.h"
 #include "world/map.h"
 
 typedef struct TerrainView {
@@ -56,5 +57,11 @@ void terrain_gl_lost(TerrainGL *t);
  * tex: bound as the detail texture (weight 0 until M8). */
 void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t width, int32_t height,
                     GLuint tex, RenderCounters *rc);
+
+/* Draws a baked props mesh (PROPS_MESH_UNITS per metre, origin at the feet,
+ * facing -Z) with the terrain's world program: depth-tested, back faces
+ * culled, fogged like the terrain. Call after terrain_render. */
+void terrain_draw_mesh(const TerrainGL *t, const PropsMesh *m, const Mat4 *vp, const float cam[3],
+                       const float pos[3], float yaw_deg, RenderCounters *rc);
 
 #endif /* SR_TERRAIN_H */

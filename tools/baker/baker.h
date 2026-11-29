@@ -57,6 +57,7 @@ double hq_m(const Map *m, int xi, int zi);           /* quantised height in metr
 void terrain_light(Map *m);
 void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s);
 void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels);
+void mesh_player_build(Bytes *out, uint32_t *vcount);
 
 int  preview_write_bmp(const Map *m, const char *path);
 
