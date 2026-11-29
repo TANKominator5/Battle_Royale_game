@@ -279,6 +279,11 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 
 - One draw per soldier, with ≤ 14 part ids.
 - Walk cycle via per-part angle uniforms.
+- **User requirement (M9 feedback): a proper-looking person, not blocky, and real animation.** Target for M15:
+  - Real proportions with a modelled head/face shape, shoulders, tapered limbs, hands, boots, clothing folds as vertex colour, helmet/vest/backpack as parts.
+  - Detail levels: near (≤ 15 m, the player and 1–2 close bots) ≈ 700–900 tris; mid ≈ 300; far ≈ 80. Stays inside the 12k / 18k frame caps by reallocating, not raising them.
+  - Hierarchical rigid parts (pelvis, chest, head, upper/lower arm ×2, thigh/shin ×2, weapon) driven by keyframed poses: idle (breathing), walk, run, jump/fall, land, crouch, aim. Blended by speed, so the stride matches ground speed (no foot sliding).
+  - Sun lighting computed per vertex in the P1 shader from baked normals (one dot product), so shading stays correct as the soldier turns. Placeholder lighting is baked and turns with the mesh. **Needs your OK at M15** (rule 4 "no dynamic lights" was written for point lights; this is the fixed sun only).
 - The weapon is a second draw. Contingency: merge all 5 weapons into the soldier as hidden parts.
 - Blob shadow: an opaque disc in the dynamic P0 batch.
 
@@ -577,7 +582,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M13 | houses, settlements, pads, AO, map v3, settlement checks | 1,400 | town ≤ 12k tris; 57 (1% ≥ 45); load ≤ 2 s; map ≤ 6 MB | enter houses |
 | M14 | compound, bunkers, walls, polish, whole-map audit — **VC2** | 1,100 | audit: all views ≤ 12k / ≤ 60; worst view ≥ 50 FPS | screenshot |
 | M14b | sweep → you pick → lock → verify → re-audit | 400 | load ≤ 2.5 s; cold start ≤ 5 s; PSS ≤ 60 MB; 57 / heavy ≥ 45; checksum identical across 2 rebakes | **pick the seed** |
-| M15 | soldier, limb swing, blob shadow, gear visuals — **VC3** | 1,100 | 7 soldiers: 57; ≤ 0.8 ms | screenshot |
+| M15 | proper soldier model (3 LODs), keyframed run/walk/idle/jump/crouch/aim animation, blob shadow, gear visuals — **VC3** | 1,100 | 7 soldiers: 57; ≤ 0.8 ms | screenshot |
 | M16 | item tables, baked loot points, per-match roll, marker batch | 900 | 100 items: 57; ≤ 0.3 ms | markers |
 | M17 | pickup, inventory, capacity, equip/drop/swap, prompt | 900 | 0 mallocs per frame; ≤ 0.1 ms | pickup flow |
 | M18 | HUD v1 + baked font in props.bin | 900 | ≤ 2 draws / ≤ 600 tris / ≤ 0.6 ms; legible at 427×240 | readability |
@@ -615,7 +620,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | 9 | Baker non-determinism | `dmath.c`, integer noise, pinned compiler, verify hook |
 | 10 | Thermal throttling | 5- and 30-minute logs, adaptive ladder |
 
-**Cut order:** sniper → sun glow → limb animation → house interiors (make solid) → compass → far-bot duels → LOD1 far characters → health shot → shotgun.
+**Cut order:** sniper → sun glow → house interiors (make solid) → compass → far-bot duels → LOD1 far characters → health shot → shotgun.
 A feature that breaks a budget is cut; the performance targets never are.
 
 ---
