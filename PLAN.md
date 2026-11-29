@@ -527,9 +527,9 @@ Shooting, jumping, swapping or picking up interrupts a med; walking at 50% speed
 | ADS | (640, 250) Ø72 |
 | RELOAD | (652, 410) Ø72 |
 | JUMP | (790, 428) Ø72 |
-| Weapon slots 1 / 2 | (476, 404, 96×64) / (576, 404, 96×64) |
+| Weapon slots 1 / 2 | (372, 404, 92×64) / (468, 404, 92×64). M3 fix: the original x 476/576 overlapped RELOAD |
 | USE MED (tap = best, long-press = choose) | (300, 420) Ø72 |
-| PICK UP (contextual) | (540, 280, 180×64) |
+| PICK UP (contextual) | (400, 240, 170×64). M3 fix: (540, 280) overlapped FIRE/ADS |
 | BAG | (20, 96, 72×64) |
 | PAUSE | (16, 16, 64×64) |
 | Helicopter JUMP | (640, 300, 180×80) |
