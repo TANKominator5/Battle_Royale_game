@@ -11,3 +11,7 @@
 | 2026-11-29 | Q7: map exactly 1000 m × 1000 m, 16×16 chunks of 62.5 m | user |
 | 2026-11-29 | Name "Survive Royale", package `com.surviveroyale.game` | user |
 | 2026-11-29 | Commit after each milestone and push to GitHub (`origin/main`) | user |
+| 2026-11-29 | Touch panel tracks only 2 fingers: every action must work with ≤ 2 touches (M19 rule) | measured (M3), user |
+| 2026-11-29 | M4 GO: full rate 57.4 FPS at 640×360; native 854×480 rejected | measured (M4) |
+| 2026-11-29 | Budgets: typical 12k tris / 60 draws; heavy-scene hard cap 18k / 90; GPU ≤ 8 ms per frame | user (M4 approval) |
+| 2026-11-29 | A/B 640×360 vs 720×405 at M8 (VC1); the user picks the default render size | user (M4 approval) |

@@ -7,7 +7,7 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 - ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
 - FPS targets: full = 57.4, locked fallback = 28.7. Never below 28 FPS (1% lows) in heavy scenes.
 - PSS ≤ 100 MB hard (target 60–80). APK ≤ 150 MB (target ≤ 10). Cold start ≤ 8 s. Map load ≤ 3 s.
-- Per frame: ≤ 12k tris, ≤ 60 draws, ≤ 4 shader programs, ≤ 3 textures (POT, ≤ 512²). These numbers change only with user approval (M4).
+- Per frame at 640×360 (approved after M4): typical scenes ≤ 12k tris / ≤ 60 draws; **heavy scenes (towns + combat) hard cap ≤ 18k tris / ≤ 90 draws**; our GPU work ≤ 8 ms (fence-timed); ≤ 4 shader programs; ≤ 3 textures (POT, ≤ 512²). Render at 640×360 (720×405 A/B at M8); native 854×480 is rejected. Any further change needs user approval.
 
 ## Non-negotiable rules
 1. **C only, no engines, no third-party libraries**, no STL in hot paths, no Java/Kotlin (`hasCode="false"`).
@@ -45,7 +45,7 @@ Record approvals in `docs/decisions.md` with the date.
 ## Toolchain (pinned in scripts/env.ps1)
 NDK r26d (26.3.11579264) · build-tools 34.0.0 (aapt v1) · android-33 jar · JDK 17 (**not** the Java 8 on PATH) · MSVC 2022 x64 for the baker · Windows PowerShell 5.1 scripts, **ASCII only**. Under `$ErrorActionPreference='Stop'`, run native tools through `Invoke-Tool` / `Get-ToolOutput` (PS 5.1 turns redirected stderr into terminating errors). PowerShell `-and`/`-or` share one precedence level, so always parenthesise. The phone's logcat ring buffer is 256 KB: stream long tests to a file. Pass git commit messages with `-F <file>`, not stdin.
 
-Test scripts: `pacing_test.ps1` (pacing/resolution matrix), `lifecycle_test.ps1` (lifecycle stress), `touch_test.ps1` (multitouch injection via `tools/touch_inject`, a host test tool that is never put in the APK). Touch input goes through `platform/input` (pointer table, event queue, stale reconciliation) and `ui/controls` (ownership); nothing else reads AInputEvent. Dev overrides via `adb shell setprop debug.sr.{res,swap,pace,load,ptime}`; empty = default. Release builds ignore them.
+Test scripts: `calibrate.ps1` (M4 GPU/CPU calibration: fence-timed GPU ms, fill rate, headroom, CPU micro-benchmarks, `-Soak 300` thermal run; **never measure cost with swap interval 0**, because this driver busy-waits and caps near 85 FPS whatever the work), `pacing_test.ps1` (pacing/resolution matrix), `lifecycle_test.ps1` (lifecycle stress), `touch_test.ps1` (multitouch injection via `tools/touch_inject`, a host test tool that is never put in the APK). Touch input goes through `platform/input` (pointer table, event queue, stale reconciliation) and `ui/controls` (ownership); nothing else reads AInputEvent. Dev overrides via `adb shell setprop debug.sr.{res,swap,pace,load,ptime}`; empty = default. Release builds ignore them.
 
 ## Privacy
 The repo may be public. Never commit device serials, IMEIs, account data or other apps' names. `scripts/devinfo.ps1` allow-lists and redacts.

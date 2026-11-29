@@ -170,7 +170,7 @@ Build (`FEATURE_AUDIO`, `FEATURE_PERF_OVERLAY`, `FEATURE_MALLOC_GUARD`) · Displ
 
 ---
 
-## 3. Budgets (initial; M4 re-baselines them with approval)
+## 3. Budgets (re-baselined by M4, approved 2026-11-29)
 
 ### 3.1 Memory (PSS)
 
@@ -188,22 +188,24 @@ Build (`FEATURE_AUDIO`, `FEATURE_PERF_OVERLAY`, `FEATURE_MALLOC_GUARD`) · Displ
 
 ### 3.2 CPU ms per frame
 
-| Subsystem | @16.7 | @33.3 |
-|---|---|---|
-| Events + input | 0.2 | 0.2 |
-| Fixed-step sim (1 / 2 steps) | 0.6 | 1.2 |
-| Bot FSM + steering (20 bots) | 1.5 | 2.5 |
-| Perception raycasts | 0.6 | 1.2 |
-| Loot / inventory / match | 0.1 | 0.2 |
-| Camera + culling + sort | 0.5 | 0.5 |
-| Dynamic batches | 0.4 | 0.4 |
-| HUD build | 0.5 | 0.5 |
-| GL submit (≤ 60 draws) | 3.0 | 3.0 |
-| Swap / driver | 1.0 | 1.0 |
-| Debug overlay | 0.3 | 0.3 |
-| **Total** | **8.7** | **11.0** |
+Budgets are unchanged (they still bound the code); the M4 column is the measured cost of the equivalent synthetic work, so the budgets carry large margins.
 
-Measured with scoped CLOCK_MONOTONIC timers (`PERF` log).
+| Subsystem | @16.7 | @33.3 | M4 measured |
+|---|---|---|---|
+| Events + input | 0.2 | 0.2 | 0.01–0.02 (M3) |
+| Fixed-step sim (1 / 2 steps) | 0.6 | 1.2 | 0.11 per step incl. 20 bots' steering + collision (proxy) |
+| Bot FSM + steering (20 bots) | 1.5 | 2.5 | (in the line above) |
+| Perception raycasts | 0.6 | 1.2 | 3.6 µs per 30–150 m ray → ≈ 165 rays per 0.6 ms |
+| Loot / inventory / match | 0.1 | 0.2 | — |
+| Camera + culling + sort | 0.5 | 0.5 | frustum test of 256 chunks 18 µs |
+| Dynamic batches | 0.4 | 0.4 | — |
+| HUD build | 0.5 | 0.5 | overlay + controls ≈ 0.3–0.5 (M2/M3) |
+| GL submit (≤ 60 draws; ≤ 90 heavy) | 3.0 | 3.0 | ≈ 20 µs/draw: 1.2 ms @ 60, 1.8 ms @ 89 |
+| Swap / driver | 1.0 | 1.0 | 0.8–1.4 |
+| Debug overlay | 0.3 | 0.3 | 0.1–0.5 avg |
+| **Total** | **8.7** | **11.0** | **2.0 for the full M4 scene (thread CPU)** |
+
+Measured with thread-CPU timers (`SRPerf` log) and `scripts/calibrate.ps1` (section F).
 
 ### 3.3 GPU per frame
 
@@ -217,9 +219,11 @@ Measured with scoped CLOCK_MONOTONIC timers (`PERF` log).
 | Sky / FX / HUD | 1 / 1 / 2 | 64 / 40 / 500 |
 | **Total** | **≈ 46** | **≤ 12,000 typical** |
 
-- Caps: 12k tris, 60 draws, 4 programs, 3 textures (≤ 512² POT).
-- Overdraw ≤ 1.8; textures ≤ 0.5 MB.
-- GPU time = frame interval − CPU time, plus an M4 resolution sweep and `dumpsys SurfaceFlinger --latency`.
+- **Typical-scene caps: 12k tris, 60 draws.** **Heavy-scene hard caps (towns + combat): 18k tris, 90 draws.** Both apply at 640×360: 18.9k tris / 89 draws measured 126/126 at 57.4 FPS. 4 programs, 3 textures (≤ 512² POT).
+- **GPU time ≤ 8 ms per frame** for our own rendering (fence-timed). The M4 reference scene uses 4.0 ms; this keeps ≥ 9 ms for SurfaceFlinger's GPU composition, spikes and thermal margin.
+- **Fill:** one extra full-screen P0 layer at 640×360 costs 1.30 ms (≈ 177 Mpix/s). Keep average shaded overdraw ≤ 2.5. Textures ≤ 0.5 MB (ETC1 vs RGB565 made no measurable difference).
+- **Resolution:** 640×360 is the default. **Native 854×480 is rejected**: ≈ 4× the GPU/pipeline time and 2–3 missed vsyncs per 126 frames. **720×405 will be A/B-tested at M8 (VC1)** for sharpness (estimated +0.7 ms GPU); you pick.
+- **How measured:** fence timing (`EGL_KHR_fence_sync`, dev prop `debug.sr.gputime`), SurfaceFlinger presents, and a headroom search with full-screen layers (`scripts/calibrate.ps1`). Never use swap interval 0 to measure cost on this driver.
 
 ---
 
@@ -565,7 +569,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M5 | baker skeleton, RNG streams, heightmap, BMP preview, map v1 + CRC, packaging, loader + validation | 1,200 | load ≤ 0.3 s; PSS +≤ 2 MB; corrupt file → error screen | — |
 | M6 | terrain chunk baking, packed format, LODs, upload, flat render, fly camera | 1,000 | 57; ≤ 30 draws; ≤ 10k tris; load ≤ 1 s; PSS ≤ 40 MB | no gaps |
 | M7 | culling, LOD switch + skirts, fog, sky, far plane | 800 | 57; terrain ≤ 24 draws / ≤ 7k tris | cracks / pop-in |
-| M8 | palette colours, baked sun + AO, detail ETC1 + 565 — **VC1** | 1,000 | 57 on both texture paths | screenshot |
+| M8 | palette colours, baked sun + AO, detail ETC1 + 565, **640×360 vs 720×405 A/B screenshots + GPU ms (you pick the default)** — **VC1** | 1,000 | 57 on both texture paths | screenshot |
 | M9 | camera + collision, movement, slope / water limits, interpolation | 900 | 57; sim ≤ 0.5 ms | feel |
 | M10 | sites, coast/lake, roads, map v2, water/road stats + checks | 1,200 | load ≤ 1.5 s; 57 | roads, shore |
 | M11 | trees/rocks, merged LODs, contact patches | 900 | audit ≤ 11k / ≤ 40; 57 (1% ≥ 50); PSS ≤ 55 MB | forest look |
@@ -598,8 +602,8 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 
 | # | Risk | Mitigation |
 |---|---|---|
-| 1 | **57 FPS not reachable on Mali-400 MP2** | M4 go/no-go, resolution ladder, merged chunks, early-Z, locked 28.5 proposal |
-| 2 | **60 Hz sim + driver CPU cost on an in-order A7** | M4/M26 measurement, ≤ 4 steps, AI at 10/2 Hz, 30 Hz fallback, AI worker thread |
+| 1 | ~~57 FPS not reachable on Mali-400 MP2~~ | **Retired by M4:** 57.4 FPS at 640×360 with GPU at ≈ 23 % of the frame; ladder and locked 28.7 remain as safety nets |
+| 2 | **60 Hz sim + driver CPU cost on an in-order A7** | **Largely retired by M4:** sim step proxy 0.11 ms, ≈ 20 µs per draw. Re-check at M26 with real AI |
 | 3 | 57 Hz panel → 28.7 half rate | resolved (Q1); real rate 57.42 Hz |
 | 4 | **Confirmed (M1): every scaled buffer is GLES-composited** (an extra SurfaceFlinger GPU pass); only native 854×480 stays on an HWC overlay | M4 measures both under the synthetic load and picks: 640×360+GLES vs 854×480 HWC (more shading, no composition) vs a smaller scaled size |
 | 4c | **Touch panel tracks only 2 fingers** (M3) | Controls designed for 2 thumbs: FIRE look-drags, ADS is a toggle, actions are taps, no held third input; M19 must verify every action with ≤ 2 touches |
@@ -651,5 +655,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
 | M2 | **done, user-verified** (toggle-on-release UX noted for M3) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
 | M3 | **done, user-verified** (panel max = 2 touches) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
-| M4 | **done, GO; budget changes await user approval** | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
+| M4 | **done, GO; budgets approved** (12k/60 typical + 18k/90 heavy, GPU ≤ 8 ms; 720×405 A/B at M8) | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
 | M5–M32 | pending | | |
