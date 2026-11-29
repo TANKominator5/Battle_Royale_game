@@ -3,7 +3,7 @@
 Read this first, then `PLAN.md` (the full spec and milestone status table, section 12).
 
 ## Target (hard constraints)
-- Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57.42 Hz** panel (17.415 ms).
+- Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57.42 Hz** panel (17.415 ms), **touchscreen tracks only 2 fingers**: every gameplay action must work with ≤ 2 simultaneous touches.
 - ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
 - FPS targets: full = 57.4, locked fallback = 28.7. Never below 28 FPS (1% lows) in heavy scenes.
 - PSS ≤ 100 MB hard (target 60–80). APK ≤ 150 MB (target ≤ 10). Cold start ≤ 8 s. Map load ≤ 3 s.

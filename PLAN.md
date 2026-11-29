@@ -52,7 +52,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | Composition | **HWC overlay only at native 854×480.** Any scaled buffer (`setBuffersGeometry` 640×360 … 427×240) is **GLES-composited** by SurfaceFlinger, an extra GPU pass of ~410k px per frame (M1). M4 decides. |
 | EGL / GL (in-app, M1) | Config R5G6B5 + D24S8, no MSAA. `EGL_ANDROID_presentation_time` available (**timestamps are sticky**). Fragment: no highp, mediump = fp16. Vertex: fp32. 256/256 uniform vec4s (vertex/fragment), 12 varyings, 16 attribs, 0 vertex texture units, max texture 4096. |
 | Cores | Only 2 of 4 online at idle (kernel hotplug) (M1) |
-| Touch | Delivered in landscape 854×480 coordinates; TrackingId max 255. Max pointers: verify at M3. |
+| Touch | Delivered in landscape 854×480 coordinates; TrackingId max 255. **The panel tracks at most 2 simultaneous touches** (user-verified, M3). The input layer handles 10. |
 | RAM | MemTotal 457 MB (the spec said 384). ZRAM swap 400 MB. Snapshot: ~251 MB free incl. caches. |
 | Not readable | LMK minfree, cpufreq governor, GPU clock (permission denied) |
 | Full report | `docs/device/2026-11-29.txt` (`scripts/devinfo.ps1`) |
@@ -64,7 +64,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | ~~Fragment precision, GL_MAX_* limits, in-app GL strings~~ | ✅ M1 (1.2) |
 | ~~`setBuffersGeometry` scaling; HWC vs GLES composition~~ | ✅ M1: scaling works; scaled = GLES composition |
 | ~~Present cadence at swap intervals 0/1/2; surface-recreate stall~~ | ✅ M1: 2 = 1; 0 = unthrottled; stall 5–7 ms |
-| Max simultaneous touches on the real panel (coordinates ✅ always 854×480 screen space; injected 10 fingers ✅ tracked — M3) | user, by hand (M3 phone test) |
+| ~~Max simultaneous touches on the real panel~~ | ✅ M3: **2** (user test); coordinates always 854×480 screen space; the input layer handles 10 (injected) |
 | GPU fill / vertex throughput; **cost of SurfaceFlinger's GLES composition** (640×360 scaled vs native 854×480 on HWC); thermal over 5 min | M4 |
 | eMMC cold read speed (map load) | M5 |
 | 30-minute thermal / frame-time drift | M29 |
@@ -577,7 +577,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M16 | item tables, baked loot points, per-match roll, marker batch | 900 | 100 items: 57; ≤ 0.3 ms | markers |
 | M17 | pickup, inventory, capacity, equip/drop/swap, prompt | 900 | 0 mallocs per frame; ≤ 0.1 ms | pickup flow |
 | M18 | HUD v1 + baked font in props.bin | 900 | ≤ 2 draws / ≤ 600 tris / ≤ 0.6 ms; legible at 427×240 | readability |
-| M19 | final controls, thumb zones, inventory panel | 900 | targets ≥ 64 px; 57 | ergonomics |
+| M19 | final controls, thumb zones, inventory panel. **2-touch rule:** every action works with ≤ 2 fingers (left = move, right = look/fire; FIRE look-drags; ADS and other actions are taps; sprint = stick at its edge, not a held button) | 900 | targets ≥ 64 px; 57 | ergonomics |
 | M20 | start screen, helicopter, flight path, Jump, auto-eject, flight checks | 900 | 57 in flight | jump timing |
 | M21 | freefall, parachute, landing, camera — **VC4** | 800 | 57; no frame > 50 ms | screenshot |
 | M22 | 5 weapons, hitscan, fire rate, spread, recoil, reload, ADS, flash, tracer | 1,300 | full-auto: 57; ≤ 0.2 ms | weapon feel |
@@ -602,6 +602,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | 2 | **60 Hz sim + driver CPU cost on an in-order A7** | M4/M26 measurement, ≤ 4 steps, AI at 10/2 Hz, 30 Hz fallback, AI worker thread |
 | 3 | 57 Hz panel → 28.7 half rate | resolved (Q1); real rate 57.42 Hz |
 | 4 | **Confirmed (M1): every scaled buffer is GLES-composited** (an extra SurfaceFlinger GPU pass); only native 854×480 stays on an HWC overlay | M4 measures both under the synthetic load and picks: 640×360+GLES vs 854×480 HWC (more shading, no composition) vs a smaller scaled size |
+| 4c | **Touch panel tracks only 2 fingers** (M3) | Controls designed for 2 thumbs: FIRE look-drags, ADS is a toggle, actions are taps, no held third input; M19 must verify every action with ≤ 2 touches |
 | 4b | **Full-rate pipeline latency ≈ 51 ms** (3 buffers deep, M1) | M28/M31: start frames just in time (sleep to ~1 frame before the deadline) or cap queue depth; measure the touch-to-present time |
 | 5 | Driver memory / low_ram kills | M1 measurement, ~40 MB target, rebuild path |
 | 6 | fp16 fragment precision | per-vertex fog, chunk-local UVs, direct varyings, dithering |
@@ -649,5 +650,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
 | M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
 | M2 | **done, user-verified** (toggle-on-release UX noted for M3) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
-| M3 | **done** (awaiting user phone test) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
+| M3 | **done, user-verified** (panel max = 2 touches) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
 | M4–M32 | pending | | |

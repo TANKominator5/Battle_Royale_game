@@ -120,3 +120,5 @@ Details:
 - **Layout fix vs PLAN §8:** slots 1/2 overlapped RELOAD and PICK UP overlapped FIRE/ADS, so slots moved to x 372/468 and PICK UP to (400, 240, 170×64).
 - **Observation for M28:** one half-rate sample read 2/122/2 instead of 0/126/0 (app-side misses 0). Possibly the desired-present phase sits near a vsync boundary; anchor half-rate present times to the vsync phase in M28.
 - Screenshots: `docs/shots/M3_controls.png`, `M3_viz_joystick.png`, `M3_pace_during_hold.png`.
+
+User phone test (2026-11-29): ✅ finger mash returns to TOUCH 0, ✅ joystick + camera together, ✅ edge swipes / notification pull-down, ✅ PACE switches on press. **The real panel tracks a maximum of 2 simultaneous touches**, a hard constraint for the control design (PLAN.md risk 4c, M19 2-touch rule).
