@@ -18,6 +18,7 @@
 #include "config.h"
 
 typedef struct FrameStats {
+    int64_t  period_ns;             /* window length (set by frame_stats_init) */
     int64_t  window_start_ns;
     int64_t  last_swap_ns;          /* 0 = no previous frame since reset */
     uint32_t frames;                /* intervals recorded this window */
@@ -38,6 +39,9 @@ typedef struct FrameSummary {
     float    prep_avg_ms, prep_max_ms;
     float    swap_avg_ms, swap_max_ms;
 } FrameSummary;
+
+/* Sets the window length and resets. */
+void frame_stats_init(FrameStats *s, int64_t period_ns, int64_t now_ns);
 
 /* Forget everything, including the previous swap time (use after pauses). */
 void frame_stats_reset(FrameStats *s, int64_t now_ns);

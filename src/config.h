@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m1"
+#define GAME_VERSION  "0.0.1-m2"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -23,6 +23,13 @@
 #define BUILD_TYPE_STR "dev"
 #define SR_DEV_TOOLS   1
 #endif
+#ifndef FEATURE_PERF_OVERLAY
+#define FEATURE_PERF_OVERLAY SR_DEV_TOOLS   /* on-screen perf overlay */
+#endif
+
+/* ---- Memory: dynamic GPU buffers ---------------------------------------- */
+#define DYN_RING                 3      /* dynamic VBOs rotated per frame */
+#define BATCH_MAX_QUADS          1024   /* UI quads per frame (48 KB per ring VBO) */
 
 /* ---- Display / render target ------------------------------------------- */
 /* Physical panel 480x854 @ 57.0 Hz, used in landscape = 854x480 (M0). The game
@@ -53,13 +60,17 @@
 #define PERF_LOG_PERIOD_NS       5000000000LL
 #define PERF_HIST_BIN_US         250    /* frame-interval histogram resolution */
 #define PERF_HIST_BINS           400    /* 0..100 ms; last bin = overflow */
+#define OVERLAY_WINDOW_NS        500000000LL  /* overlay numbers refresh */
+#define MEMSTAT_PERIOD_NS        5000000000LL /* PSS pass every 5 s */
+#define MEMSTAT_CHUNK            4096   /* smaps bytes read per frame */
+#define GL_ERROR_CHECK_NS        1000000000LL /* dev: glGetError poll period */
 
 /* ---- Dev tools (SR_DEV_TOOLS only) -------------------------------------- */
 #define DEVPROP_POLL_NS          1000000000LL /* adb shell setprop debug.sr.* */
 #define DEV_LOAD_STEPS_MS        { 0, 10, 20 } /* CPU busy-load cycled by middle tap */
 #define DEV_LOAD_STEP_COUNT      3
 
-/* ---- M1 test scene (fog sky, grass band, moving pacing bar) ------------- */
+/* ---- M1/M2 test scene (fog sky, grass band, moving pacing bar) ---------- */
 #define M1_BAR_SPEED             0.5f   /* screen widths per second */
 #define M1_BAR_WIDTH_FRAC        0.04f  /* bounce margin (fraction of width) */
 #define M1_BAR_WIDTH_PX          6      /* drawn width in render pixels */

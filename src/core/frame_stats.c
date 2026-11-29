@@ -5,10 +5,17 @@
 
 void frame_stats_new_window(FrameStats *s, int64_t now_ns)
 {
-    const int64_t last = s->last_swap_ns;
+    const int64_t last = s->last_swap_ns, period = s->period_ns;
     memset(s, 0, sizeof *s);
+    s->period_ns = period;
     s->window_start_ns = now_ns;
     s->last_swap_ns = last;
+}
+
+void frame_stats_init(FrameStats *s, int64_t period_ns, int64_t now_ns)
+{
+    s->period_ns = period_ns;
+    frame_stats_reset(s, now_ns);
 }
 
 void frame_stats_reset(FrameStats *s, int64_t now_ns)
@@ -44,7 +51,7 @@ void frame_stats_add(FrameStats *s, int64_t swap_done_ns, int64_t cpu_ns,
 
 int frame_stats_window_done(const FrameStats *s, int64_t now_ns)
 {
-    return (now_ns - s->window_start_ns) >= PERF_LOG_PERIOD_NS;
+    return (now_ns - s->window_start_ns) >= s->period_ns;
 }
 
 static float hist_percentile_ms(const FrameStats *s, uint32_t pct)

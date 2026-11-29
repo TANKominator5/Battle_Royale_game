@@ -91,7 +91,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | Simulation | Fixed 60 Hz plus render interpolation | 30 Hz + interpolation (saves < 0.3 ms per frame, adds ~17 ms latency) |
 | Memory | One arena (mmap'd at init, 24 MB reserve) plus fixed pools. Debug builds count calls via `--wrap=malloc`. | Heap (fragmentation; zero-malloc can't be verified) |
 | Asset files | `map.bin` (locked, checksummed) + `props.bin` (meshes + textures) | Embedded arrays (no validation); one file (prop changes would break the map lock) |
-| Font | M2: embedded 1-bit 8×8 font expanded at init (dev exception). M18: baked 16 px font in props.bin. | — |
+| Font | M2 (done): own 5×7 glyph table (ASCII 32–126, lowercase drawn as uppercase), expanded at GL init into a 128×64 LA88 atlas with a white cell (dev exception). M18: baked 16 px font with lowercase in props.bin. | Third-party font data (licensing); system-font rasterising (licensing) |
 | Map residency | mmap the uncompressed asset → upload VBO/IBO → copy CPU sections (~0.8 MB) → close | Per-chunk streaming (geometry is only ~5 MB; streaming risks hitches) |
 | Colliders | AABB + vertical cylinders; buildings rotate only in 90° steps | Oriented boxes / mesh colliders |
 
@@ -647,4 +647,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 |---|---|---|---|
 | M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
 | M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
-| M2–M32 | pending | | |
+| M2 | **done** (awaiting user phone test) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
+| M3–M32 | pending | | |

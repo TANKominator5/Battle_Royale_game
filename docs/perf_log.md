@@ -73,3 +73,23 @@ The dev tap tests "didn't work" because nothing on screen changed, even though e
 
 Extra fact (for M3): **touch coordinates are always in 854×480 screen space**, whatever the render-buffer size (taps at x = 750 logged as 750 with a 569×320 surface).
 Extra data point (for M4): at native 854×480 (HWC) with 10 ms load, the app logged ~5 missed vsyncs per 5 s (56.4 FPS) vs ~0–2 at 640×360.
+
+## M2 — quad batcher, built-in font, perf overlay (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate with overlay | 57 FPS | **57.43 FPS, 126/126 consecutive-vsync presents** (640×360); 57.41 at 427×240; half rate 28.71 with 0/126/0 | ✅ |
+| Draw calls | ≤ 3 | **1** (overlay + font test share one batch/texture) | ✅ |
+| Overlay CPU (thread time, incl. PSS sampling) | ≤ 0.5 ms | **0.26–0.41 ms average** (0.70 with the 96-glyph font test); per-frame max 0.9 ms on frames that read an smaps chunk | ✅ (avg) |
+| PSS | ≤ 25 MB | **3.8–4.0 MB**; the in-app value equals `dumpsys meminfo` TOTAL exactly (3,782 KB both) | ✅ |
+| Lifecycle (10× home, 10× screen off/on, back + relaunch) | no crash | PASS: 12 surface rebuilds, 0 GL/EGL errors, UI program built once per process (GL objects survive surface loss) | ✅ |
+| Cold start | — | 329 ms; first frame 56 ms after `android_main`; renderer GL init 1.1–8 ms | ✅ |
+
+Details:
+- Frame CPU total (sim + clears + overlay + stats): 1.15–1.27 ms average, 3.3–4.7 ms max.
+- One UI program (P3), one texture (128×64 LA88: own 5×7 font + white cell), 3× 48 KB dynamic VBO ring + 12 KB static IBO.
+- PSS sampling: smaps is 352 KB / 650 mappings, read 4 KB per frame (87 frames ≈ 1.5 s per pass, every 5 s). No FILE*, no malloc. ZRAM (swapped) is shown separately (~3.4 MB).
+- No printf in the frame loop (strbuf formatter); only the 5-second PERF log line uses printf.
+- Overlay legibility: crisp at all ladder sizes (integer font scale 2 at ≤ 360 rows, 3 at 480). Screenshots: `docs/shots/M2_overlay_640x360.png`, `M2_overlay_427x240.png`, `M2_overlay_854x480.png`, `M2_fonttest_640x360.png`.
+- Release build: overlay compiled out (libgame.so 34.7 KB vs 45.5 KB dev), 0 warnings.
+- New dev prop: `debug.sr.fonttest 1` draws every printable character.

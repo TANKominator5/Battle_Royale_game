@@ -1,0 +1,34 @@
+/*
+ * Survive Royale - renderer: owns every GL object (programs, textures,
+ * buffers) and their lifetime across context creation/loss/shutdown.
+ *
+ *   renderer_gl_init      after a context is created (or recreated)
+ *   renderer_gl_lost      after EGL_CONTEXT_LOST: forget handles, no GL calls
+ *   renderer_gl_shutdown  before the context is destroyed: delete objects
+ */
+#ifndef SR_RENDERER_H
+#define SR_RENDERER_H
+
+#include <GLES2/gl2.h>
+
+#include "platform/gl_info.h"
+#include "render/gl_util.h"
+#include "ui/batch.h"
+
+typedef struct Renderer {
+    int            ready;
+    GLuint         prog_ui;
+    GLuint         tex_ui;          /* font + white cell (M2); HUD icons later */
+    Batch          batch;
+    RenderCounters counters;        /* current frame */
+    RenderCounters last;            /* previous frame (for display) */
+} Renderer;
+
+int  renderer_gl_init(Renderer *r, const GlCaps *caps);
+void renderer_gl_lost(Renderer *r);
+void renderer_gl_shutdown(Renderer *r);
+
+void renderer_frame_begin(Renderer *r);
+void renderer_frame_end(Renderer *r);
+
+#endif /* SR_RENDERER_H */

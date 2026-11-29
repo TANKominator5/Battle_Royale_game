@@ -1,17 +1,18 @@
 /*
- * Survive Royale - NativeActivity entry, lifecycle and main loop (M1).
+ * Survive Royale - NativeActivity entry, lifecycle and main loop.
  *
  * Loop: drain events -> (if active) pacer wait -> fixed 60 Hz sim steps
- * (accumulator, max SIM_MAX_STEPS) -> render interpolated -> discard depth ->
- * swap -> frame stats. Renders only when resumed AND focused AND a surface
- * exists (screen-off pauses without TERM_WINDOW on this phone).
+ * (accumulator, max SIM_MAX_STEPS) -> render interpolated -> overlay (dev) ->
+ * discard depth -> swap -> frame stats. Renders only when resumed AND focused
+ * AND a surface exists (screen-off pauses without TERM_WINDOW on this phone).
  *
  * EGL: the context lives across window loss; TERM_WINDOW destroys only the
- * surface. Resolution changes recreate the surface with new buffer geometry
- * and log the stall. EGL_CONTEXT_LOST rebuilds context + surface.
+ * surface. Resolution changes recreate the surface with new buffer geometry.
+ * EGL_CONTEXT_LOST rebuilds the context, then all GL objects (renderer).
  *
- * The process can outlive the activity: all state lives in App (stack of
- * android_main), nothing in file-scope globals.
+ * The process can outlive the activity, so android_main() may run again in
+ * the same process. All state lives in one static App that is fully reset at
+ * entry (static, not on the stack: it holds large fixed buffers).
  */
 #include <android_native_app_glue.h>
 #include <android/configuration.h>
@@ -32,7 +33,10 @@
 #include "platform/egl.h"
 #include "platform/gl_info.h"
 #include "platform/log.h"
+#include "platform/memstat.h"
 #include "render/frame.h"
+#include "render/renderer.h"
+#include "ui/debug_overlay.h"
 
 /* Runtime setters used by dev tools now and by adaptive quality (M28). */
 #define SR_MAYBE_UNUSED __attribute__((unused))
@@ -42,8 +46,9 @@ typedef struct App {
     EglState   egl;
     GlCaps     caps;
     int        caps_valid;          /* queried for the current context */
+    Renderer   rend;
     Pacer      pacer;
-    FrameStats stats;
+    FrameStats stats;               /* PERF log window (5 s) */
     GameState  game;
 
     int has_window, focused, resumed;
@@ -53,18 +58,31 @@ typedef struct App {
     int load_ms;                    /* dev: CPU busy-work per frame */
     int load_index;
 
-    int64_t t_start_ns;
-    int64_t sim_prev_ns, sim_acc_ns;
-    int64_t resize_t0_ns;           /* > 0 while a resize stall is being measured */
-    int64_t resize_recreate_ns;
-    int     first_frame_logged;
+    int64_t  t_start_ns;
+    int64_t  sim_prev_ns, sim_acc_ns;
+    int64_t  resize_t0_ns;          /* > 0 while a resize stall is being measured */
+    int64_t  resize_recreate_ns;
+    int      first_frame_logged;
     uint32_t frames_total;
 
+#if FEATURE_PERF_OVERLAY
+    FrameStats   ostats;            /* overlay window (0.5 s) */
+    FrameSummary osum;              /* last completed overlay window */
+    MemStat      mem;
+    int64_t      ovl_cpu_acc_ns;
+    uint32_t     ovl_cpu_n;
+    int64_t      ovl_cpu_max_ns;
+    float        ovl_ms, ovl_max_ms;
+    int          font_test;
+#endif
 #if SR_DEV_TOOLS
     int64_t devprop_next_ns;
-    DevProp prop_res, prop_swap, prop_pace, prop_load, prop_ptime;
+    int64_t gl_check_next_ns;
+    DevProp prop_res, prop_swap, prop_pace, prop_load, prop_ptime, prop_font;
 #endif
 } App;
+
+static App g_app;   /* reset with memset at every android_main entry */
 
 static const int32_t k_ladder[RES_LADDER_COUNT][2] = RES_LADDER_INIT;
 #if SR_DEV_TOOLS
@@ -84,9 +102,16 @@ static void app_reset_timing(App *a)
     a->sim_prev_ns = now;
     a->sim_acc_ns = 0;
     frame_stats_reset(&a->stats, now);
+#if FEATURE_PERF_OVERLAY
+    frame_stats_reset(&a->ostats, now);
+    a->ovl_cpu_acc_ns = 0;
+    a->ovl_cpu_n = 0;
+    a->ovl_cpu_max_ns = 0;
+#endif
     pacer_resync(&a->pacer);
 }
 
+/* Startup/lifecycle logging only (uses stdio; never called per frame). */
 static void log_self_memory(const char *when)
 {
     FILE *f = fopen("/proc/self/statm", "r");
@@ -119,8 +144,8 @@ static void log_startup_facts(const App *a)
     log_prop("ro.board.platform");
     log_prop("ro.build.version.release");
     log_prop("ro.config.low_ram");
-    LOGI("activity sdkVersion=%d cpus=%ld", a->android->activity->sdkVersion,
-         sysconf(_SC_NPROCESSORS_ONLN));
+    LOGI("activity sdkVersion=%d cpus=%ld, App state %u bytes (static)",
+         a->android->activity->sdkVersion, sysconf(_SC_NPROCESSORS_ONLN), (unsigned)sizeof(App));
     log_self_memory("start");
 }
 
@@ -144,6 +169,8 @@ static int app_create_surface(App *a)
         gl_caps_log(&a->caps);
         a->caps_valid = 1;
     }
+    if (!a->rend.ready && !renderer_gl_init(&a->rend, &a->caps))
+        LOGE("renderer GL init failed");
     LOGI("surface %dx%d (requested %dx%d, window %dx%d, format %d, swap interval %d)",
          a->egl.width, a->egl.height, a->res_w, a->res_h,
          a->egl.window_w, a->egl.window_h, a->egl.visual_id, a->egl.swap_interval);
@@ -190,10 +217,11 @@ static void app_handle_swap_error(App *a, EGLint err)
     case EGL_CONTEXT_LOST:
         egl_surface_destroy(&a->egl);
         egl_context_destroy(&a->egl);
-        a->caps_valid = 0;            /* GL resources (none yet in M1) rebuild here */
+        renderer_gl_lost(&a->rend);      /* handles are invalid; no GL calls */
+        a->caps_valid = 0;
         if (egl_context_create(&a->egl) && a->has_window) app_create_surface(a);
-        LOGW("context lost -> rebuilt (surface %s)",
-             a->egl.surface != EGL_NO_SURFACE ? "ok" : "pending");
+        LOGW("context lost -> rebuilt (surface %s, renderer %s)",
+             a->egl.surface != EGL_NO_SURFACE ? "ok" : "pending", a->rend.ready ? "ok" : "pending");
         break;
     case EGL_BAD_SURFACE:
     case EGL_BAD_NATIVE_WINDOW:
@@ -245,6 +273,9 @@ static void app_poll_devprops(App *a, int64_t now)
         LOGI("half-rate presentation time -> %s", a->pacer.use_present_time ? "on" : "off");
         app_reset_timing(a);
     }
+#if FEATURE_PERF_OVERLAY
+    if (devprop_changed(&a->prop_font, v)) a->font_test = v[0] ? (atoi(v) != 0) : 0;
+#endif
 }
 
 /* Left third: cycle resolution ladder. Middle: cycle CPU load. Right: full/half. */
@@ -269,33 +300,20 @@ static void app_dev_tap(App *a, float x, float y)
 
 /* ---- Frame ------------------------------------------------------------------ */
 
-static void app_fill_dev_indicators(const App *a, DevIndicators *d)
-{
-    memset(d, 0, sizeof *d);
-#if SR_DEV_TOOLS
-    d->enabled = 1;
-    if (a->res_w == 0 && a->res_h == 0) {
-        d->res_level = RES_LADDER_COUNT;                 /* native */
-    } else {
-        for (int i = 0; i < RES_LADDER_COUNT; ++i)
-            if (k_ladder[i][0] == a->res_w && k_ladder[i][1] == a->res_h)
-                d->res_level = RES_LADDER_COUNT - i;     /* 5 = sharpest */
-    }
-    d->pace_half = a->pacer.mode == PACE_HALF;
-    d->load_level = a->load_ms <= 0 ? 0 : (a->load_ms <= 10 ? 1 : 2);
-#else
-    (void)a;
-#endif
-}
-
 static void app_log_perf(App *a, int64_t now)
 {
     FrameSummary s;
     frame_stats_summarize(&a->stats, now, &s);
+    uint32_t pss_kb = 0;
+#if FEATURE_PERF_OVERLAY
+    pss_kb = a->mem.pss_kb;
+#endif
     LOGP("fps %.1f frames %u | interval mean %.2f p50 %.2f p99 %.2f max %.2f ms | missed %u | "
-         "cpu %.2f/%.2f prep %.2f/%.2f swap %.2f/%.2f ms | %dx%d swap %d pace %s%s load %d | P %.3f ms",
+         "cpu %.2f/%.2f prep %.2f/%.2f swap %.2f/%.2f ms | draws %u tris %u | pss %u KB | "
+         "%dx%d swap %d pace %s%s load %d | P %.3f ms",
          s.fps, s.frames, s.mean_ms, s.p50_ms, s.p99_ms, s.max_ms, s.missed,
          s.cpu_avg_ms, s.cpu_max_ms, s.prep_avg_ms, s.prep_max_ms, s.swap_avg_ms, s.swap_max_ms,
+         a->rend.last.draws, a->rend.last.tris, pss_kb,
          a->egl.width, a->egl.height, a->swap_interval, pacer_mode_str(a->pacer.mode),
          (a->pacer.mode == PACE_HALF && a->pacer.use_present_time && a->egl.presentation_time) ? "+pt" : "",
          a->load_ms, ns_to_ms(a->pacer.period_ns));
@@ -309,6 +327,41 @@ static void app_log_perf(App *a, int64_t now)
     }
     frame_stats_new_window(&a->stats, now);
 }
+
+#if FEATURE_PERF_OVERLAY
+/* Overlay + memory sampling; its own thread-CPU cost is measured and shown. */
+static void app_draw_overlay(App *a)
+{
+    const int64_t c0 = clock_thread_cpu_ns();
+    memstat_step(&a->mem, clock_now_ns());
+
+    OverlayInfo info;
+    memset(&info, 0, sizeof info);
+    info.frame = a->osum;
+    info.draws = a->rend.last.draws;
+    info.tris = a->rend.last.tris;
+    info.res_w = a->egl.width;
+    info.res_h = a->egl.height;
+    info.pace_half = a->pacer.mode == PACE_HALF;
+    info.present_time = a->pacer.use_present_time && a->egl.presentation_time != NULL;
+    info.load_ms = a->load_ms;
+    info.period_ms = ns_to_ms(a->pacer.period_ns);
+    info.pss_kb = a->mem.pss_kb;
+    info.swap_kb = a->mem.swap_kb;
+    info.rss_kb = a->mem.rss_kb;
+    info.overlay_ms = a->ovl_ms;
+    info.overlay_max_ms = a->ovl_max_ms;
+    info.font_test = a->font_test;
+
+    debug_overlay_draw(&a->rend.batch, &info, a->egl.width, a->egl.height);
+    batch_flush(&a->rend.batch, &a->rend.counters);
+
+    const int64_t spent = clock_thread_cpu_ns() - c0;
+    a->ovl_cpu_acc_ns += spent;
+    if (spent > a->ovl_cpu_max_ns) a->ovl_cpu_max_ns = spent;
+    a->ovl_cpu_n++;
+}
+#endif
 
 static void app_frame(App *a)
 {
@@ -342,9 +395,11 @@ static void app_frame(App *a)
     }
 #endif
 
-    DevIndicators dev;
-    app_fill_dev_indicators(a, &dev);
-    render_frame(&a->game, alpha, a->egl.width, a->egl.height, &dev);
+    renderer_frame_begin(&a->rend);
+    render_frame(&a->game, alpha, a->egl.width, a->egl.height);
+#if FEATURE_PERF_OVERLAY
+    if (a->rend.ready) app_draw_overlay(a);
+#endif
     render_end_frame(&a->caps);
 
     const int64_t t_swap = clock_now_ns();
@@ -355,12 +410,32 @@ static void app_frame(App *a)
         app_handle_swap_error(a, err);
         return;
     }
+    renderer_frame_end(&a->rend);
 
     pacer_frame_done(&a->pacer, t_start, t_done);
     const int64_t miss_ns = pacer_target_ns(&a->pacer) * MISS_FACTOR_X100 / 100;
-    frame_stats_add(&a->stats, t_done, clock_thread_cpu_ns() - cpu_start,
-                    t_swap - t_start, t_done - t_swap, miss_ns);
+    const int64_t cpu_ns = clock_thread_cpu_ns() - cpu_start;
+    frame_stats_add(&a->stats, t_done, cpu_ns, t_swap - t_start, t_done - t_swap, miss_ns);
     a->frames_total++;
+
+#if FEATURE_PERF_OVERLAY
+    frame_stats_add(&a->ostats, t_done, cpu_ns, t_swap - t_start, t_done - t_swap, miss_ns);
+    if (frame_stats_window_done(&a->ostats, t_done)) {
+        frame_stats_summarize(&a->ostats, t_done, &a->osum);
+        a->ovl_ms = a->ovl_cpu_n ? ns_to_ms(a->ovl_cpu_acc_ns) / (float)a->ovl_cpu_n : 0.0f;
+        a->ovl_max_ms = ns_to_ms(a->ovl_cpu_max_ns);
+        a->ovl_cpu_acc_ns = 0;
+        a->ovl_cpu_n = 0;
+        a->ovl_cpu_max_ns = 0;
+        frame_stats_new_window(&a->ostats, t_done);
+    }
+#endif
+#if SR_DEV_TOOLS
+    if (t_done >= a->gl_check_next_ns) {
+        a->gl_check_next_ns = t_done + GL_ERROR_CHECK_NS;
+        gl_check_errors("frame");
+    }
+#endif
 
     if (!a->first_frame_logged) {
         a->first_frame_logged = 1;
@@ -413,7 +488,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_TERM_WINDOW:
         a->has_window = 0;
-        egl_surface_destroy(&a->egl);     /* context is kept */
+        egl_surface_destroy(&a->egl);     /* context and GL objects are kept */
         break;
     case APP_CMD_GAINED_FOCUS:
         a->focused = 1;
@@ -474,39 +549,45 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
 
 void android_main(struct android_app *android)
 {
-    App a;
-    memset(&a, 0, sizeof a);
-    a.android = android;
-    a.t_start_ns = clock_now_ns();
-    a.res_index = RES_DEFAULT_INDEX;
-    a.res_w = k_ladder[RES_DEFAULT_INDEX][0];
-    a.res_h = k_ladder[RES_DEFAULT_INDEX][1];
-    a.swap_interval = SWAP_INTERVAL_DEFAULT;
-    a.egl.swap_interval = SWAP_INTERVAL_DEFAULT;
-    a.egl.display = EGL_NO_DISPLAY;
-    a.egl.context = EGL_NO_CONTEXT;
-    a.egl.surface = EGL_NO_SURFACE;
-    pacer_init(&a.pacer, PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL, VSYNC_PERIOD_NS_DEFAULT);
-    game_reset(&a.game);
+    App *a = &g_app;
+    memset(a, 0, sizeof *a);
+    a->android = android;
+    a->t_start_ns = clock_now_ns();
+    a->res_index = RES_DEFAULT_INDEX;
+    a->res_w = k_ladder[RES_DEFAULT_INDEX][0];
+    a->res_h = k_ladder[RES_DEFAULT_INDEX][1];
+    a->swap_interval = SWAP_INTERVAL_DEFAULT;
+    a->egl.swap_interval = SWAP_INTERVAL_DEFAULT;
+    a->egl.display = EGL_NO_DISPLAY;
+    a->egl.context = EGL_NO_CONTEXT;
+    a->egl.surface = EGL_NO_SURFACE;
+    pacer_init(&a->pacer, PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL, VSYNC_PERIOD_NS_DEFAULT);
+    frame_stats_init(&a->stats, PERF_LOG_PERIOD_NS, a->t_start_ns);
+    game_reset(&a->game);
+#if FEATURE_PERF_OVERLAY
+    frame_stats_init(&a->ostats, OVERLAY_WINDOW_NS, a->t_start_ns);
+    memstat_init(&a->mem);
+#endif
 #if SR_DEV_TOOLS
-    devprop_init(&a.prop_res, "debug.sr.res");
-    devprop_init(&a.prop_swap, "debug.sr.swap");
-    devprop_init(&a.prop_pace, "debug.sr.pace");
-    devprop_init(&a.prop_load, "debug.sr.load");
-    devprop_init(&a.prop_ptime, "debug.sr.ptime");
+    devprop_init(&a->prop_res, "debug.sr.res");
+    devprop_init(&a->prop_swap, "debug.sr.swap");
+    devprop_init(&a->prop_pace, "debug.sr.pace");
+    devprop_init(&a->prop_load, "debug.sr.load");
+    devprop_init(&a->prop_ptime, "debug.sr.ptime");
+    devprop_init(&a->prop_font, "debug.sr.fonttest");
 #endif
 
-    android->userData = &a;
+    android->userData = a;
     android->onAppCmd = on_app_cmd;
     android->onInputEvent = on_input_event;
 
-    log_startup_facts(&a);
+    log_startup_facts(a);
 
     while (!android->destroyRequested) {
         /* Drain events; block while inactive so a paused game uses no CPU. */
         for (;;) {
             struct android_poll_source *source = NULL;
-            const int ident = ALooper_pollOnce(app_is_active(&a) ? 0 : -1, NULL, NULL, (void **)&source);
+            const int ident = ALooper_pollOnce(app_is_active(a) ? 0 : -1, NULL, NULL, (void **)&source);
             if (ident == ALOOPER_POLL_TIMEOUT) break;
             if (ident == ALOOPER_POLL_ERROR) {
                 LOGE("ALooper_pollOnce error; finishing");
@@ -517,10 +598,16 @@ void android_main(struct android_app *android)
             if (android->destroyRequested) break;
         }
         if (android->destroyRequested) break;
-        if (app_is_active(&a)) app_frame(&a);
+        if (app_is_active(a)) app_frame(a);
     }
 
-    egl_shutdown(&a.egl);
+    /* No surface is current here (TERM_WINDOW released it), so GL objects are
+     * not deleted one by one: destroying the context frees them all. */
+    renderer_gl_lost(&a->rend);
+#if FEATURE_PERF_OVERLAY
+    memstat_close(&a->mem);
+#endif
+    egl_shutdown(&a->egl);
     log_self_memory("exit");
-    LOGI("android_main exit after %.1f ms, %u frames", ns_to_ms(clock_now_ns() - a.t_start_ns), a.frames_total);
+    LOGI("android_main exit after %.1f ms, %u frames", ns_to_ms(clock_now_ns() - a->t_start_ns), a->frames_total);
 }

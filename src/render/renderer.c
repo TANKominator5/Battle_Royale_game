@@ -1,0 +1,79 @@
+/* Survive Royale - renderer GL object lifetime (see renderer.h). */
+#include "render/renderer.h"
+
+#include <string.h>
+
+#include "platform/clock.h"
+#include "platform/log.h"
+#include "render/shaders.h"
+#include "ui/font.h"
+
+static GLuint create_font_texture(void)
+{
+    static uint8_t pixels[FONT_TEX_W * FONT_TEX_H * 2];   /* static: no heap */
+    font_build_atlas(pixels);
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, FONT_TEX_W, FONT_TEX_H, 0,
+                 GL_LUMINANCE_ALPHA, GL_UNSIGNED_BYTE, pixels);
+    /* Nearest: the debug overlay draws at integer pixel scales. HUD text in
+     * reference units gets a baked, mipmapped font in M18. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return tex;
+}
+
+int renderer_gl_init(Renderer *r, const GlCaps *caps)
+{
+    (void)caps;
+    const int64_t t0 = clock_now_ns();
+    if (r->ready) return 1;
+
+    r->prog_ui = gl_build_program("ui", k_ui_vs, k_ui_fs);
+    if (!r->prog_ui) return 0;
+    r->tex_ui = create_font_texture();
+
+    float wu, wv;
+    font_white_texel(&wu, &wv);
+    if (!batch_gl_init(&r->batch, r->prog_ui, r->tex_ui, FONT_TEX_W, FONT_TEX_H, wu, wv)) return 0;
+
+    r->ready = 1;
+    const int errors = gl_check_errors("renderer_gl_init");
+    LOGI("renderer GL init: %.2f ms, %d GL errors", ns_to_ms(clock_now_ns() - t0), errors);
+    return errors == 0;
+}
+
+void renderer_gl_lost(Renderer *r)
+{
+    r->prog_ui = 0;
+    r->tex_ui = 0;
+    batch_gl_lost(&r->batch);
+    r->ready = 0;
+}
+
+void renderer_gl_shutdown(Renderer *r)
+{
+    if (r->ready) {
+        batch_gl_shutdown(&r->batch);
+        glDeleteTextures(1, &r->tex_ui);
+        glDeleteProgram(r->prog_ui);
+    }
+    renderer_gl_lost(r);
+}
+
+void renderer_frame_begin(Renderer *r)
+{
+    memset(&r->counters, 0, sizeof r->counters);
+    batch_frame_begin(&r->batch);
+}
+
+void renderer_frame_end(Renderer *r)
+{
+    r->last = r->counters;
+}

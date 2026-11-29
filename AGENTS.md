@@ -22,6 +22,8 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 10. Render only when resumed **and** focused **and** a window exists (screen-off pauses without TERM_WINDOW).
 11. **Pacing truth = SurfaceFlinger present times** (`scripts/pacing_test.ps1`), not app-side swap-return intervals (they jitter by several ms while presents are perfect). CPU budgets use thread CPU time; on Mali the wall time before the swap includes the vsync wait.
 12. Locked half rate = `eglPresentationTimeANDROID`. Timestamps are **sticky** on the window: always go through `egl_swap()`, which resets them to AUTO.
+14. No printf/snprintf/stdio in the frame loop (bionic float formatting can allocate). Build per-frame text with `core/strbuf`, and read /proc with raw open()/read() into fixed buffers. The 5 s PERF log line is the only exception.
+15. Every GL object belongs to `render/renderer.c` and must be recreatable: `renderer_gl_init` after a context is created, `renderer_gl_lost` after EGL_CONTEXT_LOST (no GL calls), `renderer_gl_shutdown` only while a context is current.
 13. Never let the MENU key reach NativeActivity's default handling (it opens an empty panel that steals focus). Test scripts must use `Unlock-Phone` (env.ps1), never a blind `keyevent 82`.
 
 ## Needs explicit user approval

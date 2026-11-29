@@ -1,0 +1,68 @@
+/*
+ * Survive Royale - 2D quad batcher (UI, HUD, text, debug overlay).
+ *
+ * Quads are written to a CPU array, then uploaded with glBufferSubData into
+ * one of DYN_RING dynamic VBOs (rotated per frame, so the CPU never
+ * overwrites a buffer the GPU may still read) and drawn with one
+ * glDrawElements over a static quad index buffer. One flush = one draw call.
+ *
+ * Coordinates are in "canvas" units with the origin top-left, y down. The
+ * canvas is chosen per batch: reference units (854x480) for HUD layout, or
+ * render pixels for pixel-exact debug text. Positions are stored as int16
+ * quarter units, so the canvas may be up to 8191 units wide.
+ */
+#ifndef SR_BATCH_H
+#define SR_BATCH_H
+
+#include <GLES2/gl2.h>
+#include <stdint.h>
+
+#include "config.h"
+#include "render/gl_util.h"
+
+typedef struct UiVertex {          /* 12 bytes */
+    int16_t  x, y;                 /* canvas units * 4 */
+    uint16_t u, v;                 /* normalized texcoords */
+    uint8_t  r, g, b, a;
+} UiVertex;
+
+typedef struct Batch {
+    /* GL objects (valid while gl_ready) */
+    GLuint   vbo[DYN_RING];
+    GLuint   ibo;
+    GLuint   prog;
+    GLint    loc_xform;
+    GLuint   tex;
+    int      gl_ready;
+
+    /* frame state */
+    int      ring;                 /* VBO used this frame */
+    uint32_t ring_used;            /* bytes already uploaded to it this frame */
+    float    canvas_w, canvas_h;
+    uint32_t quads;
+    uint32_t dropped;              /* quads dropped (buffer full) since init */
+    uint16_t white_u, white_v;     /* normalized texcoord of the white texel */
+    float    tex_w, tex_h;
+
+    UiVertex verts[BATCH_MAX_QUADS * 4];
+} Batch;
+
+/* GL lifetime: create after a context exists; lost = context lost (handles invalid). */
+int  batch_gl_init(Batch *b, GLuint prog, GLuint tex, int tex_w, int tex_h, float white_u, float white_v);
+void batch_gl_lost(Batch *b);
+void batch_gl_shutdown(Batch *b);
+
+void batch_frame_begin(Batch *b);
+void batch_set_canvas(Batch *b, float w, float h);   /* flushes pending quads if it changes */
+
+/* rgba = 0xRRGGBBAA */
+void batch_rect(Batch *b, float x, float y, float w, float h, uint32_t rgba);
+void batch_textured(Batch *b, float x, float y, float w, float h,
+                    float tx0, float ty0, float tx1, float ty1, uint32_t rgba);
+/* Built-in font; `scale` = canvas units per font pixel. Returns the end x. */
+float batch_text(Batch *b, float x, float y, float scale, uint32_t rgba, const char *text);
+float batch_text_width(float scale, const char *text);
+
+void batch_flush(Batch *b, RenderCounters *rc);
+
+#endif /* SR_BATCH_H */
