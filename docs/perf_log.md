@@ -172,3 +172,5 @@ Linear fit over the scaled sizes: ≈ 1.6 ms fixed (vertex/setup for ~12.6k tris
 
 **Verdict: GO.** Full rate (57.4 FPS) at 640×360 holds with 126/126 presents at the reference load and up to 1.5× (18.9k tris / 89 draws). GPU uses ≈ 23 % of the frame. Native 854×480 is rejected (≈ 4× GPU/pipeline time, 2–3 misses per 126). Proposed budget changes are in PLAN.md §3 (**pending user approval**).
 Screenshots: `docs/shots/M4_scene_640x360.png`, `M4_load200.png`, `M4_fill10.png`.
+
+User phone test (2026-11-29): ✅ **no noticeable heating** during extended play; ✅ all controls respond after the interactive-camera fix (1abccbf). The user's screenshot at 45.4 FPS / CPU 21 ms was taken with the dev LOAD button at 20 ms (intentional overload test), not a regression.
