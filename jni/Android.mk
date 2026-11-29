@@ -1,0 +1,33 @@
+# Survive Royale - native module "game" (libgame.so), loaded by NativeActivity.
+# Build through scripts/build.ps1; it passes SR_RELEASE=0|1.
+LOCAL_PATH := $(call my-dir)
+
+include $(CLEAR_VARS)
+
+LOCAL_MODULE     := game
+LOCAL_SRC_FILES  := ../src/platform/main_android.c
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src
+
+# Cortex-A7: NEON + VFPv4 verified in /proc/cpuinfo (docs/device/).
+LOCAL_CFLAGS := -std=gnu11 -Wall -Wextra -Wshadow \
+                -Werror=implicit-function-declaration -Werror=return-type \
+                -O2 -ffast-math -fvisibility=hidden \
+                -ffunction-sections -fdata-sections \
+                -mfpu=neon-vfpv4 -mfloat-abi=softfp
+
+# Keep the glue entry point alive under --gc-sections.
+LOCAL_LDFLAGS := -Wl,--gc-sections -u ANativeActivity_onCreate
+LOCAL_LDLIBS  := -llog -landroid
+
+LOCAL_STATIC_LIBRARIES := android_native_app_glue
+
+ifeq ($(SR_RELEASE),1)
+  LOCAL_CFLAGS  += -DSR_RELEASE=1 -flto
+  LOCAL_LDFLAGS += -flto
+else
+  LOCAL_CFLAGS  += -DSR_RELEASE=0
+endif
+
+include $(BUILD_SHARED_LIBRARY)
+
+$(call import-module,android/native_app_glue)

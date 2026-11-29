@@ -1,0 +1,26 @@
+# Build outputs
+/build/
+/obj/
+/libs/
+/previews/
+*.apk
+*.idsig
+*.ap_
+
+# Signing material (the debug key lives in %USERPROFILE%\.android)
+*.keystore
+*.jks
+
+# Host (baker) build artefacts
+*.obj
+*.pdb
+*.ilk
+*.exe
+/tools/baker/out/
+
+# Editors / OS
+/.vs/
+/.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

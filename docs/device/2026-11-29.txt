@@ -1,0 +1,171 @@
+Survive Royale device report  2026-11-29 13.52
+Collected by scripts/devinfo.ps1 (serial redacted, properties allow-listed)
+
+==== getprop (allow-listed) ====
+[dalvik.vm.heapgrowthlimit]: [48m]
+[dalvik.vm.heapmaxfree]: [2m]
+[dalvik.vm.heapminfree]: [512k]
+[dalvik.vm.heapsize]: [128m]
+[dalvik.vm.heapstartsize]: [5m]
+[dalvik.vm.heaptargetutilization]: [0.75]
+[persist.sys.dalvik.vm.lib.2]: [libart.so]
+[ro.board.platform]: [sc8830]
+[ro.build.fingerprint]: [Lava/A3/A3:5.1/LMY47D/123:user/release-keys]
+[ro.build.id]: [LMY47D]
+[ro.build.tags]: [release-keys]
+[ro.build.type]: [user]
+[ro.build.version.incremental]: [123]
+[ro.build.version.release]: [5.1]
+[ro.build.version.sdk]: [22]
+[ro.build.version.security_patch]: [2015-11-01]
+[ro.config.low_ram]: [true]
+[ro.hardware]: [sc8830]
+[ro.opengles.version]: [131072]
+[ro.product.board]: [A3]
+[ro.product.brand]: [Lava]
+[ro.product.cpu.abi2]: [armeabi]
+[ro.product.cpu.abi]: [armeabi-v7a]
+[ro.product.cpu.abilist32]: [armeabi-v7a,armeabi]
+[ro.product.cpu.abilist64]: []
+[ro.product.cpu.abilist]: [armeabi-v7a,armeabi]
+[ro.product.device]: [A3]
+[ro.product.manufacturer]: [Lava]
+[ro.product.model]: [A3]
+[ro.product.name]: [A3]
+[ro.sf.lcd_density]: [240]
+[ro.zygote]: [zygote32]
+
+==== /proc/cpuinfo ====
+Processor	: ARMv7 Processor rev 5 (v7l)
+processor	: 0
+model name	: ARMv7 Processor rev 5 (v7l)
+BogoMIPS	: 1540.35
+Features	: swp half thumb fastmult vfp edsp neon vfpv3 tls vfpv4 idiva idivt vfpd32
+CPU implementer	: 0x41
+CPU architecture: 7
+CPU variant	: 0x0
+CPU part	: 0xc07
+CPU revision	: 5
+Hardware	: sc8830
+Revision	: 0000
+Serial		: 0000000000000000
+
+==== cpufreq (cpu0) ====
+768000
+1300000
+0-3
+0
+
+==== /proc/meminfo ====
+MemTotal:         467972 kB
+MemFree:          140524 kB
+Buffers:            4296 kB
+Cached:           162164 kB
+SwapCached:         4564 kB
+Active:            99896 kB
+Inactive:         115268 kB
+Active(anon):      25064 kB
+Inactive(anon):    25028 kB
+Active(file):      74832 kB
+Inactive(file):    90240 kB
+Unevictable:        1352 kB
+Mlocked:               0 kB
+SwapTotal:        409596 kB
+SwapFree:         340504 kB
+Dirty:                 0 kB
+Writeback:             0 kB
+AnonPages:         50084 kB
+Mapped:            89724 kB
+Shmem:                36 kB
+Slab:              20144 kB
+SReclaimable:       7980 kB
+SUnreclaim:        12164 kB
+KernelStack:        5488 kB
+PageTables:         7780 kB
+NFS_Unstable:          0 kB
+Bounce:                0 kB
+WritebackTmp:          0 kB
+CommitLimit:      643580 kB
+Committed_AS:    8036364 kB
+VmallocTotal:     499712 kB
+VmallocUsed:      147272 kB
+VmallocChunk:     159728 kB
+
+==== dumpsys meminfo (summary) ====
+Total RAM: 467972 kB (status normal)
+ Free RAM: 248422 kB (31790 cached pss + 76852 cached kernel + 139780 free)
+ Used RAM: 289103 kB (107275 used pss + 181828 kernel)
+ Lost RAM: -69553 kB
+     ZRAM: 25864 kB physical used for 69012 kB in swap (409596 kB total swap)
+   Tuning: 48 (large 128), oom 91392 kB, restore limit 30464 kB (low-ram)
+
+==== wm size / density ====
+Physical size: 480x854Physical density: 240
+
+==== dumpsys display (excerpt) ====
+  DisplayDeviceInfo{"Built-in Screen": uniqueId="local:0", 480 x 854, 57.0 fps, supportedRefreshRates [57.0], density 240, 225.777 x 225.954 dpi, appVsyncOff 0, presDeadline 18543860, touch INTERNAL, rotation 0, type BUILT_IN, state ON, FLAG_DEFAULT_DISPLAY, FLAG_ROTATES_WITH_CONTENT, FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS}
+    mPhys=PhysicalDisplayInfo{480 x 854, 57.0 fps, density 1.5, 225.777 x 225.954 dpi, secure true, appVsyncOffset 0, bufferDeadline 18543860}
+    mBaseDisplayInfo=DisplayInfo{"Built-in Screen", uniqueId "local:0", app 480 x 854, real 480 x 854, largest app 480 x 854, smallest app 480 x 854, 57.0 fps, supportedRefreshRates [57.0], rotation 0, density 240 (225.777 x 225.954) dpi, layerStack 0, appVsyncOff 0, presDeadline 18543860, type BUILT_IN, state ON, FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS}
+    mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", uniqueId "local:0", app 854 x 480, real 854 x 480, largest app 854 x 816, smallest app 480 x 442, 57.0 fps, supportedRefreshRates [57.0], rotation 1, density 240 (225.777 x 225.954) dpi, layerStack 0, appVsyncOff 0, presDeadline 18543860, type BUILT_IN, state ON, FLAG_SECURE, FLAG_SUPPORTS_PROTECTED_BUFFERS}
+
+==== dumpsys SurfaceFlinger (GL/HWC excerpt) ====
+DispSync configuration: app phase 0 ns, sf phase 0 ns, present offset 0 ns (refresh 17543860 ns)
+      format= 0, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+      format= 0, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+      format= 1, activeBuffer=[ 854x 854: 854,  1], queued-frames=0, mRefreshPending=0
+      format= 1, activeBuffer=[ 854x 480: 856,  4], queued-frames=0, mRefreshPending=0
+      format= 1, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+      format= 1, activeBuffer=[ 854x  38: 854,  1], queued-frames=0, mRefreshPending=0
+      format= 1, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+      format= 0, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+      format= 0, activeBuffer=[   0x   0:   0,  0], queued-frames=0, mRefreshPending=0
+   type=0, hwcId=0, layerStack=0, ( 480x 854), ANativeWindow=0xb738b040, orient= 1 (type=00000003), flips=1995, isSecure=1, secureVis=0, powerMode=2, activeConfig=0, numLayers=1
+EGL_KHR_image EGL_KHR_image_base EGL_KHR_image_pixmap EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_gl_renderbuffer_image EGL_KHR_fence_sync EGL_ANDROID_image_native_buffer EGL_ANDROID_recordable EGL_ANDROID_native_fence_sync EGL_ANDROID_framebuffer_target EGL_EXT_create_context_robustness EGL_ANDROID_blob_cache EGL_KHR_create_context
+GLES: ARM, Mali-400 MP, OpenGL ES 2.0
+GL_EXT_debug_marker GL_OES_texture_npot GL_OES_vertex_array_object GL_OES_compressed_ETC1_RGB8_texture GL_EXT_compressed_ETC1_RGB8_sub_texture GL_OES_standard_derivatives GL_OES_EGL_image GL_OES_depth24 GL_ARM_rgba8 GL_ARM_mali_shader_binary GL_OES_depth_texture GL_OES_packed_depth_stencil GL_EXT_texture_format_BGRA8888 GL_OES_vertex_half_float GL_EXT_blend_minmax GL_OES_EGL_image_external GL_OES_EGL_sync GL_OES_rgb8_rgba8 GL_EXT_multisampled_render_to_texture GL_EXT_discard_framebuffer GL_OES_get_program_binary GL_ARM_mali_program_binary GL_EXT_shader_texture_lod GL_EXT_robustness GL_OES_depth_texture_cube_map GL_KHR_debug GL_ARM_shader_framebuffer_fetch GL_ARM_shader_framebuffer_fetch_depth_stencil GL_OES_mapbuffer
+  refresh-rate              : 56.999999 fps
+h/w composer state:
+  h/w composer present and enabled
+    * 0: 480x854, xdpi=225.776993, ydpi=225.953995, refresh=17543860
+  numHwLayers=2, flags=00000000
+       HWC | b73bce40 | 0000 | 0000 | 04 | 0100 | RGB_565     |    0.0,    0.0,  854.0,  480.0 |    0,    0,  480,  854 | com.surviveroyale.game/android.app.NativeActivity
+ FB TARGET | b73e3950 | 0000 | 0000 | 00 | 0105 | RGBA_8888   |    0.0,    0.0,  480.0,  854.0 |    0,    0,  480,  854 | HWC_FRAMEBUFFER_TARGET
+
+==== dumpsys input (touch excerpt) ====
+      X: source=0x00001002, min=0.000, max=853.000, flat=0.000, fuzz=0.000, resolution=0.000
+      Y: source=0x00001002, min=0.000, max=479.000, flat=0.000, fuzz=0.000, resolution=0.000
+      PRESSURE: source=0x00001002, min=0.000, max=1.000, flat=0.000, fuzz=0.000, resolution=0.000
+      SIZE: source=0x00001002, min=0.000, max=1.000, flat=0.000, fuzz=0.000, resolution=0.000
+      TOUCH_MAJOR: source=0x00001002, min=0.000, max=979.651, flat=0.000, fuzz=0.000, resolution=0.000
+      TOUCH_MINOR: source=0x00001002, min=0.000, max=979.651, flat=0.000, fuzz=0.000, resolution=0.000
+      TOOL_MAJOR: source=0x00001002, min=0.000, max=979.651, flat=0.000, fuzz=0.000, resolution=0.000
+      TOOL_MINOR: source=0x00001002, min=0.000, max=979.651, flat=0.000, fuzz=0.000, resolution=0.000
+    Touch Input Mapper:
+        DeviceType: touchScreen
+      Raw Touch Axes:
+        X: min=0, max=480, flat=0, fuzz=0, resolution=0
+        Y: min=0, max=854, flat=0, fuzz=0, resolution=0
+        Pressure: min=0, max=127, flat=0, fuzz=0, resolution=0
+        TouchMajor: min=0, max=15, flat=0, fuzz=0, resolution=0
+        TouchMinor: unknown range
+        ToolMajor: min=0, max=15, flat=0, fuzz=0, resolution=0
+        TrackingId: min=0, max=255, flat=0, fuzz=0, resolution=0
+        touch.size.calibration: geometric
+        touch.pressure.calibration: physical
+        touch.orientation.calibration: none
+        touch.distance.calibration: none
+        touch.coverage.calibration: none
+      Viewport: displayId=0, orientation=1, logicalFrame=[0, 0, 854, 480], physicalFrame=[0, 0, 854, 480], deviceSize=[854, 480]
+      SurfaceOrientation: 1
+      Last Raw Touch: pointerCount=0
+      Last Cooked Touch: pointerCount=0
+    PointerVelocityControlParameters: scale=1.000, lowThreshold=500.000, highThreshold=3000.000, acceleration=3.000
+    PointerGesture:
+      MultitouchSettleInterval: 100.0ms
+      MultitouchMinDistance: 15.0px
+      SwipeMaxWidthRatio: 0.2
+  TouchStates: <no displays touched>
+
+==== df /data ====
+Filesystem               Size     Used     Avail     Free   Blksize
+/data                    5.0G     1.4G     3.5G     3.5G   4096

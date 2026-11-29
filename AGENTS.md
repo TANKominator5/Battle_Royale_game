@@ -1,0 +1,44 @@
+# AGENTS.md — rules for every session on Survive Royale
+
+Read this first, then `PLAN.md` (the full spec and milestone status table, section 12).
+
+## Target (hard constraints)
+- Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57 Hz** panel.
+- ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
+- FPS targets: full = 57, locked fallback = 28.5. Never below 28 FPS (1% lows) in heavy scenes.
+- PSS ≤ 100 MB hard (target 60–80). APK ≤ 150 MB (target ≤ 10). Cold start ≤ 8 s. Map load ≤ 3 s.
+- Per frame: ≤ 12k tris, ≤ 60 draws, ≤ 4 shader programs, ≤ 3 textures (POT, ≤ 512²). These numbers change only with user approval (M4).
+
+## Non-negotiable rules
+1. **C only, no engines, no third-party libraries**, no STL in hot paths, no Java/Kotlin (`hasCode="false"`).
+2. **No runtime generation** of terrain, roads, trees, rocks, buildings, loot or landing positions, or textures. The game only loads baked `assets/map.bin` / `assets/props.bin`. Generation code lives only in `tools/baker/` and is never compiled into the APK.
+3. **Zero malloc/new after load**: use the arena and fixed pools. Debug builds count allocations.
+4. GLES2 limits: no highp in fragment shaders, no vertex texture fetch, 16-bit indices, POT textures, no instancing, don't rely on VAOs, no mid-frame FBO switches, no `glReadPixels` / `glFinish`, no `discard`, no dependent texture reads, no dynamic lights, shadows or post-processing.
+5. Blending is allowed only for muzzle flash, tracer and HUD.
+6. Every tunable goes in `src/config.h`.
+7. If a feature conflicts with a budget, **cut the feature** (cut order in PLAN.md section 10) and say so.
+8. Don't use the PUBG name, logos or assets. Use generic weapon names.
+9. The process can outlive the activity, so `android_main` can run again in the same process. Keep no state in file-scope globals that assume a fresh process.
+10. Render only when resumed **and** focused **and** a window exists (screen-off pauses without TERM_WINDOW).
+
+## Needs explicit user approval
+- Changing any budget or FPS target (including after the M4 calibration).
+- Any change to `tools/baker/` or `shared/` that alters the output **after the map is locked (M14b)**.
+- Using the cut list. Blending exceptions (e.g. soft blob shadows).
+
+Record approvals in `docs/decisions.md` with the date.
+
+## Session protocol
+1. Read AGENTS.md + PLAN.md; pick the next pending milestone (one per session).
+2. Implement it (≈ ≤ 1,000–1,500 new lines).
+3. `scripts\build.ps1` → `scripts\install.ps1` → `scripts\run.ps1` → measure the gate (`scripts\perf.ps1`, PERF log, `scripts\shot.ps1` for visual checkpoints).
+4. Log gate numbers in `docs/perf_log.md` and update the PLAN.md status table.
+5. Bump `versionName` in `AndroidManifest.xml` and `GAME_VERSION` in `src/config.h` (`0.0.<n>-m<n>`).
+6. One commit `M<n>: <title>` (end the message with the Co-Authored-By trailer), then `git push origin main`.
+7. Tell the user exactly what to test on the phone.
+
+## Toolchain (pinned in scripts/env.ps1)
+NDK r26d (26.3.11579264) · build-tools 34.0.0 (aapt v1) · android-33 jar · JDK 17 (**not** the Java 8 on PATH) · MSVC 2022 x64 for the baker · Windows PowerShell 5.1 scripts, **ASCII only**. Under `$ErrorActionPreference='Stop'`, run native tools through `Invoke-Tool` / `Get-ToolOutput` (PS 5.1 turns redirected stderr into terminating errors).
+
+## Privacy
+The repo may be public. Never commit device serials, IMEIs, account data or other apps' names. `scripts/devinfo.ps1` allow-lists and redacts.
