@@ -21,4 +21,4 @@ Other measurements:
 - Build: clang 17.0.2 (r26d), thumb2, NEON on, `__ARM_FP=0xe`. Dev build 2–4 s.
 - Screenshot: `docs/shots/M0_hello.png`.
 
-Still to test by the user: open/close in airplane mode; back button exits; icon and label in the launcher.
+User phone test (2026-11-29): ✅ opens in airplane mode, back exits cleanly, launcher shows "Survive Royale".

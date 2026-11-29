@@ -638,5 +638,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 
 | ID | Status | Gate result | Commit |
 |---|---|---|---|
-| M0 | **done** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test | `M0: toolchain, scripts, NativeActivity hello` |
+| M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
 | M1–M32 | pending | | |
