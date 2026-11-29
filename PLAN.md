@@ -656,4 +656,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M2 | **done, user-verified** (toggle-on-release UX noted for M3) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
 | M3 | **done, user-verified** (panel max = 2 touches) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
 | M4 | **done, GO, user-verified (no heating); budgets approved** (12k/60 typical + 18k/90 heavy, GPU ≤ 8 ms; 720×405 A/B at M8) | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
-| M5–M32 | pending | | |
+| M5 | **done** (awaiting user phone test) | map load 9.5 ms (mmapped), validator self-test 6/6, error screen, reproducible bake (seed 1, 526,656 B) | `M5: baker skeleton, map.bin v1, loader` |
+| M6–M32 | pending | | |

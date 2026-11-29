@@ -41,6 +41,7 @@
 #include "render/renderer.h"
 #include "ui/controls.h"
 #include "ui/debug_overlay.h"
+#include "world/map.h"
 #if SR_DEV_TOOLS
 #include "test/m4_bench.h"
 #include "test/m4_scene.h"
@@ -59,6 +60,8 @@ typedef struct App {
     FrameStats stats;               /* PERF log window (5 s) */
     GameState  game;
     GameInput  gin;                 /* edges latched until a sim step consumes them */
+    World      world;               /* baked map (M5: heightmap) */
+    char       map_line[48];
     InputState input;
     Controls   controls;
     int        viz;                 /* touch debug view */
@@ -101,7 +104,8 @@ typedef struct App {
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
     uint32_t sub_cpu_n;
     float    sub_ms;
-    DevProp  prop_gputime;
+    DevProp  prop_gputime, prop_maptest, prop_mapfail;
+    int      force_map_error;       /* dev: show the map error screen */
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
     uint32_t gpu_n;
@@ -336,6 +340,9 @@ static void app_poll_devprops(App *a, int64_t now)
              (a->gpu_time && !a->egl.create_sync) ? " (EGL_KHR_fence_sync missing)" : "");
         app_reset_timing(a);
     }
+    if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
+        map_selftest(a->android->activity->assetManager, "map.bin");
+    if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
     if (devprop_changed(&a->prop_bench, v) && v[0] && atoi(v) != 0) {
         LOGI("running CPU micro-benchmarks (the frame will stall)");
         m4_bench_run();
@@ -377,6 +384,29 @@ static void app_dev_buttons(App *a)
     sb_str(&s, a->viz ? "ON" : "OFF");
 }
 #endif
+
+/* Map failed to load or validate: a full-screen message instead of a crash
+ * (all builds). The game keeps running so the user can read it and leave. */
+static void app_draw_map_error(App *a)
+{
+    int show = !a->world.info.ok;
+#if SR_DEV_TOOLS
+    show |= a->force_map_error;
+#endif
+    if (!show) return;
+    Batch *b = &a->rend.batch;
+    const float w = (float)a->egl.width, h = (float)a->egl.height;
+    int ts = (a->egl.height + 90) / 180;
+    if (ts < 2) ts = 2;
+    const float sc = (float)ts, big = sc * 2.0f;
+    const char *reason = a->world.info.ok ? "forced by debug.sr.mapfail" : a->world.info.error;
+    batch_set_canvas(b, w, h);
+    batch_rect(b, 0.0f, 0.0f, w, h, 0x101214F0u);
+    const char *t1 = "MAP DATA ERROR", *t3 = "PLEASE REINSTALL SURVIVE ROYALE";
+    batch_text(b, (w - batch_text_width(big, t1)) * 0.5f, h * 0.40f, big, 0xF26B5BFFu, t1);
+    batch_text(b, (w - batch_text_width(sc, reason)) * 0.5f, h * 0.56f, sc, 0xF2F2F2FFu, reason);
+    batch_text(b, (w - batch_text_width(sc, t3)) * 0.5f, h * 0.66f, sc, 0xF2C14EFFu, t3);
+}
 
 /* Touch -> controls -> game input. Runs once per rendered frame. */
 static void app_update_input(App *a)
@@ -468,6 +498,7 @@ static void app_draw_overlay(App *a)
     info.overlay_max_ms = a->ovl_max_ms;
     info.input_ms = a->in_ms;
     info.font_test = a->font_test;
+    info.map_line = a->map_line;
 #if SR_DEV_TOOLS
     info.submit_ms = a->sub_ms;
     if (a->scene_m4) {
@@ -554,6 +585,7 @@ static void app_frame(App *a)
 #endif
     render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
+    app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
     if (a->rend.ready) app_draw_overlay(a);
 #endif
@@ -766,6 +798,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_m4order, "debug.sr.m4order");
     devprop_init(&a->prop_bench, "debug.sr.bench");
     devprop_init(&a->prop_gputime, "debug.sr.gputime");
+    devprop_init(&a->prop_maptest, "debug.sr.maptest");
+    devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
     a->scene_m4 = 1;                       /* M4 build: calibration scene by default */
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
@@ -776,6 +810,25 @@ void android_main(struct android_app *android)
     android->onInputEvent = on_input_event;
 
     log_startup_facts(a);
+
+    /* Baked map: loaded before any window exists (PLAN.md 6.3). */
+    log_self_memory("before_map");
+    world_load(&a->world, android->activity->assetManager, "map.bin");
+    log_self_memory("after_map");
+    {
+        StrBuf s;
+        sb_init(&s, a->map_line, (int)sizeof a->map_line);
+        if (a->world.info.ok) {
+            sb_str(&s, "MAP SEED ");  sb_u32(&s, (uint32_t)a->world.info.seed);
+            sb_str(&s, " V");         sb_u32(&s, a->world.info.version);
+            sb_str(&s, " LOAD ");     sb_fixed(&s, a->world.info.t_total_ms, 1);
+            sb_str(&s, "MS H ");      sb_fixed(&s, a->world.info.h_min_m, 0);
+            sb_char(&s, '-');         sb_fixed(&s, a->world.info.h_max_m, 0);
+            sb_char(&s, 'M');
+        } else {
+            sb_str(&s, "MAP ERROR");
+        }
+    }
 
     while (!android->destroyRequested) {
         /* Drain events; block while inactive so a paused game uses no CPU. */

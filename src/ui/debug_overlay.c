@@ -10,7 +10,7 @@
 #define COL_BAD   0xF26B5BFFu
 #define COL_PANEL 0x101214B8u
 
-#define LINES 6
+#define LINES 7
 
 static void sb_mb(StrBuf *s, uint32_t kb)
 {
@@ -39,7 +39,11 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     sb_str(&s[2], " SUB ");            sb_fixed(&s[2], in->submit_ms, 2);
     sb_str(&s[2], " MISS ");           sb_u32(&s[2], f->missed);
 
-    if (in->scene) sb_str(&s[5], in->scene);
+    /* Optional lines 5.. : scene, then map. */
+    int lines = 5;
+    int scene_line = -1;
+    if (in->scene && in->scene[0]) { scene_line = lines; sb_str(&s[lines++], in->scene); }
+    if (in->map_line && in->map_line[0]) sb_str(&s[lines++], in->map_line);
 
     sb_i32(&s[3], in->res_w);          sb_char(&s[3], 'X');   sb_i32(&s[3], in->res_h);
     sb_str(&s[3], in->pace_half ? (in->present_time ? "  HALF+PT" : "  HALF") : "  FULL");
@@ -59,7 +63,6 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     const float sc = (float)scale;
     const float pad = 2.0f * sc, line_h = FONT_LINE_H * sc;
 
-    const int lines = (in->scene && in->scene[0]) ? LINES : LINES - 1;
     float width = 0.0f;
     for (int i = 0; i < lines; ++i) {
         const float tw = batch_text_width(sc, s[i].buf);
@@ -75,7 +78,7 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     const uint32_t fps_col = f->fps >= target * 0.97f ? COL_GOOD
                            : (f->fps >= target * 0.85f ? COL_WARN : COL_BAD);
     for (int i = 0; i < lines; ++i)
-        batch_text(b, pad, pad + (float)i * line_h, sc, i == 0 ? fps_col : (i == 5 ? COL_WARN : COL_TEXT), s[i].buf);
+        batch_text(b, pad, pad + (float)i * line_h, sc, i == 0 ? fps_col : (i == scene_line ? COL_WARN : (i >= 5 ? COL_GOOD : COL_TEXT)), s[i].buf);
 
     if (in->font_test) {
         /* Every printable ASCII character, 32 per row, bottom-left. */

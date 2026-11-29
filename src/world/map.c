@@ -1,0 +1,196 @@
+/* Survive Royale - map.bin loader + validator (see map.h). */
+#include "world/map.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "config.h"
+#include "mapfile.h"
+#include "platform/clock.h"
+#include "platform/log.h"
+
+static uint16_t s_heights[MAP_HM_RES * MAP_HM_RES];   /* 526 KB, CPU-resident (collision, camera) */
+
+static char s_reason[96];
+
+static const char *fail(const char *fmt, uint32_t a, uint32_t b)
+{
+    snprintf(s_reason, sizeof s_reason, fmt, a, b);
+    return s_reason;
+}
+
+const char *map_validate(const uint8_t *d, uint32_t len, uint32_t *hm_offset)
+{
+    if (!d || len < MAPFILE_HEADER_SIZE) return fail("truncated header (%u bytes)", len, 0);
+    if (le_rd32(d + MH_MAGIC) != MAPFILE_MAGIC) return fail("bad magic 0x%08X", le_rd32(d + MH_MAGIC), 0);
+    const uint32_t version = le_rd32(d + MH_VERSION);
+    if (version != MAPFILE_VERSION) return fail("unsupported version %u (need %u)", version, MAPFILE_VERSION);
+
+    uint8_t hdr[MAPFILE_HEADER_SIZE];
+    memcpy(hdr, d, sizeof hdr);
+    le_wr32(hdr + MH_HEADER_CRC, 0);
+    if (mapfile_crc32(0, hdr, sizeof hdr) != le_rd32(d + MH_HEADER_CRC)) return fail("header crc mismatch", 0, 0);
+
+    const uint32_t file_size = le_rd32(d + MH_FILE_SIZE);
+    if (file_size != len) return fail("size mismatch (header %u, file %u)", file_size, len);
+    if (le_rd32(d + MH_MAP_SIZE_MM) != MAP_SIZE_MM || le_rd32(d + MH_HM_RES) != MAP_HM_RES ||
+        le_rd32(d + MH_CHUNK_COUNT) != MAP_CHUNK_COUNT || le_rd32(d + MH_GRID_COUNT) != MAP_GRID_COUNT)
+        return fail("map constants mismatch", 0, 0);
+
+    const uint32_t nsec = le_rd32(d + MH_SECTION_COUNT), table = le_rd32(d + MH_SECTION_TABLE);
+    if (nsec == 0 || nsec > MAPFILE_MAX_SECTIONS || table != MAPFILE_HEADER_SIZE)
+        return fail("bad section table (%u entries at %u)", nsec, table);
+    const uint32_t table_end = table + nsec * MAPFILE_SECTION_SIZE;
+    if (table_end > len) return fail("section table past end of file", 0, 0);
+
+    if (mapfile_crc32(0, d + MAPFILE_HEADER_SIZE, len - MAPFILE_HEADER_SIZE) != le_rd32(d + MH_FILE_CRC))
+        return fail("file crc mismatch", 0, 0);
+
+    *hm_offset = 0;
+    for (uint32_t i = 0; i < nsec; ++i) {
+        const uint8_t *e = d + table + i * MAPFILE_SECTION_SIZE;
+        const uint32_t id = le_rd32(e + MS_ID), off = le_rd32(e + MS_OFFSET), size = le_rd32(e + MS_SIZE);
+        if (off % MAPFILE_ALIGN != 0 || off < table_end || off > len || size > len - off)
+            return fail("section %u out of bounds (offset %u)", id, off);
+        if (id == MAPSEC_HEIGHTMAP) {
+            if (size != MAP_HM_RES * MAP_HM_RES * 2u || le_rd32(e + MS_STRIDE) != 2u)
+                return fail("heightmap section has wrong size %u", size, 0);
+            *hm_offset = off;
+        }
+    }
+    if (*hm_offset == 0) return fail("no heightmap section", 0, 0);
+    return NULL;
+}
+
+int world_load(World *w, AAssetManager *am, const char *name)
+{
+    memset(w, 0, sizeof *w);
+    MapInfo *mi = &w->info;
+    const int64_t t0 = clock_now_ns();
+
+    AAsset *a = am ? AAssetManager_open(am, name, AASSET_MODE_BUFFER) : NULL;
+    if (!a) {
+        snprintf(mi->error, sizeof mi->error, "asset '%s' not found", name);
+        LOGE("map: %s", mi->error);
+        return 0;
+    }
+    const uint8_t *data = (const uint8_t *)AAsset_getBuffer(a);
+    const off_t len = AAsset_getLength(a);
+    mi->asset_allocated = AAsset_isAllocated(a);
+    const int64_t t1 = clock_now_ns();
+
+    uint32_t hm_off = 0;
+    const char *err = (len > 0 && len < 0x7FFFFFFF) ? map_validate(data, (uint32_t)len, &hm_off) : "bad asset length";
+    const int64_t t2 = clock_now_ns();
+    if (err) {
+        snprintf(mi->error, sizeof mi->error, "%s", err);
+        LOGE("map: invalid %s: %s", name, err);
+        AAsset_close(a);
+        return 0;
+    }
+
+    /* Copy the CPU-resident sections, then let the mapped pages go. */
+    const uint8_t *hm = data + hm_off;
+    uint16_t lo = 0xFFFF, hi = 0;
+    for (uint32_t i = 0; i < MAP_HM_RES * MAP_HM_RES; ++i) {
+        const uint16_t v = le_rd16(hm + i * 2u);
+        s_heights[i] = v;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    const uint32_t nsec = le_rd32(data + MH_SECTION_COUNT);
+    for (uint32_t i = 0; i < nsec; ++i) {
+        const uint8_t *e = data + MAPFILE_HEADER_SIZE + i * MAPFILE_SECTION_SIZE;
+        if (le_rd32(e + MS_ID) != MAPSEC_STATS) continue;
+        uint32_t n = le_rd32(e + MS_SIZE);
+        if (n >= sizeof mi->stats) n = sizeof mi->stats - 1;
+        memcpy(mi->stats, data + le_rd32(e + MS_OFFSET), n);
+        mi->stats[n] = '\0';
+    }
+    mi->seed = (uint64_t)le_rd32(data + MH_SEED_LO) | ((uint64_t)le_rd32(data + MH_SEED_HI) << 32);
+    mi->version = le_rd32(data + MH_VERSION);
+    mi->file_size = (uint32_t)len;
+    mi->sections = nsec;
+    AAsset_close(a);
+    const int64_t t3 = clock_now_ns();
+
+    w->heights = s_heights;
+    mi->h_min_m = (float)lo / MAP_HEIGHT_UNITS;
+    mi->h_max_m = (float)hi / MAP_HEIGHT_UNITS;
+    mi->t_open_ms = ns_to_ms(t1 - t0);
+    mi->t_validate_ms = ns_to_ms(t2 - t1);
+    mi->t_copy_ms = ns_to_ms(t3 - t2);
+    mi->t_total_ms = ns_to_ms(t3 - t0);
+    mi->ok = 1;
+    LOGI("map: %s v%u seed %llu, %u bytes, %u sections, heights %.2f..%.2f m | open %.1f ms, validate+crc %.1f ms, "
+         "copy+close %.1f ms, total %.1f ms | asset %s",
+         name, mi->version, (unsigned long long)mi->seed, mi->file_size, mi->sections, mi->h_min_m, mi->h_max_m,
+         mi->t_open_ms, mi->t_validate_ms, mi->t_copy_ms, mi->t_total_ms,
+         mi->asset_allocated ? "HEAP COPY (compressed in APK!)" : "mmapped (stored uncompressed)");
+    LOGI("map stats: %s", mi->stats);
+    return 1;
+}
+
+float world_height(const World *w, float x, float z)
+{
+    if (!w->heights) return 0.0f;
+    const float step = 1000.0f / (float)(MAP_HM_RES - 1);
+    float fx = x / step, fz = z / step;
+    const float maxf = (float)(MAP_HM_RES - 1) - 0.001f;
+    if (fx < 0.0f) fx = 0.0f;
+    if (fz < 0.0f) fz = 0.0f;
+    if (fx > maxf) fx = maxf;
+    if (fz > maxf) fz = maxf;
+    const int ix = (int)fx, iz = (int)fz;
+    const float tx = fx - (float)ix, tz = fz - (float)iz;
+    const uint16_t *r0 = &w->heights[iz * MAP_HM_RES + ix], *r1 = r0 + MAP_HM_RES;
+    const float a = r0[0] + (r0[1] - r0[0]) * tx, b = r1[0] + (r1[1] - r1[0]) * tx;
+    return (a + (b - a) * tz) / MAP_HEIGHT_UNITS;
+}
+
+/* ---- Dev self-test ----------------------------------------------------------- */
+
+#if SR_DEV_TOOLS
+static uint8_t s_scratch[1u << 20];   /* 1 MB copy for corruption tests (dev only) */
+
+static void reseal(uint8_t *d, uint32_t len)  /* recompute both CRCs after an edit */
+{
+    le_wr32(d + MH_FILE_CRC, mapfile_crc32(0, d + MAPFILE_HEADER_SIZE, len - MAPFILE_HEADER_SIZE));
+    le_wr32(d + MH_HEADER_CRC, 0);
+    le_wr32(d + MH_HEADER_CRC, mapfile_crc32(0, d, MAPFILE_HEADER_SIZE));
+}
+
+int map_selftest(AAssetManager *am, const char *name)
+{
+    AAsset *a = AAssetManager_open(am, name, AASSET_MODE_BUFFER);
+    if (!a) { LOGE("map selftest: no asset"); return 1; }
+    const uint32_t len = (uint32_t)AAsset_getLength(a);
+    if (len > sizeof s_scratch) { AAsset_close(a); LOGE("map selftest: asset too big"); return 1; }
+    const uint8_t *src = (const uint8_t *)AAsset_getBuffer(a);
+
+    static const char *const names[6] = { "pristine", "flipped heightmap byte", "bad magic",
+                                          "truncated by 1000 bytes", "version 2", "section offset past end" };
+    int failures = 0;
+    for (int c = 0; c < 6; ++c) {
+        memcpy(s_scratch, src, len);
+        uint32_t n = len, hm = 0;
+        switch (c) {
+        case 1: s_scratch[len / 2] ^= 0x40; break;
+        case 2: s_scratch[0] ^= 0xFF; break;
+        case 3: n = len - 1000; break;
+        case 4: le_wr32(s_scratch + MH_VERSION, 2); break;
+        case 5: le_wr32(s_scratch + MAPFILE_HEADER_SIZE + MS_OFFSET, len + 4096); reseal(s_scratch, len); break;
+        default: break;
+        }
+        const char *err = map_validate(s_scratch, n, &hm);
+        const int pass = (c == 0) ? (err == NULL) : (err != NULL);
+        if (!pass) ++failures;
+        LOGI("map selftest %-26s -> %s : %s", names[c], err ? err : "valid", pass ? "PASS" : "FAIL");
+    }
+    AAsset_close(a);
+    LOGI("map selftest: %d failure(s)", failures);
+    return failures;
+}
+#else
+int map_selftest(AAssetManager *am, const char *name) { (void)am; (void)name; return 0; }
+#endif

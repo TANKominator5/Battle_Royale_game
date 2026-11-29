@@ -174,3 +174,22 @@ Linear fit over the scaled sizes: ≈ 1.6 ms fixed (vertex/setup for ~12.6k tris
 Screenshots: `docs/shots/M4_scene_640x360.png`, `M4_load200.png`, `M4_fill10.png`.
 
 User phone test (2026-11-29): ✅ **no noticeable heating** during extended play; ✅ all controls respond after the interactive-camera fix (1abccbf). The user's screenshot at 45.4 FPS / CPU 21 ms was taken with the dev LOAD button at 20 ms (intentional overload test), not a regression.
+
+## M5 — baker skeleton, map.bin v1, loader + validation (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Map load (open + validate both CRCs + copy + close) | ≤ 0.3 s | **9.5 ms** (open 0.1, validate+CRC 6.0, copy+close 3.4) | ✅ |
+| PSS increase | ≤ 2 MB | RSS +0.66 MB at load (526 KB heightmap); PSS 5.3–5.5 MB total (≈ +1 MB vs M4; +1 MB more only after the dev self-test touches its scratch buffer) | ✅ |
+| Corrupt file → error screen, no crash | yes | self-test 6/6 PASS (pristine accepted; flipped byte → file CRC, bad magic, truncated → size mismatch, version 2, section out of bounds). Forced error screen renders, game keeps running | ✅ |
+| Asset memory-mapped (stored uncompressed) | yes | `aapt list -v`: Stored; `AAsset_isAllocated` = 0 | ✅ |
+| Bake reproducibility | identical | 2 bakes → identical SHA-256 `9472478D…5724EA3` | ✅ |
+| Lifecycle | no crash | `lifecycle_test.ps1 -Cycles 5` PASS (map reloaded on relaunch) | ✅ |
+
+Details:
+- Baker (MSVC 19.42 x64, `/O2 /fp:precise /W4 /WX`): seed 1 bakes in 0.09 s → `map.bin` 526,656 bytes (header 128 + table + HEIGHTMAP 513² u16 + STATS), CRC32 84325B93.
+- Dev seed 1 stats: h 4.00–44.00 m (mean 17.5), water 24.95 % (no coastline shaping yet, M10), max slope 45 %, mean 9.8 %.
+- Preview: `previews/seed_1.bmp` (513², hillshade, style-bible palette; gitignored).
+- APK 576 KB (dev) / 552 KB (release); cold start 348 ms, first frame 122 ms after `android_main` (includes the map load).
+- Dev props: `debug.sr.maptest 1` (corruption self-test), `debug.sr.mapfail 1` (forced error screen).
+- Screenshots: `docs/shots/M5_map_loaded.png`, `M5_map_error_screen.png`.
