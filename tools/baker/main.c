@@ -66,6 +66,8 @@ int main(int argc, char **argv)
     roads_build(&g_map);            /* 4 */
     roads_carve(&g_map);            /* 5b */
     heightmap_quantize(&g_map);
+    statics_place(&g_map);          /* 8 (on the final, quantised ground) */
+    statics_contact(&g_map);
 
     MapStats st;
     memset(&st, 0, sizeof st);
@@ -75,6 +77,16 @@ int main(int argc, char **argv)
         if (g_map.sites[i].type == MAP_SITE_TOWN) ++st.towns;
         else ++st.compound;
     }
+    st.trees = g_map.ntrees;
+    st.rocks = g_map.nrocks;
+    {
+        static int per_chunk[CHUNKS];
+        memset(per_chunk, 0, sizeof per_chunk);
+        for (int i = 0; i < g_map.ntrees; ++i) {
+            const int c = (int)(g_map.trees[i].z / MAP_CHUNK_M) * MAP_CHUNK_COUNT + (int)(g_map.trees[i].x / MAP_CHUNK_M);
+            if (++per_chunk[c] > st.trees_chunk_max) st.trees_chunk_max = per_chunk[c];
+        }
+    }
     static TerrainMesh terrain;
     static Bytes apron;
     uint32_t apron_v = 0;
@@ -82,6 +94,7 @@ int main(int argc, char **argv)
         terrain_light(&g_map);       /* 9 */
         terrain_mesh_build(&g_map, &terrain, &st);   /* 10 */
         apron_mesh_build(&g_map, &apron, &apron_v);
+        audit_run(&g_map, &terrain, apron_v ? le_rd32(apron.p + 4) / 3u : 0u, &st);   /* 16 */
     }
     char reasons[96];
     const int pass = verdict(&g_map, &st, reasons, (int)sizeof reasons);

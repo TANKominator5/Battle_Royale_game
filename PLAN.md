@@ -667,4 +667,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M8 | **done, VC1 approved; default 720×405** | 57.4 FPS on ETC1 and 565 paths, ETC1 detail 43.7 KB; GPU 3.31 ms @640×360 vs 3.76 ms @720×405 | `M8: palette, baked sun + AO, detail texture (VC1)` |
 | M9 | **done** (feel awaits the user) | 57.4 FPS at 720×405, sim 0.01 ms, water limit verified, slope limit pending steeper terrain (M10) | `M9: third-person camera, player movement` |
 | M10 | **done** (roads/shore look awaits the user) | map.bin v3; load 48 ms; 57.4 FPS, GPU ≤ 5.1 ms; water 10 %, road grade 12.6 %, 12/12 seeds pass; slope limit verified by self-test | `M10: water, sites, roads (map v3)` |
-| M11–M32 | pending | | |
+| M11 | **done** (forest look awaits the user) | audit 10.8k tris / 27 draws (≤ 11k / 40); 57.4 FPS, 0 missed presents at the worst view; PSS 5.4 MB; 2,403 pines, 606 rocks | `M11: pines, rocks, contact patches, view audit` |
+| M12–M32 | pending | | |

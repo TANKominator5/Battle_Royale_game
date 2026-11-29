@@ -178,15 +178,38 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             prev_bot = bot;
         }
     }
-    /* Water: one quad per 4x4-sample cell that touches water (same in both LODs). */
-    const int cells = CHUNK_SAMPLES / WATER_CELL;
-    for (int j = 0; j < cells; ++j)
-        for (int i = 0; i < cells; ++i) {
+    /* Water: one quad per 4x4-sample cell that touches water (same in both LODs).
+     * Cells whose 4 corners are all at full depth have the same (saturated)
+     * colour: they are merged into greedy rectangles. The water is one flat
+     * plane, so the T-junctions this creates cannot open cracks in depth. */
+    enum { CELLS = CHUNK_SAMPLES / WATER_CELL };
+    uint8_t kind[CELLS][CELLS];                 /* 0 dry, 1 water, 2 deep (mergeable), 3 done */
+    for (int j = 0; j < CELLS; ++j)
+        for (int i = 0; i < CELLS; ++i) {
             const int xi = cx * CHUNK_SAMPLES + i * WATER_CELL, zi = cz * CHUNK_SAMPLES + j * WATER_CELL;
+            kind[j][i] = 0;
             if (!cell_has_water(m, xi, zi)) continue;
+            int deep = 1;
+            for (int q = 0; q < 4 && deep; ++q)
+                if (MAP_SEA_LEVEL_M - hq_m(m, xi + (q & 1) * WATER_CELL, zi + (q >> 1) * WATER_CELL) < 5.5) deep = 0;
+            kind[j][i] = (uint8_t)(deep ? 2 : 1);
+        }
+    for (int j = 0; j < CELLS; ++j)
+        for (int i = 0; i < CELLS; ++i) {
+            if (kind[j][i] != 1 && kind[j][i] != 2) continue;
+            int w = 1, h = 1;
+            if (kind[j][i] == 2) {
+                while (i + w < CELLS && kind[j][i + w] == 2) ++w;
+                for (int ok = 1; ok && j + h < CELLS; ) {
+                    for (int k = 0; k < w; ++k) if (kind[j + h][i + k] != 2) { ok = 0; break; }
+                    if (ok) ++h;
+                }
+            }
+            for (int b = 0; b < h; ++b)
+                for (int a = 0; a < w; ++a) kind[j + b][i + a] = 3;
             const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
             for (int q = 0; q < 4; ++q) {
-                const int qi = i + (q & 1), qj = j + (q >> 1);
+                const int qi = i + (q & 1) * w, qj = j + (q >> 1) * h;
                 const double lx = qi * WATER_CELL * HM_STEP_M, lz = qj * WATER_CELL * HM_STEP_M;
                 water_colour(m, ox + lx, oz + lz, rgb);
                 put_vertex(vb, lx, MAP_SEA_LEVEL_M, lz, rgb, 0);
@@ -223,6 +246,10 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             if (lod == 0) st->road_tris += 2;
         }
     }
+    /* Pines + rocks (stage 8), switching LOD with their chunk. */
+    const uint32_t st_tris = statics_emit(m, cx, cz, lod, vb, ib, v0, ymin, ymax);
+    if (lod == 0) st->static_tris_lod0 += st_tris; else st->static_tris_lod1 += st_tris;
+    t += st_tris;
     *tris = t;
     return vb->size / MAP_VERTEX_STRIDE - v0;
 }
@@ -234,6 +261,7 @@ void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s)
     s->terrain_tris_lod0 = s->terrain_tris_lod1 = 0;
     s->chunk_tris_lod0_max = s->chunk_tris_lod1_max = 0;
     s->water_tris = s->road_tris = 0;
+    s->static_tris_lod0 = s->static_tris_lod1 = 0;
     for (int cz = 0; cz < (int)MAP_CHUNK_COUNT; ++cz)
         for (int cx = 0; cx < (int)MAP_CHUNK_COUNT; ++cx) {
             uint8_t *e = &t->chunks[(cz * MAP_CHUNK_COUNT + cx) * MAP_CHUNK_ENTRY_SIZE];
@@ -299,17 +327,34 @@ void apron_mesh_build(const Map *m, Bytes *out, uint32_t *vcount)
     uint32_t nv = 0;
     double deep[3];
     water_rgb(6.0, deep);
+    enum { GROUPS = (HM_N - 1) / APRON_GROUP };
     for (int edge = 0; edge < 4; ++edge) {
-        for (int g = 0; g < (HM_N - 1) / APRON_GROUP; ++g) {
-            int wet = 1;
-            for (int k = 0; k <= APRON_GROUP && wet; ++k) {
+        int wet[GROUPS];
+        int deep_pt[GROUPS + 1];                 /* border point at full depth (saturated colour) */
+        for (int g = 0; g <= GROUPS; ++g) {
+            const int a = g * APRON_GROUP;
+            const int xi = (edge == 0 || edge == 2) ? a : (edge == 1 ? HM_N - 1 : 0);
+            const int zi = (edge == 1 || edge == 3) ? a : (edge == 2 ? HM_N - 1 : 0);
+            deep_pt[g] = MAP_SEA_LEVEL_M - hq_m(m, xi, zi) >= 5.5;
+        }
+        for (int g = 0; g < GROUPS; ++g) {
+            wet[g] = 1;
+            for (int k = 0; k <= APRON_GROUP && wet[g]; ++k) {
                 const int a = g * APRON_GROUP + k;
                 const int xi = (edge == 0 || edge == 2) ? a : (edge == 1 ? HM_N - 1 : 0);
                 const int zi = (edge == 1 || edge == 3) ? a : (edge == 2 ? HM_N - 1 : 0);
-                if (!hm_in_water(m, xi, zi)) wet = 0;
+                if (!hm_in_water(m, xi, zi)) wet[g] = 0;
             }
-            if (!wet) continue;
-            const double s0 = g * APRON_GROUP * HM_STEP_M, s1 = (g + 1) * APRON_GROUP * HM_STEP_M;
+        }
+        for (int g = 0; g < GROUPS; ) {
+            if (!wet[g]) { ++g; continue; }
+            /* Merge a run of wet groups while every border point stays at full depth
+             * (identical colours: nothing is lost by dropping the inner vertices). */
+            int g1 = g + 1;
+            if (deep_pt[g] && deep_pt[g1])
+                while (g1 < GROUPS && wet[g1] && deep_pt[g1 + 1]) ++g1;
+            const double s0 = g * APRON_GROUP * HM_STEP_M, s1 = g1 * APRON_GROUP * HM_STEP_M;
+            g = g1;
             for (int r = 0; r < 3; ++r) {
                 double p[4][2], c[4][3];
                 for (int q = 0; q < 4; ++q) {

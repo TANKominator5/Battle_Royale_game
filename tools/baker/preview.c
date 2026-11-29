@@ -63,7 +63,16 @@ int preview_write_bmp(const Map *m, const char *path)
             px[xi * 3 + 2] = (uint8_t)c[0];
         }
     }
-    /* Overlays: roads (dirt / asphalt, 6 m wide = 3 px) and site outlines. */
+    /* Overlays: pines (dark green dots), rocks (grey), roads, site outlines. */
+    for (int i = 0; i < m->ntrees + m->nrocks; ++i) {
+        const int is_rock = i >= m->ntrees;
+        const double x = is_rock ? m->rocks[i - m->ntrees].x : m->trees[i].x, z = is_rock ? m->rocks[i - m->ntrees].z : m->trees[i].z;
+        const int px = (int)(x / HM_STEP_M + 0.5), pz = (int)(z / HM_STEP_M + 0.5);
+        if (px < 0 || pz < 0 || px >= w || pz >= h) continue;
+        uint8_t *p = buf + 54 + pz * row + px * 3;
+        if (is_rock) { p[0] = 0x90; p[1] = 0x90; p[2] = 0x90; }
+        else { p[0] = 0x1C; p[1] = 0x3A; p[2] = 0x22; }
+    }
     for (int r = 0; r < m->nroads; ++r) {
         const Road *rd = &m->roads[r];
         const uint8_t col[3] = { rd->asphalt ? 0x4A : 0x8A, rd->asphalt ? 0x4C : 0x7A, rd->asphalt ? 0x4E : 0x5E };

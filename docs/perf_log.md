@@ -309,3 +309,36 @@ Game: v3 loader validates sites, roads and the apron mesh (every index); camera 
 
 Known: where land reaches the map edge the terrain just ends. At ground level it reads as a crest against the sky; from the helicopter (M20) it will look like a cliff. To be handled with the high-altitude view (M20) or an edge treatment at VC2 (M14).
 
+## M11 — pines, rocks, contact patches, view audit (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| View audit, worst eye-height view (30,752 views: every 16 m × 8 directions) | ≤ 11,000 tris / ≤ 40 draws | **10,822 tris / 27 draws** (seed 1); seeds 1–12 all 9,974–10,896 | ✅ |
+| Frame rate at the worst view | 57 FPS | **57.4 FPS**, in-game 9.1k tris / 27 draws | ✅ |
+| 1 % lows | ≥ 50 FPS | SurfaceFlinger: **504 presents, 0 missed** (all single-vsync), so the 1 % low is 57.4 FPS | ✅ |
+| GPU at the worst view (fence-timed) | ≤ 8 ms | 4.91 ms avg | ✅ |
+| PSS | ≤ 55 MB | **5.1–5.4 MB** in play (11.3 MB only after the dev map self-test copies map.bin into its scratch buffer) | ✅ |
+| map.bin size | ≤ 8 MB | 6.05 MB (seed 1); 5.1–6.3 MB over seeds 1–12 | ✅ |
+| Map load / cold start | ≤ 1.5 s / ≤ 8 s | 62 ms / 0.78–0.97 s | ✅ |
+| Self-tests, lifecycle, release build | pass | map 8/8, player 3/3, lifecycle PASS, clean | ✅ |
+| Forest look | user | `docs/shots/M11_*.png`, map `M11_map_seed1.png` | ⏳ user |
+
+Seed 1: **2,403 pines, 606 rocks** (plan ~2,400 / ~575), max 41 pines in one chunk. Statics add 57.8k LOD0 / 5.8k LOD1 tris over the whole map; the busiest chunk is 1,504 tris at LOD0 and 306 at LOD1.
+
+Mesh budgets used (below the plan's ceilings, so forests can be denser):
+
+| Mesh | Plan LOD0 / LOD1 | Built |
+|---|---|---|
+| Pine | 50 / 12 | 24 (tall, 3 tiers) or 18 (small/mid, 2 tiers) / 6; LOD1 keeps every third pine |
+| Rock | 30 / 8 | 18 / 4 (LOD1 only rocks ≥ 1 m radius) |
+
+How the audit got from 18.9k to 10.8k: fewer pines (4,579 to 2,403, the plan figure), triangular trunks, 2-tier small pines, LOD1 thinning, merging uniformly deep water cells into greedy rectangles (water 3,460 to 2,310 tris) and merging deep runs of the sea apron (472 to about 70 tris).
+
+Baker:
+- Stage 8 (`statics.c`): fixed draws per candidate (7), exclusions only remove candidates. Pines follow a 150 m + 45 m forest-patch noise plus a sparse scatter; none in water, on roads, on site pads or on slopes > 35°; 3.2 m spacing. Rocks biased to slopes and high ground.
+- Flat-shaded, sun-lit (foliage light wrap), vertical AO gradient, hill shadow at the base, ±10 % brightness variation, 15 % desaturation. Hexagon geometry from exact constants (no trig).
+- Contact patches: ground −32 % under pines, −25 % under rocks, within 1.4 × radius.
+- Stage 16 (`audit.c`): replays the game's chunk selection (far cull, frustum, nearest 24, LOD0 within 84 m) at eye height and at 150 m altitude (helicopter: 10.3k worst over seeds 1–12, kept for the M20 budget). Results go into the STATS line.
+
+Known: no collision yet, so you can walk through trees and rocks (M12).
+

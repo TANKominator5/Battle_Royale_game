@@ -153,10 +153,15 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
     return snprintf(buf, (size_t)cap,
                     "seed=%llu h_min=%.2f h_max=%.2f h_mean=%.2f water_pct=%.2f slope_max_pct=%.1f slope_mean_pct=%.2f "
                     "towns=%d compound=%d roads=%d road_m=%.0f road_grade_max_pct=%.1f coast=%c lake=%d "
-                    "verts=%u tris_lod0=%u tris_lod1=%u chunk_max_lod0=%u chunk_max_lod1=%u water_tris=%u road_tris=%u",
+                    "verts=%u tris_lod0=%u tris_lod1=%u chunk_max_lod0=%u chunk_max_lod1=%u water_tris=%u road_tris=%u "
+                    "trees=%d rocks=%d trees_chunk_max=%d static_tris_lod0=%u static_tris_lod1=%u "
+                    "audit_tris=%u audit_draws=%u audit_at=%.0f,%.0f,%.0f audit_views=%u alt_tris=%u alt_draws=%u",
                     (unsigned long long)m->seed, s->h_min, s->h_max, s->h_mean, s->water_pct,
                     s->slope_max_pct, s->slope_mean_pct, s->towns, s->compound, m->nroads, s->road_m,
                     s->road_grade_max_pct, "NESW"[m->coast_edge & 3], m->has_lake,
                     s->terrain_vertices, s->terrain_tris_lod0, s->terrain_tris_lod1, s->chunk_tris_lod0_max,
-                    s->chunk_tris_lod1_max, s->water_tris, s->road_tris);
+                    s->chunk_tris_lod1_max, s->water_tris, s->road_tris,
+                    s->trees, s->rocks, s->trees_chunk_max, s->static_tris_lod0, s->static_tris_lod1,
+                    s->audit_tris, s->audit_draws, s->audit_x, s->audit_z, s->audit_yaw, s->audit_views,
+                    s->audit_alt_tris, s->audit_alt_draws);
 }

@@ -332,7 +332,7 @@ float world_height(const World *w, float x, float z)
 /* ---- Dev self-test ----------------------------------------------------------- */
 
 #if SR_DEV_TOOLS
-static uint8_t s_scratch[4u << 20];   /* 4 MB copy for corruption tests (dev only) */
+static uint8_t s_scratch[12u << 20];  /* map.bin hard limit (12 MB): corruption-test copy, dev only, untouched until used */
 
 static void reseal(uint8_t *d, uint32_t len)  /* recompute both CRCs after an edit */
 {

@@ -99,6 +99,7 @@ void terrain_light(Map *m)
                 }
             }
             const double sun = (ndl > 0.0 ? ndl : 0.0) * shadow;
+            m->shadow[zi * HM_N + xi] = (float)(ndl > 0.0 ? shadow : 0.0);
 
             /* ---- horizon AO ---- */
             double occ = 0.0;
@@ -122,7 +123,7 @@ void terrain_light(Map *m)
             for (int k = 0; k < 3; ++k) {
                 const double l = amb_c[k] * 0.62 * ao + sun_c[k] * 1.05 * sun;
                 lf[k] = (float)l;
-                o[k] = c[k] * l;
+                o[k] = c[k] * l * m->contact[zi * HM_N + xi];   /* contact patches under trees/rocks */
             }
             const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
             float *dst = m->lit[zi * HM_N + xi];
