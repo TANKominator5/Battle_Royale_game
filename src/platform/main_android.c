@@ -18,6 +18,7 @@
 #include <android/configuration.h>
 #include <sys/system_properties.h>
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -532,6 +533,17 @@ static void app_frame(App *a)
     renderer_frame_begin(&a->rend);
 #if SR_DEV_TOOLS
     if (a->scene_m4 && a->rend.m4.ready) {
+        /* Player-driven test camera: look/FIRE-drag turn, stick walks
+         * (relative to view), ADS zooms. */
+        const float dts = (float)dt / 1.0e9f, yaw = a->game.yaw_deg * 3.14159265f / 180.0f;
+        const float fwd = -a->controls.stick.out_y, side = a->controls.stick.out_x;
+        a->m4p.cam_x += (sinf(yaw) * fwd + cosf(yaw) * side) * 6.0f * dts;
+        a->m4p.cam_z += (-cosf(yaw) * fwd + sinf(yaw) * side) * 6.0f * dts;
+        const float r = sqrtf(a->m4p.cam_x * a->m4p.cam_x + a->m4p.cam_z * a->m4p.cam_z);
+        if (r > 40.0f) { a->m4p.cam_x *= 40.0f / r; a->m4p.cam_z *= 40.0f / r; }
+        a->m4p.yaw_deg = a->game.yaw_deg;
+        a->m4p.pitch_deg = a->game.pitch_deg * 0.5f;
+        a->m4p.fov_deg = controls_held(&a->controls, BTN_ADS) ? 40.0f : 60.0f;
         const int64_t s0 = clock_thread_cpu_ns();
         m4_scene_render(&a->rend.m4, &a->m4p, ns_to_ms(t_start - a->t_start_ns) / 1000.0f,
                         a->egl.width, a->egl.height, &a->rend.counters);

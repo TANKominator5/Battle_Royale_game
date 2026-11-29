@@ -34,6 +34,10 @@ typedef struct M4Params {
     int fill_layers;     /* extra full-screen textured layers (fill-rate test) */
     int use_etc1;        /* detail texture: ETC1 (1) or RGB565 (0) */
     int back_to_front;   /* 1 = worst-case draw order (defeats early-Z) */
+    /* Player-driven camera (look-drag / joystick / ADS), set every frame. */
+    float yaw_deg, pitch_deg;
+    float cam_x, cam_z;  /* metres from the scene origin (kept within ~40 m) */
+    float fov_deg;
 } M4Params;
 
 typedef struct M4Draw {

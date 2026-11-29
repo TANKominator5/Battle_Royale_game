@@ -511,10 +511,10 @@ void m4_scene_render(M4Scene *s, const M4Params *p, float t, int32_t w, int32_t 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     if (!s->ready) return;
 
-    const Mat4 proj = mat4_perspective(60.0f, (float)w / (float)h, NEAR_M, FAR_M);
-    const Mat4 view = mat4_view_yaw_pitch(15.0f * sinf(t * 0.3f), -6.0f, NULL);
+    const Mat4 proj = mat4_perspective(p->fov_deg > 1.0f ? p->fov_deg : 60.0f, (float)w / (float)h, NEAR_M, FAR_M);
+    const Mat4 view = mat4_view_yaw_pitch(p->yaw_deg, -6.0f + p->pitch_deg, NULL);
     const Mat4 vp = mat4_mul(&proj, &view);
-    const float cam[3] = { 0.0f, s->cam_y, 0.0f };
+    const float cam[3] = { p->cam_x, terrain_h(p->cam_x, p->cam_z) + 1.8f, p->cam_z };
 
     const int n0 = scaled(5, p->load_pct, M4_MAX_LOD0);
     const int nt = scaled(22, p->load_pct, M4_MAX_CHUNKS);
