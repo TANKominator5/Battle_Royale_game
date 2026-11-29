@@ -32,4 +32,100 @@ static const char k_ui_fs[] =
     "    gl_FragColor = texture2D(u_tex, v_uv) * v_col;\n"
     "}\n";
 
+/* P0 WORLD (M4 spike form, becomes the terrain/statics shader in M6+).
+ * a_pos: int16 model units (GL_SHORT, not normalized); a_col: rgb baked
+ * colour + a = detail-texture weight. Fog is computed per vertex (fragment
+ * mediump would lose precision at 250 m). u_fog = (start m, 1/(end-start),
+ * metres per model unit, unused). u_cam: camera position in model units. */
+static const char k_world_vs[] =
+    "attribute vec4 a_pos;\n"
+    "attribute vec4 a_col;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform vec3 u_cam;\n"
+    "uniform vec4 u_fog;\n"
+    "uniform float u_uv_scale;\n"
+    "varying mediump vec2 v_uv;\n"
+    "varying lowp vec4 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    gl_Position = u_mvp * vec4(a_pos.xyz, 1.0);\n"
+    "    float d = length(a_pos.xyz - u_cam) * u_fog.z;\n"
+    "    float f = clamp((d - u_fog.x) * u_fog.y, 0.0, 1.0);\n"
+    "    v_fog = f * f;\n"
+    "    v_uv = a_pos.xz * u_uv_scale;\n"
+    "    v_col = a_col;\n"
+    "}\n";
+
+static const char k_world_fs[] =
+    "precision mediump float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform lowp vec3 u_fog_col;\n"
+    "varying mediump vec2 v_uv;\n"
+    "varying lowp vec4 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    lowp vec3 t = texture2D(u_tex, v_uv).rgb;\n"
+    "    lowp vec3 c = v_col.rgb * mix(vec3(1.0), t * 2.0, v_col.a);\n"
+    "    gl_FragColor = vec4(mix(c, u_fog_col, v_fog), 1.0);\n"
+    "}\n";
+
+/* P1 CHAR: rigid parts rotated about X at a per-part pivot (limb swing),
+ * per-part tint (gear level colours). a_pos.w = part id (0..15).
+ * u_part[i] = (cos, sin, pivot y, pivot z) in model units. */
+static const char k_char_vs[] =
+    "attribute vec4 a_pos;\n"
+    "attribute vec4 a_col;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform vec3 u_cam;\n"
+    "uniform vec4 u_fog;\n"
+    "uniform vec4 u_part[16];\n"
+    "uniform vec4 u_tint[16];\n"
+    "varying lowp vec3 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    int p = int(a_pos.w);\n"
+    "    vec4 r = u_part[p];\n"
+    "    vec3 q = a_pos.xyz;\n"
+    "    float y = q.y - r.z;\n"
+    "    float z = q.z - r.w;\n"
+    "    q.y = r.z + y * r.x - z * r.y;\n"
+    "    q.z = r.w + y * r.y + z * r.x;\n"
+    "    gl_Position = u_mvp * vec4(q, 1.0);\n"
+    "    float d = length(q - u_cam) * u_fog.z;\n"
+    "    float f = clamp((d - u_fog.x) * u_fog.y, 0.0, 1.0);\n"
+    "    v_fog = f * f;\n"
+    "    v_col = a_col.rgb * u_tint[p].rgb;\n"
+    "}\n";
+
+static const char k_char_fs[] =
+    "precision mediump float;\n"
+    "uniform lowp vec3 u_fog_col;\n"
+    "varying lowp vec3 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    gl_FragColor = vec4(mix(v_col, u_fog_col, v_fog), 1.0);\n"
+    "}\n";
+
+/* P2 UNLIT: sky dome (u_sky = 1 pins depth to the far plane: z = w) and
+ * effects. a_pos int16 scaled by u_pos_scale. */
+static const char k_unlit_vs[] =
+    "attribute vec4 a_pos;\n"
+    "attribute vec4 a_col;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform float u_pos_scale;\n"
+    "uniform float u_sky;\n"
+    "varying lowp vec4 v_col;\n"
+    "void main() {\n"
+    "    vec4 p = u_mvp * vec4(a_pos.xyz * u_pos_scale, 1.0);\n"
+    "    gl_Position = mix(p, p.xyww, u_sky);\n"
+    "    v_col = a_col;\n"
+    "}\n";
+
+static const char k_unlit_fs[] =
+    "precision mediump float;\n"
+    "varying lowp vec4 v_col;\n"
+    "void main() {\n"
+    "    gl_FragColor = v_col;\n"
+    "}\n";
+
 #endif /* SR_SHADERS_H */

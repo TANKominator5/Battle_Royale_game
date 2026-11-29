@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "platform/clock.h"
 #include "platform/log.h"
 
 const char *egl_error_str(EGLint err)
@@ -113,6 +114,14 @@ int egl_init(EglState *e)
         e->presentation_time = (PFNEGLPRESENTATIONTIMEANDROIDPROC)
             eglGetProcAddress("eglPresentationTimeANDROID");
     LOGI("EGL_ANDROID_presentation_time: %s", e->presentation_time ? "available" : "absent");
+    e->create_sync = NULL;
+    e->client_wait_sync = NULL;
+    e->destroy_sync = NULL;
+    if (ext && strstr(ext, "EGL_KHR_fence_sync")) {
+        e->create_sync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+        e->client_wait_sync = (PFNEGLCLIENTWAITSYNCKHRPROC)eglGetProcAddress("eglClientWaitSyncKHR");
+        e->destroy_sync = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+    }
 
     static const EGLint want[] = {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
@@ -205,6 +214,19 @@ EGLint egl_swap(EglState *e, int64_t present_at_ns)
     }
     if (eglSwapBuffers(e->display, e->surface)) return EGL_SUCCESS;
     return eglGetError();
+}
+
+int64_t egl_gpu_finish_ns(EglState *e)
+{
+    if (!e->create_sync || !e->client_wait_sync || !e->destroy_sync) return -1;
+    const EGLSyncKHR sync = e->create_sync(e->display, EGL_SYNC_FENCE_KHR, NULL);
+    if (sync == EGL_NO_SYNC_KHR) return -1;
+    const int64_t t0 = clock_now_ns();
+    const EGLint r = e->client_wait_sync(e->display, sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR,
+                                         (EGLTimeKHR)200000000ull);     /* 200 ms cap */
+    const int64_t t1 = clock_now_ns();
+    e->destroy_sync(e->display, sync);
+    return r == EGL_CONDITION_SATISFIED_KHR ? t1 - t0 : -1;
 }
 
 void egl_set_swap_interval(EglState *e, int interval)

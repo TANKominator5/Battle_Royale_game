@@ -10,7 +10,7 @@
 #define COL_BAD   0xF26B5BFFu
 #define COL_PANEL 0x101214B8u
 
-#define LINES 5
+#define LINES 6
 
 static void sb_mb(StrBuf *s, uint32_t kb)
 {
@@ -35,8 +35,11 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     sb_char(&s[1], '/');               sb_fixed(&s[1], in->overlay_max_ms, 1);
 
     sb_str(&s[2], "DRAWS ");           sb_u32(&s[2], in->draws);
-    sb_str(&s[2], "  TRIS ");          sb_u32(&s[2], in->tris);
-    sb_str(&s[2], "  MISS ");          sb_u32(&s[2], f->missed);
+    sb_str(&s[2], " TRIS ");           sb_u32(&s[2], in->tris);
+    sb_str(&s[2], " SUB ");            sb_fixed(&s[2], in->submit_ms, 2);
+    sb_str(&s[2], " MISS ");           sb_u32(&s[2], f->missed);
+
+    if (in->scene) sb_str(&s[5], in->scene);
 
     sb_i32(&s[3], in->res_w);          sb_char(&s[3], 'X');   sb_i32(&s[3], in->res_h);
     sb_str(&s[3], in->pace_half ? (in->present_time ? "  HALF+PT" : "  HALF") : "  FULL");
@@ -56,22 +59,23 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     const float sc = (float)scale;
     const float pad = 2.0f * sc, line_h = FONT_LINE_H * sc;
 
+    const int lines = (in->scene && in->scene[0]) ? LINES : LINES - 1;
     float width = 0.0f;
-    for (int i = 0; i < LINES; ++i) {
+    for (int i = 0; i < lines; ++i) {
         const float tw = batch_text_width(sc, s[i].buf);
         if (tw > width) width = tw;
     }
     if (width > (float)w - 2.0f * pad) width = (float)w - 2.0f * pad;
 
     batch_set_canvas(b, (float)w, (float)h);
-    batch_rect(b, 0.0f, 0.0f, width + 2.0f * pad, LINES * line_h + 2.0f * pad, COL_PANEL);
+    batch_rect(b, 0.0f, 0.0f, width + 2.0f * pad, (float)lines * line_h + 2.0f * pad, COL_PANEL);
 
     /* FPS line colour: on target / slightly off / bad, relative to the pacing target. */
     const float target = in->pace_half ? 500.0f / in->period_ms : 1000.0f / in->period_ms;
     const uint32_t fps_col = f->fps >= target * 0.97f ? COL_GOOD
                            : (f->fps >= target * 0.85f ? COL_WARN : COL_BAD);
-    for (int i = 0; i < LINES; ++i)
-        batch_text(b, pad, pad + (float)i * line_h, sc, i == 0 ? fps_col : COL_TEXT, s[i].buf);
+    for (int i = 0; i < lines; ++i)
+        batch_text(b, pad, pad + (float)i * line_h, sc, i == 0 ? fps_col : (i == 5 ? COL_WARN : COL_TEXT), s[i].buf);
 
     if (in->font_test) {
         /* Every printable ASCII character, 32 per row, bottom-left. */

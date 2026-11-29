@@ -651,4 +651,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
 | M2 | **done, user-verified** (toggle-on-release UX noted for M3) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
 | M3 | **done, user-verified** (panel max = 2 touches) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
-| M4–M32 | pending | | |
+| M4 | **done, GO; budget changes await user approval** | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
+| M5–M32 | pending | | |

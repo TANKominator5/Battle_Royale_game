@@ -29,6 +29,10 @@ typedef struct EglState {
      * as a frame is swapped without one (measured in M1). */
     PFNEGLPRESENTATIONTIMEANDROIDPROC presentation_time;
     int        timestamp_set;    /* a non-AUTO timestamp is active on the window */
+    /* EGL_KHR_fence_sync (NULL if absent): dev GPU timing (M4). */
+    PFNEGLCREATESYNCKHRPROC     create_sync;
+    PFNEGLCLIENTWAITSYNCKHRPROC client_wait_sync;
+    PFNEGLDESTROYSYNCKHRPROC    destroy_sync;
 } EglState;
 
 /* Display + config + context. Returns 1 on success. Safe to call again. */
@@ -46,6 +50,11 @@ void egl_surface_destroy(EglState *e);
 /* present_at_ns > 0 and presentation_time available: ask SurfaceFlinger not
  * to show this frame before that time. Returns EGL_SUCCESS or the error. */
 EGLint egl_swap(EglState *e, int64_t present_at_ns);
+
+/* Dev GPU timer: fences the commands issued so far, flushes, and blocks until
+ * the GPU signals. Returns the wait in ns, or -1 if fences are unavailable.
+ * Serialises CPU and GPU: measurement mode only. */
+int64_t egl_gpu_finish_ns(EglState *e);
 
 /* Applies to the current surface (and is re-applied on every surface create). */
 void egl_set_swap_interval(EglState *e, int interval);

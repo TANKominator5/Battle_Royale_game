@@ -43,56 +43,7 @@ function Set-SrProps($cfg) {
     }
 }
 
-function Get-PresentStats {
-    $lines = @(Invoke-Shell "dumpsys SurfaceFlinger --latency $layer" | Where-Object { "$_".Trim() -ne '' })
-    if ($lines.Count -lt 3) { return $null }
-    $period = [int64]("$($lines[0])".Trim())
-    $max = [int64]::MaxValue
-    $t = @()
-    $lagSum = 0.0; $lagN = 0
-    foreach ($l in $lines[1..($lines.Count - 1)]) {
-        $p = "$l".Trim() -split '\s+'
-        if ($p.Count -ge 3) {
-            $desired = [int64]$p[0]
-            $actual = [int64]$p[1]
-            if ($actual -gt 0 -and $actual -ne $max) {
-                $t += $actual
-                if ($desired -gt 0 -and $desired -ne $max) { $lagSum += ($actual - $desired); $lagN++ }
-            }
-        }
-    }
-    $t = $t | Sort-Object
-    if ($t.Count -lt 3) { return $null }
-    $h = @{ 1 = 0; 2 = 0; 3 = 0; 4 = 0 }
-    $sum = 0.0
-    for ($i = 1; $i -lt $t.Count; $i++) {
-        $d = $t[$i] - $t[$i - 1]
-        $sum += $d
-        $v = [Math]::Round($d / $period)
-        if ($v -lt 1) { $v = 1 }
-        if ($v -gt 4) { $v = 4 }
-        $h[[int]$v]++
-    }
-    $n = $t.Count - 1
-    return [pscustomobject]@{
-        PeriodMs = $period / 1e6
-        Fps      = 1e9 / ($sum / $n)
-        Frames   = $n
-        Hist     = ('{0}/{1}/{2}/{3}' -f $h[1], $h[2], $h[3], $h[4])
-        # actual - desired present. Auto timestamps: queue->display latency.
-        # Seconds here = a stale (sticky) presentation timestamp.
-        LagMs    = if ($lagN) { $lagSum / $lagN / 1e6 } else { 0 }
-    }
-}
-
-function Get-Composition {
-    $line = Invoke-Shell 'dumpsys SurfaceFlinger' |
-        Where-Object { $_ -match '\|' -and $_ -match [regex]::Escape($PackageName) } | Select-Object -First 1
-    if (-not $line) { return 'n/a' }
-    $p = "$line" -split '\|' | ForEach-Object { $_.Trim() }
-    # type | handle | hints | flags | tr | blend | format | source crop | frame | name
-    return ('{0} tr={1} crop=[{2}]' -f $p[0], $p[4], $p[7])
-}
+# Get-PresentStats and Get-Composition live in env.ps1.
 
 # ---- Bring the app to the foreground with the screen on ----
 Unlock-Phone

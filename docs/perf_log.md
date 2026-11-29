@@ -122,3 +122,53 @@ Details:
 - Screenshots: `docs/shots/M3_controls.png`, `M3_viz_joystick.png`, `M3_pace_during_hold.png`.
 
 User phone test (2026-11-29): ✅ finger mash returns to TOUCH 0, ✅ joystick + camera together, ✅ edge swipes / notification pull-down, ✅ PACE switches on press. **The real panel tracks a maximum of 2 simultaneous touches**, a hard constraint for the control design (PLAN.md risk 4c, M19 2-touch rule).
+
+## M4 — calibration test: go/no-go (2026-11-29)
+
+Synthetic worst case built with the planned paths (`src/test/m4_scene.c`, dev builds only): P0 world shader (12-byte vertex, per-draw camera-relative MVP, vertex fog, ETC1 detail texture), P1 character shader (per-part rotation + tint arrays), P2 sky at the far plane, P3 UI batch. At load 100 %: 5 LOD0 + 17 LOD1 terrain chunks (with skirts), 24 tree/rock clusters, 12 animated soldiers, sky, UI = **60 draws, 12,658 tris**. Measured with `scripts/calibrate.ps1 -Soak 300`.
+
+**A. Displayed cadence (SurfaceFlinger presents, 126-frame windows)**
+
+| Config | Display FPS | Gaps 1/2/3/4+ | CPU ms | Submit ms | Draws | Tris |
+|---|---|---|---|---|---|---|
+| 640×360, load 100 | **57.41** | **126/0/0/0** | 2.01 | 1.24 | 60 | 12,658 |
+| 640×360, load 150 | 57.42 | 126/0/0/0 | 2.62 | 1.82 | 89 | 18,922 |
+| 640×360, load 200 | 57.42 | 125/1/0/0 | 3.18 | 2.41 | 118 | 24,740 |
+| native 854×480, load 100 | 56.53 | 124/2/0/0 | 1.99 | 1.18 | 60 | 12,658 |
+| native 854×480, load 200 | 56.52 | 124/2/0/0 | 3.45 | 2.76 | 118 | 24,740 |
+
+**B. GPU time per frame** (fence-timed with `EGL_KHR_fence_sync`; avg/max ms)
+
+| Res | Load 100 | Load 200 |
+|---|---|---|
+| **640×360** | **4.02** / 12.33 | 5.06 / 9.74 |
+| native 854×480 | 15.58 / 30.18 | 18.83 / 26.79 |
+| 480×270 | 3.02 / 7.66 | 4.04 / 10.22 |
+| 427×240 | 2.66 / 9.80 | 3.83 / 6.32 |
+
+Linear fit over the scaled sizes: ≈ 1.6 ms fixed (vertex/setup for ~12.6k tris) + ≈ 10.6 ns per output pixel.
+
+**C–E. Fill, texture, order** (fence-timed, 640×360)
+- One extra full-screen P0 layer (texture + fog, no depth) = **1.30 ms ≈ 177 Mpix/s**.
+- ETC1 vs RGB565 detail texture: 9.00 vs 9.01 ms (no difference; 256² stays in cache).
+- Front-to-back vs back-to-front at load 200: 4.97 vs 5.27 ms (early-Z saves ≈ 6 %).
+
+**G. GPU headroom** (640×360, load 100, swap 1): +10 full-screen layers → still 126/126; +12 → 52 FPS. So **≈ 13 ms of the 17.4 ms frame is free** at the reference load, including SurfaceFlinger's composition.
+
+**F. CPU micro-benchmarks** (`src/test/m4_bench.c`, 1 km map, 4,000 int16 colliders in 32×32 cells)
+
+| Operation | Cost | vs PLAN §3.2 |
+|---|---|---|
+| Draw submission | ≈ 20 µs/draw → 1.2 ms for 60 draws | planned 3.0 ms |
+| Sim step: player + 20 bots (2 feeler rays, 3×3-cell collision, heightmap) | **0.11 ms** | planned 0.6 ms (sim) + 1.5 ms (bots) |
+| Perception ray 30–150 m (grid DDA + terrain occlusion every 4 m) | **3.6 µs** (≈ 280 rays/ms) | planned 0.6 ms total |
+| Heightmap bilinear sample | 140 ns | — |
+| Frustum test of 256 chunk AABBs | 18 µs | — |
+| mat4 multiply | 125 ns | — |
+
+**Soak** (300 s at 640×360, load 100): 57.4 FPS in every window, CPU 2.1–2.2 ms, battery 32.7–33.2 °C (flat), no throttling.
+
+**Artifact warning:** swap interval 0 on this driver busy-waits and caps throughput near 85 FPS whatever the work. Never use it to measure cost; use fence timing.
+
+**Verdict: GO.** Full rate (57.4 FPS) at 640×360 holds with 126/126 presents at the reference load and up to 1.5× (18.9k tris / 89 draws). GPU uses ≈ 23 % of the frame. Native 854×480 is rejected (≈ 4× GPU/pipeline time, 2–3 misses per 126). Proposed budget changes are in PLAN.md §3 (**pending user approval**).
+Screenshots: `docs/shots/M4_scene_640x360.png`, `M4_load200.png`, `M4_fill10.png`.

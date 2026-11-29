@@ -40,6 +40,10 @@
 #include "render/renderer.h"
 #include "ui/controls.h"
 #include "ui/debug_overlay.h"
+#if SR_DEV_TOOLS
+#include "test/m4_bench.h"
+#include "test/m4_scene.h"
+#endif
 
 /* Runtime setters used by dev tools now and by adaptive quality (M28). */
 #define SR_MAYBE_UNUSED __attribute__((unused))
@@ -89,6 +93,17 @@ typedef struct App {
     int64_t devprop_next_ns;
     int64_t gl_check_next_ns;
     DevProp prop_res, prop_swap, prop_pace, prop_load, prop_ptime, prop_font;
+    DevProp prop_scene, prop_m4load, prop_m4fill, prop_m4tex, prop_m4order, prop_bench;
+    int      scene_m4;              /* M4 calibration scene instead of the M3 test scene */
+    M4Params m4p;
+    char     scene_label[40];
+    int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
+    uint32_t sub_cpu_n;
+    float    sub_ms;
+    DevProp  prop_gputime;
+    int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
+    int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
+    uint32_t gpu_n;
 #endif
 } App;
 
@@ -117,6 +132,10 @@ static void app_reset_timing(App *a)
     a->ovl_cpu_acc_ns = 0;
     a->ovl_cpu_n = 0;
     a->ovl_cpu_max_ns = 0;
+#endif
+#if SR_DEV_TOOLS
+    a->gpu_acc_ns = a->gpu_max_ns = 0;
+    a->gpu_n = 0;
 #endif
     pacer_resync(&a->pacer);
 }
@@ -288,6 +307,39 @@ static void app_poll_devprops(App *a, int64_t now)
 #if FEATURE_PERF_OVERLAY
     if (devprop_changed(&a->prop_font, v)) a->font_test = v[0] ? (atoi(v) != 0) : 0;
 #endif
+
+    /* M4 calibration knobs. */
+    int m4_changed = 0;
+    if (devprop_changed(&a->prop_scene, v)) { a->scene_m4 = strcmp(v, "m3") != 0; m4_changed = 1; }
+    if (devprop_changed(&a->prop_m4load, v)) {
+        const int pct = v[0] ? atoi(v) : 100;
+        a->m4p.load_pct = pct < 10 ? 10 : (pct > 200 ? 200 : pct);
+        m4_changed = 1;
+    }
+    if (devprop_changed(&a->prop_m4fill, v)) {
+        const int n = v[0] ? atoi(v) : 0;
+        a->m4p.fill_layers = n < 0 ? 0 : (n > 16 ? 16 : n);
+        m4_changed = 1;
+    }
+    if (devprop_changed(&a->prop_m4tex, v)) { a->m4p.use_etc1 = strcmp(v, "565") != 0; m4_changed = 1; }
+    if (devprop_changed(&a->prop_m4order, v)) { a->m4p.back_to_front = strcmp(v, "back") == 0; m4_changed = 1; }
+    if (m4_changed) {
+        LOGI("scene -> %s load %d%% fill %d tex %s order %s", a->scene_m4 ? "m4" : "m3",
+             a->m4p.load_pct, a->m4p.fill_layers, a->m4p.use_etc1 ? "etc1" : "565",
+             a->m4p.back_to_front ? "back-to-front" : "front-to-back");
+        app_reset_timing(a);
+    }
+    if (devprop_changed(&a->prop_gputime, v)) {
+        a->gpu_time = v[0] ? (atoi(v) != 0) : 0;
+        LOGI("GPU fence timing -> %s%s", a->gpu_time ? "on" : "off",
+             (a->gpu_time && !a->egl.create_sync) ? " (EGL_KHR_fence_sync missing)" : "");
+        app_reset_timing(a);
+    }
+    if (devprop_changed(&a->prop_bench, v) && v[0] && atoi(v) != 0) {
+        LOGI("running CPU micro-benchmarks (the frame will stall)");
+        m4_bench_run();
+        app_reset_timing(a);
+    }
 }
 
 /* Dev buttons act on PRESS (M2 lesson: toggle-on-release looked broken). */
@@ -351,18 +403,30 @@ static void app_log_perf(App *a, int64_t now)
     FrameSummary s;
     frame_stats_summarize(&a->stats, now, &s);
     uint32_t pss_kb = 0;
+    float sub_ms = 0.0f;
 #if FEATURE_PERF_OVERLAY
     pss_kb = a->mem.pss_kb;
 #endif
+#if SR_DEV_TOOLS
+    sub_ms = a->sub_ms;
+#endif
     LOGP("fps %.1f frames %u | interval mean %.2f p50 %.2f p99 %.2f max %.2f ms | missed %u | "
-         "cpu %.2f/%.2f prep %.2f/%.2f swap %.2f/%.2f ms | draws %u tris %u | pss %u KB | "
+         "cpu %.2f/%.2f prep %.2f/%.2f swap %.2f/%.2f sub %.2f ms | draws %u tris %u | pss %u KB | "
          "%dx%d swap %d pace %s%s load %d | P %.3f ms",
          s.fps, s.frames, s.mean_ms, s.p50_ms, s.p99_ms, s.max_ms, s.missed,
-         s.cpu_avg_ms, s.cpu_max_ms, s.prep_avg_ms, s.prep_max_ms, s.swap_avg_ms, s.swap_max_ms,
+         s.cpu_avg_ms, s.cpu_max_ms, s.prep_avg_ms, s.prep_max_ms, s.swap_avg_ms, s.swap_max_ms, sub_ms,
          a->rend.last.draws, a->rend.last.tris, pss_kb,
          a->egl.width, a->egl.height, a->swap_interval, pacer_mode_str(a->pacer.mode),
          (a->pacer.mode == PACE_HALF && a->pacer.use_present_time && a->egl.presentation_time) ? "+pt" : "",
          a->load_ms, ns_to_ms(a->pacer.period_ns));
+#if SR_DEV_TOOLS
+    if (a->gpu_n) {
+        LOGP("gpu: frame work %.2f/%.2f ms (avg/max over %u frames, fence-timed)",
+             ns_to_ms(a->gpu_acc_ns) / (float)a->gpu_n, ns_to_ms(a->gpu_max_ns), a->gpu_n);
+        a->gpu_acc_ns = a->gpu_max_ns = 0;
+        a->gpu_n = 0;
+    }
+#endif
     const InputStats *is = &a->input.stats;
     LOGP("input: active %d max %u | motion %u downs %u ups %u cancels %u stale %u dropped %u",
          input_active_count(&a->input), is->max_active, is->motion_events,
@@ -403,6 +467,18 @@ static void app_draw_overlay(App *a)
     info.overlay_max_ms = a->ovl_max_ms;
     info.input_ms = a->in_ms;
     info.font_test = a->font_test;
+#if SR_DEV_TOOLS
+    info.submit_ms = a->sub_ms;
+    if (a->scene_m4) {
+        StrBuf s;
+        sb_init(&s, a->scene_label, (int)sizeof a->scene_label);
+        sb_str(&s, "M4 LOAD ");  sb_i32(&s, a->m4p.load_pct);
+        sb_str(&s, "% FILL ");   sb_i32(&s, a->m4p.fill_layers);
+        sb_str(&s, a->m4p.use_etc1 ? " ETC1" : " 565");
+        sb_str(&s, a->m4p.back_to_front ? " B2F" : " F2B");
+        info.scene = a->scene_label;
+    }
+#endif
 
     debug_overlay_draw(&a->rend.batch, &info, a->egl.width, a->egl.height);
 
@@ -454,6 +530,16 @@ static void app_frame(App *a)
     /* One batch for everything after the clears: scene quads, controls,
      * debug view and overlay -> a single draw call. */
     renderer_frame_begin(&a->rend);
+#if SR_DEV_TOOLS
+    if (a->scene_m4 && a->rend.m4.ready) {
+        const int64_t s0 = clock_thread_cpu_ns();
+        m4_scene_render(&a->rend.m4, &a->m4p, ns_to_ms(t_start - a->t_start_ns) / 1000.0f,
+                        a->egl.width, a->egl.height, &a->rend.counters);
+        a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
+        a->sub_cpu_n++;
+        batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
+    } else
+#endif
     render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
 #if FEATURE_PERF_OVERLAY
@@ -461,6 +547,16 @@ static void app_frame(App *a)
 #endif
     batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);
+#if SR_DEV_TOOLS
+    if (a->gpu_time) {
+        const int64_t g = egl_gpu_finish_ns(&a->egl);
+        if (g >= 0) {
+            a->gpu_acc_ns += g;
+            if (g > a->gpu_max_ns) a->gpu_max_ns = g;
+            a->gpu_n++;
+        }
+    }
+#endif
 
     const int64_t t_swap = clock_now_ns();
     const int64_t present_at = a->egl.presentation_time ? pacer_present_time(&a->pacer, t_swap) : 0;
@@ -490,6 +586,11 @@ static void app_frame(App *a)
         a->in_ms = a->in_cpu_n ? ns_to_ms(a->in_cpu_acc_ns) / (float)a->in_cpu_n : 0.0f;
         a->in_cpu_acc_ns = 0;
         a->in_cpu_n = 0;
+#if SR_DEV_TOOLS
+        a->sub_ms = a->sub_cpu_n ? ns_to_ms(a->sub_cpu_acc_ns) / (float)a->sub_cpu_n : 0.0f;
+        a->sub_cpu_acc_ns = 0;
+        a->sub_cpu_n = 0;
+#endif
         frame_stats_new_window(&a->ostats, t_done);
     }
 #endif
@@ -646,6 +747,16 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_load, "debug.sr.load");
     devprop_init(&a->prop_ptime, "debug.sr.ptime");
     devprop_init(&a->prop_font, "debug.sr.fonttest");
+    devprop_init(&a->prop_scene, "debug.sr.scene");
+    devprop_init(&a->prop_m4load, "debug.sr.m4load");
+    devprop_init(&a->prop_m4fill, "debug.sr.m4fill");
+    devprop_init(&a->prop_m4tex, "debug.sr.m4tex");
+    devprop_init(&a->prop_m4order, "debug.sr.m4order");
+    devprop_init(&a->prop_bench, "debug.sr.bench");
+    devprop_init(&a->prop_gputime, "debug.sr.gputime");
+    a->scene_m4 = 1;                       /* M4 build: calibration scene by default */
+    a->m4p.load_pct = 100;
+    a->m4p.use_etc1 = 1;
 #endif
 
     android->userData = a;

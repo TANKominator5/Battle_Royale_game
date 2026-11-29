@@ -42,6 +42,11 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
     float wu, wv;
     font_white_texel(&wu, &wv);
     if (!batch_gl_init(&r->batch, r->prog_ui, r->tex_ui, FONT_TEX_W, FONT_TEX_H, wu, wv)) return 0;
+#if SR_DEV_TOOLS
+    const int64_t t_m4 = clock_now_ns();
+    if (!m4_scene_gl_init(&r->m4, caps)) LOGE("m4 scene init failed");
+    LOGI("m4 scene GL init: %.1f ms", ns_to_ms(clock_now_ns() - t_m4));
+#endif
 
     r->ready = 1;
     const int errors = gl_check_errors("renderer_gl_init");
@@ -54,6 +59,9 @@ void renderer_gl_lost(Renderer *r)
     r->prog_ui = 0;
     r->tex_ui = 0;
     batch_gl_lost(&r->batch);
+#if SR_DEV_TOOLS
+    m4_scene_gl_lost(&r->m4);
+#endif
     r->ready = 0;
 }
 

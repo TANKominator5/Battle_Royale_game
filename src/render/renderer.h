@@ -11,15 +11,22 @@
 
 #include <GLES2/gl2.h>
 
+#include "config.h"
 #include "platform/gl_info.h"
 #include "render/gl_util.h"
 #include "ui/batch.h"
+#if SR_DEV_TOOLS
+#include "test/m4_scene.h"
+#endif
 
 typedef struct Renderer {
     int            ready;
     GLuint         prog_ui;
     GLuint         tex_ui;          /* font + white cell (M2); HUD icons later */
     Batch          batch;
+#if SR_DEV_TOOLS
+    M4Scene        m4;              /* calibration scene (M4) */
+#endif
     RenderCounters counters;        /* current frame */
     RenderCounters last;            /* previous frame (for display) */
 } Renderer;

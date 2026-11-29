@@ -131,6 +131,90 @@ function Unlock-Phone {
     }
 }
 
+function Get-PresentStats {
+    # Real display present times of our layer from SurfaceFlinger (last ~127
+    # frames). Gaps are rounded to whole vsyncs: 1/2/3/4+ histogram.
+    # Call 'dumpsys SurfaceFlinger --latency-clear <layer>' first for a fresh window.
+    $layer = "$PackageName/$ActivityName"
+    $lines = @(Get-ToolOutput $Adb @('shell', "dumpsys SurfaceFlinger --latency $layer") | Where-Object { "$_".Trim() -ne '' })
+    if ($lines.Count -lt 3) { return $null }
+    $period = [int64]("$($lines[0])".Trim())
+    $max = [int64]::MaxValue
+    $t = @()
+    $lagSum = 0.0; $lagN = 0
+    foreach ($l in $lines[1..($lines.Count - 1)]) {
+        $p = "$l".Trim() -split '\s+'
+        if ($p.Count -ge 3) {
+            $desired = [int64]$p[0]
+            $actual = [int64]$p[1]
+            if ($actual -gt 0 -and $actual -ne $max) {
+                $t += $actual
+                if ($desired -gt 0 -and $desired -ne $max) { $lagSum += ($actual - $desired); $lagN++ }
+            }
+        }
+    }
+    $t = $t | Sort-Object
+    if ($t.Count -lt 3) { return $null }
+    $h = @{ 1 = 0; 2 = 0; 3 = 0; 4 = 0 }
+    $sum = 0.0
+    for ($i = 1; $i -lt $t.Count; $i++) {
+        $d = $t[$i] - $t[$i - 1]
+        $sum += $d
+        $v = [Math]::Round($d / $period)
+        if ($v -lt 1) { $v = 1 }
+        if ($v -gt 4) { $v = 4 }
+        $h[[int]$v]++
+    }
+    $n = $t.Count - 1
+    return [pscustomobject]@{
+        PeriodMs = $period / 1e6
+        Fps      = 1e9 / ($sum / $n)
+        Frames   = $n
+        Hist     = ('{0}/{1}/{2}/{3}' -f $h[1], $h[2], $h[3], $h[4])
+        # actual - desired present. Auto timestamps: queue->display latency.
+        # Seconds here = a stale (sticky) presentation timestamp.
+        LagMs    = if ($lagN) { $lagSum / $lagN / 1e6 } else { 0 }
+    }
+}
+
+function Get-Composition {
+    # How SurfaceFlinger composites our layer: HWC overlay or GLES (GPU), plus crop.
+    $line = Get-ToolOutput $Adb @('shell', 'dumpsys SurfaceFlinger') |
+        Where-Object { $_ -match '\|' -and $_ -match [regex]::Escape($PackageName) } | Select-Object -First 1
+    if (-not $line) { return 'n/a' }
+    $p = "$line" -split '\|' | ForEach-Object { $_.Trim() }
+    # type | handle | hints | flags | tr | blend | format | source crop | frame | name
+    return ('{0} tr={1} crop=[{2}]' -f $p[0], $p[4], $p[7])
+}
+
+function Set-DevProp([string]$key, [string]$value) {
+    # debug.sr.<key>; empty value restores the app default.
+    if ($value -eq '') { $value = "''" }
+    Get-ToolOutput $Adb @('shell', "setprop debug.sr.$key $value") | Out-Null
+}
+
+function Get-LastPerf {
+    # Parses the newest SRPerf frame line in the device log.
+    $line = Get-ToolOutput $Adb @('logcat', '-d', '-s', "${PerfTag}:V") | Where-Object { $_ -match 'fps \d' } | Select-Object -Last 1
+    if ("$line" -notmatch 'fps ([\d.]+) frames (\d+) \| interval mean ([\d.]+) p50 ([\d.]+) p99 ([\d.]+) max ([\d.]+) ms \| missed (\d+) \| cpu ([\d.]+)/([\d.]+) prep [\d.]+/[\d.]+ swap [\d.]+/[\d.]+ sub ([\d.]+) ms \| draws (\d+) tris (\d+) \| pss (\d+) KB \| (\d+)x(\d+)') { return $null }
+    return [pscustomobject]@{
+        Fps = [double]$Matches[1]; Frames = [int]$Matches[2]; MeanMs = [double]$Matches[3]; P50 = [double]$Matches[4]
+        P99 = [double]$Matches[5]; MaxMs = [double]$Matches[6]; Missed = [int]$Matches[7]
+        Cpu = [double]$Matches[8]; CpuMax = [double]$Matches[9]; Sub = [double]$Matches[10]
+        Draws = [int]$Matches[11]; Tris = [int]$Matches[12]; PssKb = [int]$Matches[13]
+        W = [int]$Matches[14]; H = [int]$Matches[15]
+    }
+}
+
+function Get-LastGpu {
+    # Newest fence-timed GPU line (dev prop debug.sr.gputime 1): avg / max ms.
+    $line = Get-ToolOutput $Adb @('logcat', '-d', '-s', "${PerfTag}:V") | Where-Object { $_ -match 'gpu: frame work' } | Select-Object -Last 1
+    if ("$line" -match 'gpu: frame work ([\d.]+)/([\d.]+) ms') {
+        return [pscustomobject]@{ Avg = [double]$Matches[1]; Max = [double]$Matches[2] }
+    }
+    return $null
+}
+
 function Ensure-DebugKeystore {
     if (Test-Path $DebugKeystore) { return }
     $dir = Split-Path $DebugKeystore
