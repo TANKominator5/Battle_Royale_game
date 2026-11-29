@@ -560,7 +560,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M0 | scripts, manifest, NativeActivity hello, device report, AGENTS/PLAN | 400 | installs; logs hello; APK ≤ 100 KB; PSS ≤ 8 MB; cold start ≤ 1 s | open/close in airplane mode |
 | M1 | EGL/GLES2, clear, loop + accumulator, pacing FULL/HALF, GL info dump, INIT/TERM, setBuffersGeometry 640×360, swap-interval test, surface-recreate stall, composition check | 700 | 57 FPS; interval p99 ≤ 19 ms; PSS ≤ 25 MB; report HWC/GLES, stall ms, interval-2 support | screen off/on ×10, home ×10 |
 | M2 | quad batcher, dev font, perf overlay, config.h | 800 | 57; ≤ 3 draws; overlay ≤ 0.5 ms | overlay readable |
-| M3 | multitouch, joystick, look-drag, buttons, debug view | 700 | 57; input ≤ 0.2 ms; 0 stuck pointers / 100 cycles | finger mash, edge swipes |
+| M3 | multitouch, joystick, look-drag, buttons (react on press, visible pressed state), debug view; dev toggles become labelled on-screen buttons | 700 | 57; input ≤ 0.2 ms; 0 stuck pointers / 100 cycles | finger mash, edge swipes |
 | M4 | **calibration test** (12k tris, 60 draws, fog, texture, overdraw 1.8) + resolution sweep **incl. native 854×480 (HWC) vs scaled sizes (GLES composition)** + CPU micro-benchmarks | 900 | ≥ 56 median and 1% ≥ 50 → GO; 45–56 → re-budget; < 45 → propose locked 28.5 (**needs approval**) | warmth / FPS after 5 min |
 | M5 | baker skeleton, RNG streams, heightmap, BMP preview, map v1 + CRC, packaging, loader + validation | 1,200 | load ≤ 0.3 s; PSS +≤ 2 MB; corrupt file → error screen | — |
 | M6 | terrain chunk baking, packed format, LODs, upload, flat render, fly camera | 1,000 | 57; ≤ 30 draws; ≤ 10k tris; load ≤ 1 s; PSS ≤ 40 MB | no gaps |
@@ -647,5 +647,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 |---|---|---|---|
 | M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
 | M1 | **done, user-verified** (dev tap tests needed visible indicators; fixed) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
-| M2 | **done** (awaiting user phone test) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
+| M2 | **done, user-verified** (toggle-on-release UX noted for M3) | overlay 1 draw, 0.26–0.41 ms avg; 57.43 FPS 126/126; PSS 3.8 MB (= dumpsys); lifecycle PASS | `M2: quad batcher, built-in font, perf overlay` |
 | M3–M32 | pending | | |

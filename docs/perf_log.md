@@ -93,3 +93,10 @@ Details:
 - Overlay legibility: crisp at all ladder sizes (integer font scale 2 at ≤ 360 rows, 3 at 480). Screenshots: `docs/shots/M2_overlay_640x360.png`, `M2_overlay_427x240.png`, `M2_overlay_854x480.png`, `M2_fonttest_640x360.png`.
 - Release build: overlay compiled out (libgame.so 34.7 KB vs 45.5 KB dev), 0 warnings.
 - New dev prop: `debug.sr.fonttest 1` draws every printable character.
+
+User phone test (2026-11-29): ✅ overlay readable, ✅ resolution taps, ⚠️ "right-third tap halves only for a second; press-and-hold has no effect".
+Investigated with a raw-touch capture (`adb shell getevent -lt` + game log): **23 touches → 23 game taps, 1:1**, no chatter on `focaltech_ts`. Cause is UX, not input:
+1. The dev toggles fire on finger-up, so nothing happens during a hold (holds measured 1.2–2.6 s).
+2. Each tap flips FULL↔HALF, so a follow-up press 1–2.5 s later flipped it back.
+Fix in M3: dev controls become labelled on-screen buttons that react on press and show their state.
+Touch facts for M3: quick taps last 74–119 ms, deliberate presses 1.2–2.6 s; the raw panel is portrait 480×854 and Android maps it to landscape 854×480.
