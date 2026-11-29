@@ -13,6 +13,7 @@ $PlatformVersion   = 'android-33'      # android.jar used only to link the manif
 $PackageName  = 'com.surviveroyale.game'
 $ActivityName = 'android.app.NativeActivity'
 $LogTag       = 'SurviveRoyale'
+$PerfTag      = 'SRPerf'
 $ApkName      = 'survive-royale.apk'
 
 # ---- SDK / NDK ----
@@ -114,6 +115,19 @@ function Assert-Device {
     $state = Get-ToolOutput $Adb @('get-state')
     if ("$state".Trim() -ne 'device') {
         throw 'No authorized Android device. Connect the phone with USB debugging on (adb devices).'
+    }
+}
+
+function Unlock-Phone {
+    # Wake the screen and dismiss a non-secure keyguard. KEYCODE_MENU is sent
+    # ONLY while the lock screen shows: delivered to the game it would reach
+    # the app instead (historically it opened NativeActivity's options panel).
+    Get-ToolOutput $Adb @('shell', 'input keyevent 224') | Out-Null    # KEYCODE_WAKEUP
+    Start-Sleep -Milliseconds 400
+    $policy = Get-ToolOutput $Adb @('shell', 'dumpsys window policy')
+    if ($policy -match 'mShowingLockscreen=true') {
+        Get-ToolOutput $Adb @('shell', 'input keyevent 82') | Out-Null
+        Start-Sleep -Milliseconds 600
     }
 }
 

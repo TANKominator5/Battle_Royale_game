@@ -24,4 +24,4 @@ if ($total) { Write-Host ("COLD START (am TotalTime): {0} ms" -f $total) }
 
 Start-Sleep -Seconds $Wait
 Write-Host "== logcat ($LogTag + crashes)"
-Invoke-Tool $Adb @('logcat', '-d', '-v', 'time', '-s', "${LogTag}:V", 'AndroidRuntime:E', 'DEBUG:V', 'libc:F')
+Invoke-Tool $Adb @('logcat', '-d', '-v', 'time', '-s', "${LogTag}:V", "${PerfTag}:V", 'AndroidRuntime:E', 'DEBUG:V', 'libc:F')

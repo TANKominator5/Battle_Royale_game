@@ -48,8 +48,10 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | SoC / CPU | sc8830 (Spreadtrum). 4× Cortex-A7 (0xc07 r0p5), 1.3 GHz. NEON, VFPv4, idiva, vfpd32 → `-mfpu=neon-vfpv4 -mfloat-abi=softfp` |
 | GPU | "ARM, Mali-400 MP, OpenGL ES 2.0". Core count not reported (**ASSUMPTION: MP2**) |
 | GL extensions | ETC1, OES_depth24, EXT_discard_framebuffer, OES_vertex_array_object (not relied on), OES_get_program_binary, OES_vertex_half_float. **No** OES_element_index_uint. |
-| Display | 480×854 panel, 240 dpi (×1.5), ~226 ppi, **57.0 Hz**. In landscape the app gets 854×480. No on-screen navigation bar (its window frame is empty). |
-| Composition | Our full-screen RGB_565 layer goes to an **HWC overlay** (not GLES composition) at native size. M1 re-checks this with the scaled 640×360 buffer. |
+| Display | 480×854 panel, 240 dpi (×1.5), ~226 ppi. **Real refresh 57.42 Hz (17.415 ms)**; HWC reports a nominal 57.0 / 17.544 ms (M1). In landscape the app gets 854×480. No on-screen navigation bar. |
+| Composition | **HWC overlay only at native 854×480.** Any scaled buffer (`setBuffersGeometry` 640×360 … 427×240) is **GLES-composited** by SurfaceFlinger, an extra GPU pass of ~410k px per frame (M1). M4 decides. |
+| EGL / GL (in-app, M1) | Config R5G6B5 + D24S8, no MSAA. `EGL_ANDROID_presentation_time` available (**timestamps are sticky**). Fragment: no highp, mediump = fp16. Vertex: fp32. 256/256 uniform vec4s (vertex/fragment), 12 varyings, 16 attribs, 0 vertex texture units, max texture 4096. |
+| Cores | Only 2 of 4 online at idle (kernel hotplug) (M1) |
 | Touch | Delivered in landscape 854×480 coordinates; TrackingId max 255. Max pointers: verify at M3. |
 | RAM | MemTotal 457 MB (the spec said 384). ZRAM swap 400 MB. Snapshot: ~251 MB free incl. caches. |
 | Not readable | LMK minfree, cpufreq governor, GPU clock (permission denied) |
@@ -59,11 +61,11 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 
 | Fact | Milestone |
 |---|---|
-| Fragment precision (expect no highp), GL_MAX_* limits, in-app GL strings | M1 |
-| `setBuffersGeometry(640×360)` scaling; HWC vs GLES composition with the scaled buffer | M1 |
-| Real present cadence at swap intervals 0, 1 and 2; stall when recreating the EGL surface | M1 |
+| ~~Fragment precision, GL_MAX_* limits, in-app GL strings~~ | ✅ M1 (1.2) |
+| ~~`setBuffersGeometry` scaling; HWC vs GLES composition~~ | ✅ M1: scaling works; scaled = GLES composition |
+| ~~Present cadence at swap intervals 0/1/2; surface-recreate stall~~ | ✅ M1: 2 = 1; 0 = unthrottled; stall 5–7 ms |
 | Max simultaneous touches; coordinates with a scaled buffer | M3 |
-| GPU fill / vertex throughput; thermal behaviour over 5 min | M4 |
+| GPU fill / vertex throughput; **cost of SurfaceFlinger's GLES composition** (640×360 scaled vs native 854×480 on HWC); thermal over 5 min | M4 |
 | eMMC cold read speed (map load) | M5 |
 | 30-minute thermal / frame-time drift | M29 |
 
@@ -72,6 +74,8 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 - The process **survives back/finish**, so `android_main` runs again in the same process. All state lives in structs reset at entry; no file-scope state may assume a fresh process.
 - **Screen-off** gives PAUSE, SAVE_STATE, STOP and CONFIG_CHANGED (the lock screen is portrait), usually **without TERM_WINDOW**. Rendering must be gated on resumed + focused + window, not on the window alone.
 - Home gives PAUSE, LOST_FOCUS, TERM_WINDOW, SAVE_STATE, STOP. Returning gives START, RESUME, INIT_WINDOW, WINDOW_RESIZED, REDRAW_NEEDED, GAINED_FOCUS.
+- (M1) An unhandled **MENU** key makes NativeActivity open an empty options panel that steals focus. The game consumes MENU.
+- (M1) 10× home + 10× screen-off + back/relaunch: 12 surface rebuilds, context kept, 0 errors (`scripts/lifecycle_test.ps1`).
 
 ---
 
@@ -129,8 +133,8 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 
 | Mode | Mechanism | When a frame misses |
 |---|---|---|
-| FULL (57) | `eglSwapInterval(1)`; period P measured from swap deltas | The frame shows one vsync late; missed frames are counted; interpolation keeps speeds correct |
-| HALF (28.5) | Swap interval 2 if M1 proves it works; otherwise sleep until `lastSwap + 2P − 1.5 ms` | Steady 35.1 ms frames |
+| FULL (57.4) | `eglSwapInterval(1)`; period P measured from swap deltas (17.415 ms) | The frame shows one vsync late (measured: 20 ms frames give 100/26 judder at 47.6 FPS); interpolation keeps speeds correct |
+| HALF (28.7) | **Measured in M1:** swap interval 2 is ignored, so each frame gets `eglPresentationTimeANDROID(prev + 2P)`, plus a sleep until `prev_start + 2P` to keep the queue shallow. Reset the timestamp to AUTO when leaving HALF (sticky). Sleep-only fallback judders (19/87/20). | Steady 34.83 ms frames: **0/126/0** even with 20 ms CPU frames |
 | Never | `glFinish`, `glReadPixels`, mid-frame FBO switches | — |
 
 Estimated sim step cost: player 0.10 + 20-bot steering 0.30 + hitscan/timers 0.05 ≈ 0.45 ms. At 60 Hz that is about 2.8% of 16.7 ms.
@@ -153,7 +157,7 @@ shared/        mapfile.h propsfile.h
 tools/baker/   main.c cli.c rng.c dmath.c noise.c heightmap.c water.c sites.c roads.c settlements.c compound.c
                scatter.c lighting.c mesh_terrain.c mesh_props.c tex.c etc1enc.c colliders.c grid.c loot.c
                landing.c flight.c roam.c audit.c checks.c stats.c writer.c preview_bmp.c export_ply.c sweep.c
-scripts/       env build install run perf logcat shot devinfo (M0) | build_baker bake sweep verify_map install_hooks (M5+)
+scripts/       env build install run perf logcat shot devinfo (M0) | pacing_test lifecycle_test (M1) | build_baker bake sweep verify_map install_hooks (M5+)
 assets/        map.bin props.bin      (committed baker outputs)
 config/        map_lock.txt
 docs/          device/ shots/ perf_log.md decisions.md
@@ -172,8 +176,8 @@ Build (`FEATURE_AUDIO`, `FEATURE_PERF_OVERLAY`, `FEATURE_MALLOC_GUARD`) · Displ
 
 | Subsystem | MB | Note |
 |---|---|---|
-| Process baseline (ART runtime, zygote share, .so mmaps) | 4 | **Measured at M0: 3.1 MB** total PSS (+4.9 MB swapped to ZRAM) |
-| Mali driver + 4 programs | 18 | **ASSUMPTION**, measured at M1 |
+| Process baseline (ART runtime, zygote share, .so mmaps) | 4 | **Measured: 3.1 MB (M0), 4.0 MB with a live GLES context (M1)** |
+| Mali driver + 4 programs | 18 | Driver/GPU memory is **not attributed to PSS** on this phone (no Graphics/GL rows). System-wide cost at M1 ≈ 2.6 MB. Track it with `/proc/meminfo` deltas, not PSS. |
 | Window buffers (3 × 640×360 RGB565) + depth | 2.3 | |
 | Static GL geometry | 6 | may not show in PSS (memtrack); cross-check `/proc/meminfo` |
 | Textures | 1 | |
@@ -557,7 +561,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M1 | EGL/GLES2, clear, loop + accumulator, pacing FULL/HALF, GL info dump, INIT/TERM, setBuffersGeometry 640×360, swap-interval test, surface-recreate stall, composition check | 700 | 57 FPS; interval p99 ≤ 19 ms; PSS ≤ 25 MB; report HWC/GLES, stall ms, interval-2 support | screen off/on ×10, home ×10 |
 | M2 | quad batcher, dev font, perf overlay, config.h | 800 | 57; ≤ 3 draws; overlay ≤ 0.5 ms | overlay readable |
 | M3 | multitouch, joystick, look-drag, buttons, debug view | 700 | 57; input ≤ 0.2 ms; 0 stuck pointers / 100 cycles | finger mash, edge swipes |
-| M4 | **calibration test** (12k tris, 60 draws, fog, texture, overdraw 1.8) + resolution sweep + CPU micro-benchmarks | 900 | ≥ 56 median and 1% ≥ 50 → GO; 45–56 → re-budget; < 45 → propose locked 28.5 (**needs approval**) | warmth / FPS after 5 min |
+| M4 | **calibration test** (12k tris, 60 draws, fog, texture, overdraw 1.8) + resolution sweep **incl. native 854×480 (HWC) vs scaled sizes (GLES composition)** + CPU micro-benchmarks | 900 | ≥ 56 median and 1% ≥ 50 → GO; 45–56 → re-budget; < 45 → propose locked 28.5 (**needs approval**) | warmth / FPS after 5 min |
 | M5 | baker skeleton, RNG streams, heightmap, BMP preview, map v1 + CRC, packaging, loader + validation | 1,200 | load ≤ 0.3 s; PSS +≤ 2 MB; corrupt file → error screen | — |
 | M6 | terrain chunk baking, packed format, LODs, upload, flat render, fly camera | 1,000 | 57; ≤ 30 draws; ≤ 10k tris; load ≤ 1 s; PSS ≤ 40 MB | no gaps |
 | M7 | culling, LOD switch + skirts, fog, sky, far plane | 800 | 57; terrain ≤ 24 draws / ≤ 7k tris | cracks / pop-in |
@@ -596,8 +600,9 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 |---|---|---|
 | 1 | **57 FPS not reachable on Mali-400 MP2** | M4 go/no-go, resolution ladder, merged chunks, early-Z, locked 28.5 proposal |
 | 2 | **60 Hz sim + driver CPU cost on an in-order A7** | M4/M26 measurement, ≤ 4 steps, AI at 10/2 Hz, 30 Hz fallback, AI worker thread |
-| 3 | 57 Hz panel → 28.5 half rate | resolved (Q1) |
-| 4 | Scaled buffer forced to GLES composition | native size is HWC (M0); M1 checks the scaled case; fallback: native 427×240 |
+| 3 | 57 Hz panel → 28.7 half rate | resolved (Q1); real rate 57.42 Hz |
+| 4 | **Confirmed (M1): every scaled buffer is GLES-composited** (an extra SurfaceFlinger GPU pass); only native 854×480 stays on an HWC overlay | M4 measures both under the synthetic load and picks: 640×360+GLES vs 854×480 HWC (more shading, no composition) vs a smaller scaled size |
+| 4b | **Full-rate pipeline latency ≈ 51 ms** (3 buffers deep, M1) | M28/M31: start frames just in time (sleep to ~1 frame before the deadline) or cap queue depth; measure the touch-to-present time |
 | 5 | Driver memory / low_ram kills | M1 measurement, ~40 MB target, rebuild path |
 | 6 | fp16 fragment precision | per-vertex fog, chunk-local UVs, direct varyings, dithering |
 | 7 | Draw-call driver cost without VAOs | ≤ 46 draws, state cache, big buffers |
@@ -621,7 +626,9 @@ A feature that breaks a budget is cut; the performance targets never are.
 | Log stream / dump | `scripts\logcat.ps1 [-Dump] [-Clear]` |
 | Screenshot (landscape) | `scripts\shot.ps1 -Name M8_terrain` |
 | Device report | `scripts\devinfo.ps1` → `docs\device\<date>.txt` |
-| Frame present times | `adb shell dumpsys SurfaceFlinger --latency "com.surviveroyale.game/android.app.NativeActivity"` |
+| Pacing / resolution matrix (SurfaceFlinger present times, composition, stall) | `scripts\pacing_test.ps1 [-Only 'half*']` |
+| Lifecycle stress (home, screen off/on, back/relaunch) | `scripts\lifecycle_test.ps1 [-Cycles 30]` |
+| Dev overrides (dev builds) | `adb shell setprop debug.sr.res 640x360\|native`, `debug.sr.swap`, `debug.sr.pace full\|half`, `debug.sr.load <ms>`, `debug.sr.ptime 0\|1` (empty = default) |
 | Baker (M5+) | `scripts\bake.ps1`, `scripts\sweep.ps1`, `scripts\verify_map.ps1` |
 
 | Claude verifies (adb is attached) | You verify on the phone |
@@ -639,4 +646,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | ID | Status | Gate result | Commit |
 |---|---|---|---|
 | M0 | **done, user-verified** | see `docs/perf_log.md`: APK 16.3 KB, PSS 3.1 MB, cold start 325–453 ms, 0 crashes in the lifecycle smoke test; phone test passed | `32af270` |
-| M1–M32 | pending | | |
+| M1 | **done** (awaiting user phone test) | 57.42 FPS with 126/126 consecutive-vsync presents; half rate 0/126/0 via presentation time; PSS 4.0 MB; resize stall 5–7 ms; lifecycle test PASS (21 cycles); cold start 344 ms | `M1: EGL/GLES2, main loop, frame pacing` |
+| M2–M32 | pending | | |

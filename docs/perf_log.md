@@ -22,3 +22,48 @@ Other measurements:
 - Screenshot: `docs/shots/M0_hello.png`.
 
 User phone test (2026-11-29): ✅ opens in airplane mode, back exits cleanly, launcher shows "Survive Royale".
+
+## M1 — EGL/GLES2, main loop, frame pacing (2026-11-29)
+
+Scene: full clear + 2 scissored clears (fog sky, grass, a moving pacing bar), fixed 60 Hz sim with interpolation.
+Measured with `scripts/pacing_test.ps1` (SurfaceFlinger present times = ground truth) and `scripts/lifecycle_test.ps1`.
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Full rate | 57 FPS | **57.42 FPS displayed, 126/126 frames on consecutive vsyncs** (640×360) | ✅ |
+| Frame-interval p99 | ≤ 19 ms | Display: every present on the next vsync. App-side swap-return p99 is 21–28 ms, but that is jitter in when the swap returns, not missed presents (see notes). | ✅ (by display data) |
+| PSS | ≤ 25 MB | **4.0 MB** (GPU driver memory is not attributed to PSS; system-wide cost ≈ 2.6 MB) | ✅ |
+| Screen off/on ×10, home ×10, back + relaunch | no crash | `lifecycle_test.ps1` PASS: 21 PAUSE/RESUME, 12 TERM/INIT_WINDOW, 12 surfaces rebuilt, 0 EGL errors, 0 crashes, 57.8 FPS afterwards | ✅ |
+| Report: composition | — | **HWC overlay only at native 854×480.** Every scaled buffer (640×360 … 427×240) is **GLES-composited** by SurfaceFlinger | ⚠️ M4 |
+| Report: resolution-change stall | — | **5–7 ms** (surface recreate 4–6 ms) for every ladder step | ✅ |
+| Report: swap interval 2 | — | Ignored (behaves as 1). Interval 0 = unthrottled (1,426 FPS app-side, still 57 displayed) | — |
+| Cold start | ≤ 1 s | 335–344 ms (`am` TotalTime); first frame 63–81 ms after `android_main` | ✅ |
+| CPU per frame (thread CPU) | — | 0.72 ms (clears + sim + stats) | ✅ |
+
+### Pacing matrix (640×360 unless noted; vsync gaps = presents 1/2/3/4+ vsyncs apart over 126 frames)
+
+| Config | Composition | Display FPS | Vsync gaps | Queue→display lag |
+|---|---|---|---|---|
+| full 640×360 | GLES | 57.42 | 126/0/0/0 | 51.5 ms |
+| full native 854×480 | **HWC** | 56.53 | 123/3/0/0 | 51.8 ms |
+| full 569×320 / 480×270 / 427×240 | GLES | 57.42 | 126/0/0/0, 126/0/0/0, 125/1/0/0 | 51.5 ms |
+| swap interval 0 | GLES | 57.42 | 126/0/0/0 | 1.9 ms (app burns 1,426 FPS) |
+| swap interval 2 | GLES | 57.42 | 126/0/0/0 | same as 1 |
+| full + 20 ms CPU load | GLES | 47.59 | **100/26/0/0 (judder)** | 9.8 ms |
+| **half + presentation time** | GLES | **28.71** | **0/126/0/0** | −2.6 to −9.5 ms |
+| half, sleep only | GLES | 28.60 | **19/87/20/0 (judder)** | 13.3 ms |
+| **half + presentation time + 20 ms load** | GLES | **28.71** | **0/126/0/0** | −8.7 ms |
+
+### Findings
+- **Real refresh is 57.42 Hz (17.415 ms).** HWC reports a nominal 17.544 ms; `config.h` now uses 17.415, and the in-app estimator independently measured 17.416.
+- **Locked half rate needs `EGL_ANDROID_presentation_time`** (available in-app; SurfaceFlinger's own list doesn't show it). Sleep-only pacing judders.
+- **Presentation timestamps are sticky**: the window keeps the last value for every later frame until reset to AUTO (`INT64_MIN`). `egl_swap()` resets automatically. Without that, stale timestamps (seconds old) broke presentation.
+- **Scaled buffers cost a SurfaceFlinger GPU composition pass** (≈ 410k px/frame at 854×480 output). M4 must compare 640×360+GLES against native 854×480 on HWC under real load.
+- **Full rate runs ≈ 3 frames deep (51 ms queue→display).** That adds input latency; to be addressed in M28/M31 (start frames later / cap queue depth).
+- Mali blocks for a free buffer inside the first GL call after a swap, so wall time before the swap ("prep", ~15.7 ms) is mostly vsync wait. Budgets use thread CPU time.
+- Only **2 of 4 cores were online** while idle (the kernel parks cores).
+- Fragment shaders: no highp (range 2^0), mediump = fp16 (10-bit mantissa, ±2^15). Vertex shaders: fp32 everywhere. 256 vertex / 256 fragment uniform vectors, 12 varyings, 16 attribs, **0 vertex texture units**, max texture 4096.
+- EGL config: **R5G6B5, depth 24, stencil 8** (D24S8 packed), no MSAA.
+- **The MENU key opened NativeActivity's empty options panel** and paused the game; it is now consumed. Test scripts send MENU only while the keyguard shows.
+- The logcat ring buffer is only 256 KB, so long tests stream the log to a file.
+- Screenshot: `docs/shots/M1_pacing_scene.png`.

@@ -13,5 +13,5 @@ Assert-Device
 if ($Clear) { Invoke-Tool $Adb @('logcat', '-c') }
 $args2 = @('logcat', '-v', 'time')
 if ($Dump) { $args2 += '-d' }
-$args2 += @('-s', "${LogTag}:V", 'PERF:V', 'AndroidRuntime:E', 'DEBUG:V', 'libc:F', 'ActivityManager:I')
+$args2 += @('-s', "${LogTag}:V", "${PerfTag}:V", 'AndroidRuntime:E', 'DEBUG:V', 'libc:F', 'ActivityManager:I')
 Invoke-Tool $Adb $args2 -AllowFail

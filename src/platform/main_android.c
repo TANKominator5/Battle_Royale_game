@@ -1,238 +1,416 @@
 /*
- * Survive Royale - M0 "hello" NativeActivity.
+ * Survive Royale - NativeActivity entry, lifecycle and main loop (M1).
  *
- * Logs build + device facts and every lifecycle command, logs touch/back
- * input, and paints the window once per INIT_WINDOW with a CPU fill
- * (sky over grass) so a successful launch is visible on the phone.
- * M1 replaces the CPU fill with EGL + GLES2 (a window locked by the CPU
- * cannot also be an EGL surface, so this path goes away entirely).
+ * Loop: drain events -> (if active) pacer wait -> fixed 60 Hz sim steps
+ * (accumulator, max SIM_MAX_STEPS) -> render interpolated -> discard depth ->
+ * swap -> frame stats. Renders only when resumed AND focused AND a surface
+ * exists (screen-off pauses without TERM_WINDOW on this phone).
  *
- * Note: the process can outlive the activity, so android_main() may run
- * again in the same process. Keep all state inside AppState, never in
- * file-scope globals that assume a fresh process.
+ * EGL: the context lives across window loss; TERM_WINDOW destroys only the
+ * surface. Resolution changes recreate the surface with new buffer geometry
+ * and log the stall. EGL_CONTEXT_LOST rebuilds context + surface.
+ *
+ * The process can outlive the activity: all state lives in App (stack of
+ * android_main), nothing in file-scope globals.
  */
 #include <android_native_app_glue.h>
 #include <android/configuration.h>
-#include <android/native_window.h>
 #include <sys/system_properties.h>
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include <unistd.h>
 
 #include "config.h"
+#include "core/frame_stats.h"
+#include "core/pacer.h"
+#include "game/game.h"
+#include "platform/clock.h"
+#include "platform/devprops.h"
+#include "platform/egl.h"
+#include "platform/gl_info.h"
 #include "platform/log.h"
+#include "render/frame.h"
 
-typedef struct AppState {
-    double t_start_ms;      /* android_main entry */
-    int    has_window;
-    int    has_focus;
-    int    resumed;
-    int    paints;
-} AppState;
+/* Runtime setters used by dev tools now and by adaptive quality (M28). */
+#define SR_MAYBE_UNUSED __attribute__((unused))
 
-static double now_ms(void)
+typedef struct App {
+    struct android_app *android;
+    EglState   egl;
+    GlCaps     caps;
+    int        caps_valid;          /* queried for the current context */
+    Pacer      pacer;
+    FrameStats stats;
+    GameState  game;
+
+    int has_window, focused, resumed;
+    int res_index;                  /* ladder index, -1 = custom */
+    int res_w, res_h;               /* requested buffer geometry, 0x0 = native */
+    int swap_interval;
+    int load_ms;                    /* dev: CPU busy-work per frame */
+    int load_index;
+
+    int64_t t_start_ns;
+    int64_t sim_prev_ns, sim_acc_ns;
+    int64_t resize_t0_ns;           /* > 0 while a resize stall is being measured */
+    int64_t resize_recreate_ns;
+    int     first_frame_logged;
+    uint32_t frames_total;
+
+#if SR_DEV_TOOLS
+    int64_t devprop_next_ns;
+    DevProp prop_res, prop_swap, prop_pace, prop_load, prop_ptime;
+#endif
+} App;
+
+static const int32_t k_ladder[RES_LADDER_COUNT][2] = RES_LADDER_INIT;
+#if SR_DEV_TOOLS
+static const int k_load_steps[DEV_LOAD_STEP_COUNT] = DEV_LOAD_STEPS_MS;
+#endif
+
+/* ---- Helpers ------------------------------------------------------------- */
+
+static int app_is_active(const App *a)
 {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1.0e6;
+    return a->resumed && a->focused && a->egl.surface != EGL_NO_SURFACE;
 }
 
-/* ---- Startup facts ------------------------------------------------------ */
-
-static void log_prop(const char *key)
+static void app_reset_timing(App *a)
 {
-    char value[PROP_VALUE_MAX];
-    value[0] = '\0';
-    __system_property_get(key, value);
-    LOGI("prop %-28s = %s", key, value);
-}
-
-static void log_build_info(void)
-{
-    LOGI("hello from %s %s (%s build)", GAME_NAME, GAME_VERSION, BUILD_TYPE_STR);
-    LOGI("compiled %s %s with clang %s", __DATE__, __TIME__, __clang_version__);
-#if defined(__ARM_ARCH)
-#if defined(__ARM_NEON)
-    const int neon = 1;
-#else
-    const int neon = 0;
-#endif
-#if defined(__thumb__)
-    const char *isa = "thumb2";
-#else
-    const char *isa = "arm";
-#endif
-    LOGI("target armv%d %s, neon=%d, __ARM_FP=0x%x", __ARM_ARCH, isa, neon, (unsigned)__ARM_FP);
-#endif
-}
-
-static void log_cpuinfo(void)
-{
-    FILE *f = fopen("/proc/cpuinfo", "r");
-    if (!f) {
-        LOGW("cpuinfo: cannot open /proc/cpuinfo");
-        return;
-    }
-    /* One line per key: the kernel repeats Features/CPU part for every core. */
-    static const char *const keys[] = { "Features", "CPU part", "Hardware" };
-    int logged[3] = { 0, 0, 0 };
-    char line[512];
-    while (fgets(line, sizeof line, f)) {
-        for (int k = 0; k < 3; ++k) {
-            if (!logged[k] && strncmp(line, keys[k], strlen(keys[k])) == 0) {
-                size_t n = strlen(line);
-                if (n > 0 && line[n - 1] == '\n') line[n - 1] = '\0';
-                LOGI("cpuinfo %s", line);
-                logged[k] = 1;
-            }
-        }
-    }
-    fclose(f);
-    LOGI("cpus configured=%ld online=%ld",
-         sysconf(_SC_NPROCESSORS_CONF), sysconf(_SC_NPROCESSORS_ONLN));
+    const int64_t now = clock_now_ns();
+    a->sim_prev_ns = now;
+    a->sim_acc_ns = 0;
+    frame_stats_reset(&a->stats, now);
+    pacer_resync(&a->pacer);
 }
 
 static void log_self_memory(const char *when)
 {
-    /* /proc/self/statm: size resident shared text lib data dt (pages). Cheap. */
     FILE *f = fopen("/proc/self/statm", "r");
     if (!f) return;
     long size = 0, resident = 0, shared = 0;
     if (fscanf(f, "%ld %ld %ld", &size, &resident, &shared) == 3) {
-        long kb = sysconf(_SC_PAGESIZE) / 1024;
+        const long kb = sysconf(_SC_PAGESIZE) / 1024;
         LOGI("mem[%s] vsz=%ld KB rss=%ld KB shared=%ld KB",
              when, size * kb, resident * kb, shared * kb);
     }
     fclose(f);
 }
 
-static void log_startup_facts(struct android_app *app)
+static void log_prop(const char *key)
 {
-    log_build_info();
-    log_prop("ro.product.manufacturer");
+    char value[PROP_VALUE_MAX];
+    value[0] = '\0';
+    __system_property_get(key, value);
+    LOGI("prop %-26s = %s", key, value);
+}
+
+static void log_startup_facts(const App *a)
+{
+    LOGI("hello from %s %s (%s build)", GAME_NAME, GAME_VERSION, BUILD_TYPE_STR);
+    LOGI("compiled %s %s with clang %s", __DATE__, __TIME__, __clang_version__);
+#if defined(__ARM_NEON)
+    LOGI("target armv%d neon=1 __ARM_FP=0x%x", __ARM_ARCH, (unsigned)__ARM_FP);
+#endif
     log_prop("ro.product.model");
     log_prop("ro.board.platform");
     log_prop("ro.build.version.release");
-    log_prop("ro.build.version.sdk");
-    log_prop("ro.product.cpu.abilist");
-    log_prop("ro.opengles.version");
-    log_prop("ro.sf.lcd_density");
     log_prop("ro.config.low_ram");
-    log_cpuinfo();
-    LOGI("activity sdkVersion=%d internalDataPath=%s assetManager=%s",
-         app->activity->sdkVersion,
-         app->activity->internalDataPath ? app->activity->internalDataPath : "(null)",
-         app->activity->assetManager ? "ok" : "MISSING");
+    LOGI("activity sdkVersion=%d cpus=%ld", a->android->activity->sdkVersion,
+         sysconf(_SC_NPROCESSORS_ONLN));
     log_self_memory("start");
 }
 
-/* ---- Window paint (CPU, M0 only) ---------------------------------------- */
+/* ---- Surface management ---------------------------------------------------- */
 
-#define RGB565(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
-#define RGBX8888(r, g, b) ((uint32_t)(0xFF000000u | ((uint32_t)(b) << 16) | ((uint32_t)(g) << 8) | (uint32_t)(r)))
-
-static void paint_window(AppState *s, struct android_app *app)
+static int app_create_surface(App *a)
 {
-    ANativeWindow *w = app->window;
-    if (!w) return;
+    ANativeWindow *win = a->android->window;
+    if (!win) return 0;
+    if (!egl_init(&a->egl)) {
+        LOGE("EGL init failed; finishing");
+        ANativeActivity_finish(a->android->activity);
+        return 0;
+    }
+    if (!egl_surface_create(&a->egl, win, a->res_w, a->res_h)) {
+        LOGE("surface creation failed (requested %dx%d)", a->res_w, a->res_h);
+        return 0;
+    }
+    if (!a->caps_valid) {
+        gl_caps_query(&a->caps);
+        gl_caps_log(&a->caps);
+        a->caps_valid = 1;
+    }
+    LOGI("surface %dx%d (requested %dx%d, window %dx%d, format %d, swap interval %d)",
+         a->egl.width, a->egl.height, a->res_w, a->res_h,
+         a->egl.window_w, a->egl.window_h, a->egl.visual_id, a->egl.swap_interval);
+    app_reset_timing(a);
+    return 1;
+}
 
-    const double t0 = now_ms();
-    if (ANativeWindow_setBuffersGeometry(w, 0, 0, WINDOW_FORMAT_RGB_565) != 0)
-        LOGW("setBuffersGeometry(RGB_565) failed; painting in native format");
+SR_MAYBE_UNUSED static void app_set_resolution(App *a, int w, int h, int ladder_index)
+{
+    if (w == a->res_w && h == a->res_h) return;
+    LOGI("resolution change: %dx%d -> %dx%d", a->res_w, a->res_h, w, h);
+    a->res_w = w;
+    a->res_h = h;
+    a->res_index = ladder_index;
+    if (a->egl.surface == EGL_NO_SURFACE || !a->android->window) return; /* applied on next INIT_WINDOW */
 
-    ANativeWindow_Buffer buf;
-    if (ANativeWindow_lock(w, &buf, NULL) != 0) {
-        LOGW("ANativeWindow_lock failed");
+    const int64_t t0 = clock_now_ns();
+    egl_surface_destroy(&a->egl);
+    const int ok = app_create_surface(a);
+    a->resize_recreate_ns = clock_now_ns() - t0;
+    a->resize_t0_ns = ok ? t0 : 0;   /* finished at the first successful swap */
+}
+
+SR_MAYBE_UNUSED static void app_set_swap_interval(App *a, int interval)
+{
+    if (interval < 0 || interval > 4) return;
+    a->swap_interval = interval;
+    egl_set_swap_interval(&a->egl, interval);
+    LOGI("swap interval -> %d", interval);
+    app_reset_timing(a);
+}
+
+SR_MAYBE_UNUSED static void app_set_pace(App *a, int mode)
+{
+    pacer_set_mode(&a->pacer, mode);
+    LOGI("pacing -> %s (target %.2f ms)", pacer_mode_str(mode), ns_to_ms(pacer_target_ns(&a->pacer)));
+    app_reset_timing(a);
+}
+
+static void app_handle_swap_error(App *a, EGLint err)
+{
+    LOGW("eglSwapBuffers failed: %s", egl_error_str(err));
+    switch (err) {
+    case EGL_CONTEXT_LOST:
+        egl_surface_destroy(&a->egl);
+        egl_context_destroy(&a->egl);
+        a->caps_valid = 0;            /* GL resources (none yet in M1) rebuild here */
+        if (egl_context_create(&a->egl) && a->has_window) app_create_surface(a);
+        LOGW("context lost -> rebuilt (surface %s)",
+             a->egl.surface != EGL_NO_SURFACE ? "ok" : "pending");
+        break;
+    case EGL_BAD_SURFACE:
+    case EGL_BAD_NATIVE_WINDOW:
+    case EGL_BAD_CURRENT_SURFACE:
+        egl_surface_destroy(&a->egl);
+        if (a->has_window) app_create_surface(a);
+        break;
+    default:
+        break;
+    }
+}
+
+/* ---- Dev tools (properties + tap zones) ------------------------------------ */
+
+#if SR_DEV_TOOLS
+static void app_poll_devprops(App *a, int64_t now)
+{
+    if (now < a->devprop_next_ns) return;
+    a->devprop_next_ns = now + DEVPROP_POLL_NS;
+    char v[PROP_VALUE_MAX];
+
+    if (devprop_changed(&a->prop_res, v)) {
+        int w = 0, h = 0;
+        if (v[0] == '\0') {
+            app_set_resolution(a, k_ladder[RES_DEFAULT_INDEX][0], k_ladder[RES_DEFAULT_INDEX][1], RES_DEFAULT_INDEX);
+        } else if (strcmp(v, "native") == 0) {
+            app_set_resolution(a, 0, 0, -1);
+        } else if (sscanf(v, "%dx%d", &w, &h) == 2 && w >= RES_MIN_DIM && h >= RES_MIN_DIM &&
+                   w <= RES_MAX_DIM && h <= RES_MAX_DIM) {
+            app_set_resolution(a, w, h, -1);
+        } else {
+            LOGW("debug.sr.res: bad value '%s'", v);
+        }
+    }
+    if (devprop_changed(&a->prop_swap, v))
+        app_set_swap_interval(a, v[0] ? atoi(v) : SWAP_INTERVAL_DEFAULT);
+    if (devprop_changed(&a->prop_pace, v))
+        app_set_pace(a, (strcmp(v, "half") == 0) ? PACE_HALF
+                        : (v[0] == '\0' ? (PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL) : PACE_FULL));
+    if (devprop_changed(&a->prop_load, v)) {
+        a->load_ms = v[0] ? atoi(v) : 0;
+        if (a->load_ms < 0) a->load_ms = 0;
+        if (a->load_ms > 200) a->load_ms = 200;
+        LOGI("dev CPU load -> %d ms/frame", a->load_ms);
+        app_reset_timing(a);
+    }
+    if (devprop_changed(&a->prop_ptime, v)) {
+        a->pacer.use_present_time = v[0] ? (atoi(v) != 0) : 1;
+        LOGI("half-rate presentation time -> %s", a->pacer.use_present_time ? "on" : "off");
+        app_reset_timing(a);
+    }
+}
+
+/* Left third: cycle resolution ladder. Middle: cycle CPU load. Right: full/half. */
+static void app_dev_tap(App *a, float x, float y)
+{
+    const float fx = x / (float)DISPLAY_REF_W;
+    LOGI("tap at (%.0f, %.0f) raw; surface %dx%d", x, y, a->egl.width, a->egl.height);
+    if (fx < 0.333f) {
+        int i = a->res_index < 0 ? RES_DEFAULT_INDEX : a->res_index;
+        i = (i + 1) % RES_LADDER_COUNT;
+        app_set_resolution(a, k_ladder[i][0], k_ladder[i][1], i);
+    } else if (fx < 0.667f) {
+        a->load_index = (a->load_index + 1) % DEV_LOAD_STEP_COUNT;
+        a->load_ms = k_load_steps[a->load_index];
+        LOGI("dev CPU load -> %d ms/frame", a->load_ms);
+        app_reset_timing(a);
+    } else {
+        app_set_pace(a, a->pacer.mode == PACE_HALF ? PACE_FULL : PACE_HALF);
+    }
+}
+#endif
+
+/* ---- Frame ------------------------------------------------------------------ */
+
+static void app_log_perf(App *a, int64_t now)
+{
+    FrameSummary s;
+    frame_stats_summarize(&a->stats, now, &s);
+    LOGP("fps %.1f frames %u | interval mean %.2f p50 %.2f p99 %.2f max %.2f ms | missed %u | "
+         "cpu %.2f/%.2f prep %.2f/%.2f swap %.2f/%.2f ms | %dx%d swap %d pace %s%s load %d | P %.3f ms",
+         s.fps, s.frames, s.mean_ms, s.p50_ms, s.p99_ms, s.max_ms, s.missed,
+         s.cpu_avg_ms, s.cpu_max_ms, s.prep_avg_ms, s.prep_max_ms, s.swap_avg_ms, s.swap_max_ms,
+         a->egl.width, a->egl.height, a->swap_interval, pacer_mode_str(a->pacer.mode),
+         (a->pacer.mode == PACE_HALF && a->pacer.use_present_time && a->egl.presentation_time) ? "+pt" : "",
+         a->load_ms, ns_to_ms(a->pacer.period_ns));
+
+    /* Refine the vsync estimate from clean full-rate windows. */
+    if (a->pacer.mode == PACE_FULL && a->swap_interval == 1 && a->load_ms == 0 &&
+        s.missed == 0 && s.frames >= 100) {
+        const int64_t mean_ns = (int64_t)((double)s.mean_ms * 1.0e6);
+        if (pacer_update_period(&a->pacer, mean_ns))
+            LOGI("vsync period estimate -> %.3f ms (%.2f Hz)", s.mean_ms, 1000.0f / s.mean_ms);
+    }
+    frame_stats_new_window(&a->stats, now);
+}
+
+static void app_frame(App *a)
+{
+#if SR_DEV_TOOLS
+    app_poll_devprops(a, clock_now_ns());
+    if (!app_is_active(a)) return;      /* a resize may have failed */
+#endif
+    const int64_t t_start = pacer_wait(&a->pacer);
+    const int64_t cpu_start = clock_thread_cpu_ns();
+
+    /* Fixed-step simulation with accumulator. */
+    int64_t dt = t_start - a->sim_prev_ns;
+    a->sim_prev_ns = t_start;
+    if (dt < 0) dt = 0;
+    if (dt > DT_CLAMP_NS) dt = DT_CLAMP_NS;
+    a->sim_acc_ns += dt;
+    int steps = 0;
+    while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
+        game_step(&a->game, (float)SIM_DT_NS / 1.0e9f);
+        a->sim_acc_ns -= SIM_DT_NS;
+        ++steps;
+    }
+    if (a->sim_acc_ns >= SIM_DT_NS) a->sim_acc_ns = 0;   /* spiral guard: drop backlog */
+    const float alpha = (float)a->sim_acc_ns / (float)SIM_DT_NS;
+
+#if SR_DEV_TOOLS
+    if (a->load_ms > 0) {   /* simulated CPU work for pacing tests */
+        const int64_t until = t_start + (int64_t)a->load_ms * 1000000LL;
+        while (clock_now_ns() < until) {
+        }
+    }
+#endif
+
+    render_frame(&a->game, alpha, a->egl.width, a->egl.height);
+    render_end_frame(&a->caps);
+
+    const int64_t t_swap = clock_now_ns();
+    const int64_t present_at = a->egl.presentation_time ? pacer_present_time(&a->pacer, t_swap) : 0;
+    const EGLint err = egl_swap(&a->egl, present_at);
+    const int64_t t_done = clock_now_ns();
+    if (err != EGL_SUCCESS) {
+        app_handle_swap_error(a, err);
         return;
     }
 
-    /* Palette from the style bible: sky #7FA0BF over grass #6F7B3F. */
-    const int32_t horizon = (buf.height * 45) / 100;
-    if (buf.format == WINDOW_FORMAT_RGB_565) {
-        const uint16_t sky = RGB565(0x7F, 0xA0, 0xBF), grass = RGB565(0x6F, 0x7B, 0x3F);
-        for (int32_t y = 0; y < buf.height; ++y) {
-            uint16_t *row = (uint16_t *)buf.bits + (size_t)y * (size_t)buf.stride;
-            const uint16_t c = (y < horizon) ? sky : grass;
-            for (int32_t x = 0; x < buf.width; ++x) row[x] = c;
-        }
-    } else {
-        const uint32_t sky = RGBX8888(0x7F, 0xA0, 0xBF), grass = RGBX8888(0x6F, 0x7B, 0x3F);
-        for (int32_t y = 0; y < buf.height; ++y) {
-            uint32_t *row = (uint32_t *)buf.bits + (size_t)y * (size_t)buf.stride;
-            const uint32_t c = (y < horizon) ? sky : grass;
-            for (int32_t x = 0; x < buf.width; ++x) row[x] = c;
-        }
-    }
-    ANativeWindow_unlockAndPost(w);
+    pacer_frame_done(&a->pacer, t_start, t_done);
+    const int64_t miss_ns = pacer_target_ns(&a->pacer) * MISS_FACTOR_X100 / 100;
+    frame_stats_add(&a->stats, t_done, clock_thread_cpu_ns() - cpu_start,
+                    t_swap - t_start, t_done - t_swap, miss_ns);
+    a->frames_total++;
 
-    s->paints++;
-    LOGI("paint #%d: window %dx%d, buffer %dx%d stride %d format %d, %.2f ms",
-         s->paints, ANativeWindow_getWidth(w), ANativeWindow_getHeight(w),
-         buf.width, buf.height, buf.stride, buf.format, now_ms() - t0);
-    if (s->paints == 1)
-        LOGI("first paint at %.1f ms after android_main", now_ms() - s->t_start_ms);
+    if (!a->first_frame_logged) {
+        a->first_frame_logged = 1;
+        LOGI("first frame presented at %.1f ms after android_main", ns_to_ms(t_done - a->t_start_ns));
+        log_self_memory("first_frame");
+    }
+    if (a->resize_t0_ns > 0) {
+        LOGI("resize stall %.1f ms (surface recreate %.1f ms) -> surface %dx%d",
+             ns_to_ms(t_done - a->resize_t0_ns), ns_to_ms(a->resize_recreate_ns),
+             a->egl.width, a->egl.height);
+        a->resize_t0_ns = 0;
+    }
+    if (frame_stats_window_done(&a->stats, t_done)) app_log_perf(a, t_done);
 }
 
-/* ---- Lifecycle ----------------------------------------------------------- */
+/* ---- Lifecycle ---------------------------------------------------------------- */
 
 static const char *cmd_name(int32_t cmd)
 {
     switch (cmd) {
-    case APP_CMD_INPUT_CHANGED:         return "INPUT_CHANGED";
-    case APP_CMD_INIT_WINDOW:           return "INIT_WINDOW";
-    case APP_CMD_TERM_WINDOW:           return "TERM_WINDOW";
-    case APP_CMD_WINDOW_RESIZED:        return "WINDOW_RESIZED";
-    case APP_CMD_WINDOW_REDRAW_NEEDED:  return "WINDOW_REDRAW_NEEDED";
-    case APP_CMD_CONTENT_RECT_CHANGED:  return "CONTENT_RECT_CHANGED";
-    case APP_CMD_GAINED_FOCUS:          return "GAINED_FOCUS";
-    case APP_CMD_LOST_FOCUS:            return "LOST_FOCUS";
-    case APP_CMD_CONFIG_CHANGED:        return "CONFIG_CHANGED";
-    case APP_CMD_LOW_MEMORY:            return "LOW_MEMORY";
-    case APP_CMD_START:                 return "START";
-    case APP_CMD_RESUME:                return "RESUME";
-    case APP_CMD_SAVE_STATE:            return "SAVE_STATE";
-    case APP_CMD_PAUSE:                 return "PAUSE";
-    case APP_CMD_STOP:                  return "STOP";
-    case APP_CMD_DESTROY:               return "DESTROY";
-    default:                            return "UNKNOWN";
+    case APP_CMD_INPUT_CHANGED:        return "INPUT_CHANGED";
+    case APP_CMD_INIT_WINDOW:          return "INIT_WINDOW";
+    case APP_CMD_TERM_WINDOW:          return "TERM_WINDOW";
+    case APP_CMD_WINDOW_RESIZED:       return "WINDOW_RESIZED";
+    case APP_CMD_WINDOW_REDRAW_NEEDED: return "WINDOW_REDRAW_NEEDED";
+    case APP_CMD_CONTENT_RECT_CHANGED: return "CONTENT_RECT_CHANGED";
+    case APP_CMD_GAINED_FOCUS:         return "GAINED_FOCUS";
+    case APP_CMD_LOST_FOCUS:           return "LOST_FOCUS";
+    case APP_CMD_CONFIG_CHANGED:       return "CONFIG_CHANGED";
+    case APP_CMD_LOW_MEMORY:           return "LOW_MEMORY";
+    case APP_CMD_START:                return "START";
+    case APP_CMD_RESUME:               return "RESUME";
+    case APP_CMD_SAVE_STATE:           return "SAVE_STATE";
+    case APP_CMD_PAUSE:                return "PAUSE";
+    case APP_CMD_STOP:                 return "STOP";
+    case APP_CMD_DESTROY:              return "DESTROY";
+    default:                           return "UNKNOWN";
     }
 }
 
-static void on_app_cmd(struct android_app *app, int32_t cmd)
+static void on_app_cmd(struct android_app *android, int32_t cmd)
 {
-    AppState *s = (AppState *)app->userData;
-    LOGI("cmd %s (t=%.1f ms)", cmd_name(cmd), now_ms() - s->t_start_ms);
+    App *a = (App *)android->userData;
+    LOGI("cmd %s (t=%.1f ms)", cmd_name(cmd), ns_to_ms(clock_now_ns() - a->t_start_ns));
 
     switch (cmd) {
     case APP_CMD_INIT_WINDOW:
-        s->has_window = 1;
-        paint_window(s, app);
-        break;
-    case APP_CMD_WINDOW_RESIZED:
-    case APP_CMD_WINDOW_REDRAW_NEEDED:
-        if (s->has_window) paint_window(s, app);
+        a->has_window = 1;
+        app_create_surface(a);
         break;
     case APP_CMD_TERM_WINDOW:
-        s->has_window = 0;
+        a->has_window = 0;
+        egl_surface_destroy(&a->egl);     /* context is kept */
         break;
     case APP_CMD_GAINED_FOCUS:
-        s->has_focus = 1;
+        a->focused = 1;
+        app_reset_timing(a);
         break;
     case APP_CMD_LOST_FOCUS:
-        s->has_focus = 0;
+        a->focused = 0;
         break;
     case APP_CMD_RESUME:
-        s->resumed = 1;
-        log_self_memory("resume");
+        a->resumed = 1;
+        app_reset_timing(a);
         break;
     case APP_CMD_PAUSE:
-        s->resumed = 0;
+        a->resumed = 0;
+        log_self_memory("pause");
         break;
     case APP_CMD_CONFIG_CHANGED:
-        LOGI("config: orientation=%d (1=port 2=land)", AConfiguration_getOrientation(app->config));
+        LOGI("config: orientation=%d (1=port 2=land)", AConfiguration_getOrientation(android->config));
         break;
     case APP_CMD_LOW_MEMORY:
         LOGW("system reports LOW_MEMORY");
@@ -243,58 +421,85 @@ static void on_app_cmd(struct android_app *app, int32_t cmd)
     }
 }
 
-/* ---- Input --------------------------------------------------------------- */
-
-static int32_t on_input_event(struct android_app *app, AInputEvent *e)
+static int32_t on_input_event(struct android_app *android, AInputEvent *e)
 {
-    (void)app;
+    App *a = (App *)android->userData;
     const int32_t type = AInputEvent_getType(e);
 
     if (type == AINPUT_EVENT_TYPE_KEY) {
-        if (AKeyEvent_getKeyCode(e) == AKEYCODE_BACK &&
-            AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP)
-            LOGI("back pressed: M0 lets the system finish the activity");
-        return 0; /* unhandled: system default (back = finish in M0) */
+        const int32_t key = AKeyEvent_getKeyCode(e);
+        /* Unhandled MENU makes NativeActivity open an empty options panel
+         * ("AtchDlg") that steals focus and pauses the game (found in M1).
+         * Consume it; a later milestone maps it to the pause menu. */
+        if (key == AKEYCODE_MENU) return 1;
+        if (key == AKEYCODE_BACK && AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP)
+            LOGI("back pressed: finishing (pause menu arrives in a later milestone)");
+        return 0;   /* system default: back finishes the activity */
     }
-
     if (type == AINPUT_EVENT_TYPE_MOTION) {
+#if SR_DEV_TOOLS
         const int32_t action = AMotionEvent_getAction(e) & AMOTION_EVENT_ACTION_MASK;
-        if (action == AMOTION_EVENT_ACTION_DOWN || action == AMOTION_EVENT_ACTION_POINTER_DOWN) {
-            const size_t n = AMotionEvent_getPointerCount(e);
-            LOGI("touch down: %u pointer(s), first at (%.0f, %.0f)",
-                 (unsigned)n, AMotionEvent_getX(e, 0), AMotionEvent_getY(e, 0));
-        }
+        if (action == AMOTION_EVENT_ACTION_UP && AMotionEvent_getPointerCount(e) == 1)
+            app_dev_tap(a, AMotionEvent_getX(e, 0), AMotionEvent_getY(e, 0));
+#else
+        (void)a;
+#endif
         return 1;
     }
     return 0;
 }
 
-/* ---- Entry ----------------------------------------------------------------- */
+/* ---- Entry ------------------------------------------------------------------- */
 
-void android_main(struct android_app *app)
+void android_main(struct android_app *android)
 {
-    AppState state;
-    memset(&state, 0, sizeof state);
-    state.t_start_ms = now_ms();
+    App a;
+    memset(&a, 0, sizeof a);
+    a.android = android;
+    a.t_start_ns = clock_now_ns();
+    a.res_index = RES_DEFAULT_INDEX;
+    a.res_w = k_ladder[RES_DEFAULT_INDEX][0];
+    a.res_h = k_ladder[RES_DEFAULT_INDEX][1];
+    a.swap_interval = SWAP_INTERVAL_DEFAULT;
+    a.egl.swap_interval = SWAP_INTERVAL_DEFAULT;
+    a.egl.display = EGL_NO_DISPLAY;
+    a.egl.context = EGL_NO_CONTEXT;
+    a.egl.surface = EGL_NO_SURFACE;
+    pacer_init(&a.pacer, PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL, VSYNC_PERIOD_NS_DEFAULT);
+    game_reset(&a.game);
+#if SR_DEV_TOOLS
+    devprop_init(&a.prop_res, "debug.sr.res");
+    devprop_init(&a.prop_swap, "debug.sr.swap");
+    devprop_init(&a.prop_pace, "debug.sr.pace");
+    devprop_init(&a.prop_load, "debug.sr.load");
+    devprop_init(&a.prop_ptime, "debug.sr.ptime");
+#endif
 
-    app->userData     = &state;
-    app->onAppCmd     = on_app_cmd;
-    app->onInputEvent = on_input_event;
+    android->userData = &a;
+    android->onAppCmd = on_app_cmd;
+    android->onInputEvent = on_input_event;
 
-    log_startup_facts(app);
+    log_startup_facts(&a);
 
-    /* M0 has nothing to animate, so block until an event arrives. */
-    while (!app->destroyRequested) {
-        struct android_poll_source *source = NULL;
-        const int ident = ALooper_pollOnce(-1, NULL, NULL, (void **)&source);
-        if (ident == ALOOPER_POLL_ERROR) {
-            LOGE("ALooper_pollOnce error; finishing activity");
-            ANativeActivity_finish(app->activity);
-            break;
+    while (!android->destroyRequested) {
+        /* Drain events; block while inactive so a paused game uses no CPU. */
+        for (;;) {
+            struct android_poll_source *source = NULL;
+            const int ident = ALooper_pollOnce(app_is_active(&a) ? 0 : -1, NULL, NULL, (void **)&source);
+            if (ident == ALOOPER_POLL_TIMEOUT) break;
+            if (ident == ALOOPER_POLL_ERROR) {
+                LOGE("ALooper_pollOnce error; finishing");
+                ANativeActivity_finish(android->activity);
+                break;
+            }
+            if (source) source->process(android, source);
+            if (android->destroyRequested) break;
         }
-        if (source) source->process(app, source);
+        if (android->destroyRequested) break;
+        if (app_is_active(&a)) app_frame(&a);
     }
 
+    egl_shutdown(&a.egl);
     log_self_memory("exit");
-    LOGI("android_main exit after %.1f ms", now_ms() - state.t_start_ms);
+    LOGI("android_main exit after %.1f ms, %u frames", ns_to_ms(clock_now_ns() - a.t_start_ns), a.frames_total);
 }

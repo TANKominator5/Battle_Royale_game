@@ -3,9 +3,9 @@
 Read this first, then `PLAN.md` (the full spec and milestone status table, section 12).
 
 ## Target (hard constraints)
-- Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57 Hz** panel.
+- Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57.42 Hz** panel (17.415 ms).
 - ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
-- FPS targets: full = 57, locked fallback = 28.5. Never below 28 FPS (1% lows) in heavy scenes.
+- FPS targets: full = 57.4, locked fallback = 28.7. Never below 28 FPS (1% lows) in heavy scenes.
 - PSS ≤ 100 MB hard (target 60–80). APK ≤ 150 MB (target ≤ 10). Cold start ≤ 8 s. Map load ≤ 3 s.
 - Per frame: ≤ 12k tris, ≤ 60 draws, ≤ 4 shader programs, ≤ 3 textures (POT, ≤ 512²). These numbers change only with user approval (M4).
 
@@ -20,6 +20,9 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 8. Don't use the PUBG name, logos or assets. Use generic weapon names.
 9. The process can outlive the activity, so `android_main` can run again in the same process. Keep no state in file-scope globals that assume a fresh process.
 10. Render only when resumed **and** focused **and** a window exists (screen-off pauses without TERM_WINDOW).
+11. **Pacing truth = SurfaceFlinger present times** (`scripts/pacing_test.ps1`), not app-side swap-return intervals (they jitter by several ms while presents are perfect). CPU budgets use thread CPU time; on Mali the wall time before the swap includes the vsync wait.
+12. Locked half rate = `eglPresentationTimeANDROID`. Timestamps are **sticky** on the window: always go through `egl_swap()`, which resets them to AUTO.
+13. Never let the MENU key reach NativeActivity's default handling (it opens an empty panel that steals focus). Test scripts must use `Unlock-Phone` (env.ps1), never a blind `keyevent 82`.
 
 ## Needs explicit user approval
 - Changing any budget or FPS target (including after the M4 calibration).
@@ -38,7 +41,9 @@ Record approvals in `docs/decisions.md` with the date.
 7. Tell the user exactly what to test on the phone.
 
 ## Toolchain (pinned in scripts/env.ps1)
-NDK r26d (26.3.11579264) · build-tools 34.0.0 (aapt v1) · android-33 jar · JDK 17 (**not** the Java 8 on PATH) · MSVC 2022 x64 for the baker · Windows PowerShell 5.1 scripts, **ASCII only**. Under `$ErrorActionPreference='Stop'`, run native tools through `Invoke-Tool` / `Get-ToolOutput` (PS 5.1 turns redirected stderr into terminating errors).
+NDK r26d (26.3.11579264) · build-tools 34.0.0 (aapt v1) · android-33 jar · JDK 17 (**not** the Java 8 on PATH) · MSVC 2022 x64 for the baker · Windows PowerShell 5.1 scripts, **ASCII only**. Under `$ErrorActionPreference='Stop'`, run native tools through `Invoke-Tool` / `Get-ToolOutput` (PS 5.1 turns redirected stderr into terminating errors). PowerShell `-and`/`-or` share one precedence level, so always parenthesise. The phone's logcat ring buffer is 256 KB: stream long tests to a file. Pass git commit messages with `-F <file>`, not stdin.
+
+Test scripts: `pacing_test.ps1` (pacing/resolution matrix), `lifecycle_test.ps1` (lifecycle stress). Dev overrides via `adb shell setprop debug.sr.{res,swap,pace,load,ptime}`; empty = default. Release builds ignore them.
 
 ## Privacy
 The repo may be public. Never commit device serials, IMEIs, account data or other apps' names. `scripts/devinfo.ps1` allow-lists and redacts.

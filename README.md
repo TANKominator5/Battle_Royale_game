@@ -23,4 +23,6 @@ scripts\run.ps1              # cold start, launch time, game log
 scripts\perf.ps1             # PSS / memory of the running app
 scripts\shot.ps1 -Name test  # landscape screenshot -> docs\shots\
 scripts\devinfo.ps1          # device report -> docs\device\
+scripts\pacing_test.ps1      # frame pacing / resolution matrix (SurfaceFlinger present times)
+scripts\lifecycle_test.ps1   # home / screen-off / back stress test
 ```

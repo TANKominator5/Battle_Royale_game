@@ -5,7 +5,15 @@ LOCAL_PATH := $(call my-dir)
 include $(CLEAR_VARS)
 
 LOCAL_MODULE     := game
-LOCAL_SRC_FILES  := ../src/platform/main_android.c
+LOCAL_SRC_FILES  := ../src/platform/main_android.c \
+                    ../src/platform/egl.c \
+                    ../src/platform/gl_info.c \
+                    ../src/platform/devprops.c \
+                    ../src/platform/log.c \
+                    ../src/core/frame_stats.c \
+                    ../src/core/pacer.c \
+                    ../src/game/game.c \
+                    ../src/render/frame.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src
 
 # Cortex-A7: NEON + VFPv4 verified in /proc/cpuinfo (docs/device/).
@@ -17,7 +25,7 @@ LOCAL_CFLAGS := -std=gnu11 -Wall -Wextra -Wshadow \
 
 # Keep the glue entry point alive under --gc-sections.
 LOCAL_LDFLAGS := -Wl,--gc-sections -u ANativeActivity_onCreate
-LOCAL_LDLIBS  := -llog -landroid
+LOCAL_LDLIBS  := -llog -landroid -lEGL -lGLESv2
 
 LOCAL_STATIC_LIBRARIES := android_native_app_glue
 
