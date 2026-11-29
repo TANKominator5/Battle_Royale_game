@@ -3,16 +3,21 @@
  * generates terrain: it only loads the baked file.
  *
  * Load: AAssetManager_open(AASSET_MODE_BUFFER) on the uncompressed asset
- * (aapt -0 bin) gives a pointer into the mmapped APK (no copy). Validate
- * header, sizes, both CRCs and section bounds, copy the CPU-resident
- * sections into static storage, then close the asset so its pages leave
- * the process. A failure is reported on screen, never a crash.
+ * (aapt -0 bin) gives a pointer into the mmapped APK (no copy). Validate the
+ * header, sizes, both CRCs and every section/chunk range; copy the
+ * CPU-resident sections (heightmap, chunk table) into static storage.
+ * The mapping stays open only until the renderer has uploaded the terrain
+ * VB/IB (world_geometry_release); after a GL context loss the renderer
+ * reacquires it (world_geometry_acquire) to upload again.
+ * A failure is reported on screen, never a crash.
  */
 #ifndef SR_MAP_H
 #define SR_MAP_H
 
 #include <android/asset_manager.h>
 #include <stdint.h>
+
+#include "mapfile.h"
 
 typedef struct MapInfo {
     int      ok;
@@ -22,24 +27,44 @@ typedef struct MapInfo {
     float    h_min_m, h_max_m;
     float    t_open_ms, t_validate_ms, t_copy_ms, t_total_ms;
     int      asset_allocated;    /* 1 = Android made a heap copy (asset was compressed!) */
-    char     stats[192];         /* baker stats line from the STATS section */
+    char     stats[256];         /* baker stats line from the STATS section */
 } MapInfo;
+
+typedef struct ChunkLod {
+    uint32_t vb_offset;          /* bytes into the terrain VB */
+    uint32_t vcount;
+    uint32_t ib_offset;          /* bytes into the terrain IB */
+    uint32_t icount;
+} ChunkLod;
+
+typedef struct ChunkInfo {
+    ChunkLod lod[2];
+    float    min_y, max_y;       /* metres, incl. skirts */
+} ChunkInfo;
 
 typedef struct World {
     MapInfo         info;
     const uint16_t *heights;     /* MAP_HM_RES^2, 1/256 m, NULL if not loaded */
+    ChunkInfo       chunks[MAP_CHUNK_COUNT * MAP_CHUNK_COUNT];
+    /* Terrain geometry, valid only between acquire and release. */
+    AAsset         *asset;
+    const uint8_t  *vb, *ib;
+    uint32_t        vb_size, ib_size;
 } World;
 
 /* Pure validation of a whole map.bin image. Returns NULL if valid, else a
- * short reason. On success *hm_offset is the HEIGHTMAP section offset. */
-const char *map_validate(const uint8_t *data, uint32_t len, uint32_t *hm_offset);
+ * short reason. */
+const char *map_validate(const uint8_t *data, uint32_t len);
 
+/* Validates, copies heightmap + chunk table, leaves the geometry acquired. */
 int   world_load(World *w, AAssetManager *am, const char *asset_name);
+int   world_geometry_acquire(World *w, AAssetManager *am, const char *asset_name);
+void  world_geometry_release(World *w);
 
 /* Bilinear terrain height in metres at world (x, z), clamped to the map. */
 float world_height(const World *w, float x_m, float z_m);
 
-/* Dev: corrupts copies of the asset five ways and checks each is rejected.
+/* Dev: corrupts copies of the asset six ways and checks each verdict.
  * Returns the number of failed cases (0 = all good). */
 int   map_selftest(AAssetManager *am, const char *asset_name);
 

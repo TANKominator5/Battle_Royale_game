@@ -76,6 +76,25 @@ void heightmap_generate(Map *m)
     }
 }
 
+void heightmap_quantize(Map *m)
+{
+    for (int i = 0; i < HM_N * HM_N; ++i) {
+        double v = m->h[i] * (double)MAP_HEIGHT_UNITS + 0.5;
+        if (v < 0.0) v = 0.0;
+        if (v > 65535.0) v = 65535.0;
+        m->hq[i] = (uint16_t)v;
+    }
+}
+
+double hq_m(const Map *m, int xi, int zi)
+{
+    if (xi < 0) xi = 0;
+    if (zi < 0) zi = 0;
+    if (xi > HM_N - 1) xi = HM_N - 1;
+    if (zi > HM_N - 1) zi = HM_N - 1;
+    return (double)m->hq[zi * HM_N + xi] / (double)MAP_HEIGHT_UNITS;
+}
+
 void heightmap_stats(const Map *m, MapStats *s)
 {
     double sum = 0.0, slope_sum = 0.0;
@@ -106,7 +125,7 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
 {
     /* Fixed decimals: identical text for identical doubles on any CRT. */
     return snprintf(buf, (size_t)cap,
-                    "seed=%llu h_min=%.2f h_max=%.2f h_mean=%.2f water_pct=%.2f slope_max_pct=%.1f slope_mean_pct=%.2f",
+                    "seed=%llu h_min=%.2f h_max=%.2f h_mean=%.2f water_pct=%.2f slope_max_pct=%.1f slope_mean_pct=%.2f terrain_verts=%u tris_lod0=%u tris_lod1=%u",
                     (unsigned long long)m->seed, s->h_min, s->h_max, s->h_mean, s->water_pct,
-                    s->slope_max_pct, s->slope_mean_pct);
+                    s->slope_max_pct, s->slope_mean_pct, s->terrain_vertices, s->terrain_tris_lod0, s->terrain_tris_lod1);
 }

@@ -14,6 +14,7 @@
 #include "config.h"
 #include "platform/gl_info.h"
 #include "render/gl_util.h"
+#include "render/terrain.h"
 #include "ui/batch.h"
 #if SR_DEV_TOOLS
 #include "test/m4_scene.h"
@@ -24,6 +25,7 @@ typedef struct Renderer {
     GLuint         prog_ui;
     GLuint         tex_ui;          /* font + white cell (M2); HUD icons later */
     Batch          batch;
+    TerrainGL      terrain;         /* baked map terrain (M6) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif
@@ -33,6 +35,9 @@ typedef struct Renderer {
 
 int  renderer_gl_init(Renderer *r, const GlCaps *caps);
 void renderer_gl_lost(Renderer *r);
+
+/* Terrain upload from the baked map; call after renderer_gl_init. */
+int  renderer_terrain_init(Renderer *r, World *w, AAssetManager *am);
 void renderer_gl_shutdown(Renderer *r);
 
 void renderer_frame_begin(Renderer *r);

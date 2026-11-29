@@ -193,3 +193,23 @@ Details:
 - APK 576 KB (dev) / 552 KB (release); cold start 348 ms, first frame 122 ms after `android_main` (includes the map load).
 - Dev props: `debug.sr.maptest 1` (corruption self-test), `debug.sr.mapfail 1` (forced error screen).
 - Screenshots: `docs/shots/M5_map_loaded.png`, `M5_map_error_screen.png`.
+
+## M6 — terrain chunk meshes, static VB/IB, flat render, fly camera (2026-11-29)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate | 57 FPS | **57.4–57.9 FPS** (CPU 1.6–1.8 ms, submit 0.92 ms) | ✅ |
+| Draws | ≤ 30 terrain | **30 terrain + 1 UI** (nearest chunks within 200 m) | ✅ |
+| Triangles | ≤ 10k | **8,070 incl. UI** (4–5 LOD0 chunks × 640 + 25–26 LOD1 × 192) | ✅ |
+| Load time | ≤ 1 s | map validate+CRC 30 ms + terrain upload 6.3 ms; **first frame 170 ms** after `android_main` | ✅ |
+| PSS | ≤ 40 MB | **4.8–5.5 MB** (GPU buffers not attributed; mapping released after upload) | ✅ |
+| Lifecycle | no crash | 5-cycle `lifecycle_test` PASS, 0 GL errors | ✅ |
+
+Details:
+- `map.bin` v2: + CHUNKS (256 × 64 B), VB_TERRAIN 1,456,128 B (121,344 vertices × 12 B), IB_TERRAIN 1,277,952 B → **3,277,264 B**, reproducible SHA-256 `8BF43E09…FE8D4C5`. Bake 0.2 s.
+- Per chunk: LOD0 16×16 quads + skirts = 640 tris; LOD1 8×8 + skirts = 192 tris; skirts 4 m deep, drawn without face culling.
+- LOD is chosen by chunk-centre distance (< 80 m). The first version used nearest-corner distance → 13 LOD0 chunks, 12.1k tris (fixed).
+- Mistake caught on device: the baker's detail weight was changed to 0 but the map wasn't rebaked, so near terrain went white (the shader multiplied by the font atlas). **Always rebake after baker changes** (already in AGENTS.md).
+- Colours are provisional (height + slope tint, simple sun); M8 brings the palette, lighting, AO and detail texture.
+- APK 3.19 MB (dev) / 3.17 MB (release).
+- Screenshots: `docs/shots/M6_terrain_start.png`, `M6_terrain_lookdown.png`, `M6_terrain_flying.png`.

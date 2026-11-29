@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m5"
+#define GAME_VERSION  "0.0.1-m6"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -69,6 +69,21 @@
 #define DEVPROP_POLL_NS          1000000000LL /* adb shell setprop debug.sr.* */
 #define DEV_LOAD_STEPS_MS        { 0, 10, 20 } /* CPU busy-load cycled by middle tap */
 #define DEV_LOAD_STEP_COUNT      3
+
+/* ---- World / view (M6) ---------------------------------------------------- */
+#define NEAR_PLANE_M             0.5f
+#define FAR_PLANE_M              250.0f
+#define FOG_START_M              60.0f
+#define FOG_END_M                240.0f
+#define VIEW_FOV_DEG             60.0f  /* vertical */
+#define TERRAIN_VIEW_DIST        200.0f /* M6: simple radius (frustum culling in M7) */
+#define TERRAIN_LOD0_DIST        80.0f
+#define TERRAIN_MAX_DRAWS        30
+/* Debug fly camera (dev scene until the player camera in M9). */
+#define FLY_SPEED                20.0f  /* m/s at full stick; FIRE held = x4 */
+#define FLY_CLIMB                12.0f  /* m/s: JUMP up, R down */
+#define FLY_MIN_AGL              1.5f   /* metres above the terrain */
+#define FLY_MAX_Y                300.0f
 
 /* ---- Input (M3) ---------------------------------------------------------- */
 #define INPUT_MAX_POINTERS       10     /* tracked touches; extra fingers are dropped */

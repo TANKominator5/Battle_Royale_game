@@ -567,7 +567,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M3 | multitouch, joystick, look-drag, buttons (react on press, visible pressed state), debug view; dev toggles become labelled on-screen buttons | 700 | 57; input ≤ 0.2 ms; 0 stuck pointers / 100 cycles | finger mash, edge swipes |
 | M4 | **calibration test** (12k tris, 60 draws, fog, texture, overdraw 1.8) + resolution sweep **incl. native 854×480 (HWC) vs scaled sizes (GLES composition)** + CPU micro-benchmarks | 900 | ≥ 56 median and 1% ≥ 50 → GO; 45–56 → re-budget; < 45 → propose locked 28.5 (**needs approval**) | warmth / FPS after 5 min |
 | M5 | baker skeleton, RNG streams, heightmap, BMP preview, map v1 + CRC, packaging, loader + validation | 1,200 | load ≤ 0.3 s; PSS +≤ 2 MB; corrupt file → error screen | — |
-| M6 | terrain chunk baking, packed format, LODs, upload, flat render, fly camera | 1,000 | 57; ≤ 30 draws; ≤ 10k tris; load ≤ 1 s; PSS ≤ 40 MB | no gaps |
+| M6 | terrain chunk baking, packed format, LODs, upload, flat render, fly camera (map.bin v2; later format changes bump the version each time) | 1,000 | 57; ≤ 30 draws; ≤ 10k tris; load ≤ 1 s; PSS ≤ 40 MB | no gaps |
 | M7 | culling, LOD switch + skirts, fog, sky, far plane | 800 | 57; terrain ≤ 24 draws / ≤ 7k tris | cracks / pop-in |
 | M8 | palette colours, baked sun + AO, detail ETC1 + 565, **640×360 vs 720×405 A/B screenshots + GPU ms (you pick the default)** — **VC1** | 1,000 | 57 on both texture paths | screenshot |
 | M9 | camera + collision, movement, slope / water limits, interpolation | 900 | 57; sim ≤ 0.5 ms | feel |
@@ -657,4 +657,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M3 | **done, user-verified** (panel max = 2 touches) | 0 stuck pointers over 277 injected contacts; input 0.01–0.02 ms; 57.42 FPS 126/126; 1 draw; lifecycle PASS | `M3: multitouch input layer, controls, debug view` |
 | M4 | **done, GO, user-verified (no heating); budgets approved** (12k/60 typical + 18k/90 heavy, GPU ≤ 8 ms; 720×405 A/B at M8) | 640×360: 57.41 FPS 126/126 at 12.7k tris / 60 draws, GPU 4.0 ms (≈ 23 %), +10 full-screen layers of headroom; 5-min soak flat; native 854×480 rejected. Proposal: keep 12k/60 typical, add 18k/90 heavy-scene cap (measured 126/126), GPU budget ≤ 8 ms. Details: docs/perf_log.md M4 | `M4: calibration test` |
 | M5 | **done** (awaiting user phone test) | map load 9.5 ms (mmapped), validator self-test 6/6, error screen, reproducible bake (seed 1, 526,656 B) | `M5: baker skeleton, map.bin v1, loader` |
-| M6–M32 | pending | | |
+| M6 | **done** (awaiting user phone test) | 57.4 FPS, 30 terrain draws, 8.1k tris, first frame 170 ms, PSS 4.8 MB; map.bin v2 3.28 MB | `M6: terrain chunk meshes, fly camera` |
+| M7–M32 | pending | | |

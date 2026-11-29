@@ -50,6 +50,8 @@
 /* Runtime setters used by dev tools now and by adaptive quality (M28). */
 #define SR_MAYBE_UNUSED __attribute__((unused))
 
+enum { SCENE_TERRAIN = 0, SCENE_M4 = 1, SCENE_M3 = 2 };
+
 typedef struct App {
     struct android_app *android;
     EglState   egl;
@@ -60,7 +62,9 @@ typedef struct App {
     FrameStats stats;               /* PERF log window (5 s) */
     GameState  game;
     GameInput  gin;                 /* edges latched until a sim step consumes them */
-    World      world;               /* baked map (M5: heightmap) */
+    World      world;               /* baked map (heightmap, terrain chunks) */
+    float      fly[3];              /* debug fly camera position, metres (M6) */
+    int        fly_init;
     char       map_line[48];
     InputState input;
     Controls   controls;
@@ -98,7 +102,7 @@ typedef struct App {
     int64_t gl_check_next_ns;
     DevProp prop_res, prop_swap, prop_pace, prop_load, prop_ptime, prop_font;
     DevProp prop_scene, prop_m4load, prop_m4fill, prop_m4tex, prop_m4order, prop_bench;
-    int      scene_m4;              /* M4 calibration scene instead of the M3 test scene */
+    int      scene;                 /* SCENE_* (release builds always draw the terrain) */
     M4Params m4p;
     char     scene_label[40];
     int64_t  sub_cpu_acc_ns;        /* scene submission thread CPU, per overlay window */
@@ -207,6 +211,9 @@ static int app_create_surface(App *a)
     }
     if (!a->rend.ready && !renderer_gl_init(&a->rend, &a->caps))
         LOGE("renderer GL init failed");
+    if (a->rend.ready && a->world.info.ok && !a->rend.terrain.ready &&
+        !renderer_terrain_init(&a->rend, &a->world, a->android->activity->assetManager))
+        LOGE("terrain GL init failed");
     LOGI("surface %dx%d (requested %dx%d, window %dx%d, format %d, swap interval %d)",
          a->egl.width, a->egl.height, a->res_w, a->res_h,
          a->egl.window_w, a->egl.window_h, a->egl.visual_id, a->egl.swap_interval);
@@ -315,7 +322,10 @@ static void app_poll_devprops(App *a, int64_t now)
 
     /* M4 calibration knobs. */
     int m4_changed = 0;
-    if (devprop_changed(&a->prop_scene, v)) { a->scene_m4 = strcmp(v, "m3") != 0; m4_changed = 1; }
+    if (devprop_changed(&a->prop_scene, v)) {
+        a->scene = !strcmp(v, "m4") ? SCENE_M4 : (!strcmp(v, "m3") ? SCENE_M3 : SCENE_TERRAIN);
+        m4_changed = 1;
+    }
     if (devprop_changed(&a->prop_m4load, v)) {
         const int pct = v[0] ? atoi(v) : 100;
         a->m4p.load_pct = pct < 10 ? 10 : (pct > 200 ? 200 : pct);
@@ -329,7 +339,7 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_m4tex, v)) { a->m4p.use_etc1 = strcmp(v, "565") != 0; m4_changed = 1; }
     if (devprop_changed(&a->prop_m4order, v)) { a->m4p.back_to_front = strcmp(v, "back") == 0; m4_changed = 1; }
     if (m4_changed) {
-        LOGI("scene -> %s load %d%% fill %d tex %s order %s", a->scene_m4 ? "m4" : "m3",
+        LOGI("scene -> %s load %d%% fill %d tex %s order %s", a->scene == SCENE_M4 ? "m4" : (a->scene == SCENE_M3 ? "m3" : "terrain"),
              a->m4p.load_pct, a->m4p.fill_layers, a->m4p.use_etc1 ? "etc1" : "565",
              a->m4p.back_to_front ? "back-to-front" : "front-to-back");
         app_reset_timing(a);
@@ -406,6 +416,35 @@ static void app_draw_map_error(App *a)
     batch_text(b, (w - batch_text_width(big, t1)) * 0.5f, h * 0.40f, big, 0xF26B5BFFu, t1);
     batch_text(b, (w - batch_text_width(sc, reason)) * 0.5f, h * 0.56f, sc, 0xF2F2F2FFu, reason);
     batch_text(b, (w - batch_text_width(sc, t3)) * 0.5f, h * 0.66f, sc, 0xF2C14EFFu, t3);
+}
+
+/* Debug fly camera (M6, until the player camera in M9): stick flies along the
+ * view, drag looks, FIRE boosts x4, JUMP climbs, R descends. */
+static void app_fly(App *a, float dts)
+{
+    if (!a->fly_init) {
+        a->fly[0] = 500.0f; a->fly[2] = 520.0f;
+        a->fly[1] = world_height(&a->world, a->fly[0], a->fly[2]) + 25.0f;
+        a->fly_init = 1;
+    }
+    const Controls *c = &a->controls;
+    const float y = a->game.yaw_deg * 3.14159265f / 180.0f, p = a->game.pitch_deg * 3.14159265f / 180.0f;
+    const float fx = sinf(y) * cosf(p), fy = sinf(p), fz = -cosf(y) * cosf(p);
+    const float rx = cosf(y), rz = sinf(y);
+    const float sp = FLY_SPEED * (controls_held(c, BTN_FIRE) ? 4.0f : 1.0f) * dts;
+    const float f = -c->stick.out_y, s = c->stick.out_x;
+    a->fly[0] += (fx * f + rx * s) * sp;
+    a->fly[1] += fy * f * sp;
+    a->fly[2] += (fz * f + rz * s) * sp;
+    if (controls_held(c, BTN_JUMP)) a->fly[1] += FLY_CLIMB * dts;
+    if (controls_held(c, BTN_RELOAD)) a->fly[1] -= FLY_CLIMB * dts;
+    for (int k = 0; k < 3; k += 2) {
+        if (a->fly[k] < 0.0f) a->fly[k] = 0.0f;
+        if (a->fly[k] > 1000.0f) a->fly[k] = 1000.0f;
+    }
+    const float ground = world_height(&a->world, a->fly[0], a->fly[2]) + FLY_MIN_AGL;
+    if (a->fly[1] < ground) a->fly[1] = ground;
+    if (a->fly[1] > FLY_MAX_Y) a->fly[1] = FLY_MAX_Y;
 }
 
 /* Touch -> controls -> game input. Runs once per rendered frame. */
@@ -501,7 +540,16 @@ static void app_draw_overlay(App *a)
     info.map_line = a->map_line;
 #if SR_DEV_TOOLS
     info.submit_ms = a->sub_ms;
-    if (a->scene_m4) {
+    if (a->scene == SCENE_TERRAIN) {
+        StrBuf s;
+        sb_init(&s, a->scene_label, (int)sizeof a->scene_label);
+        sb_str(&s, "TERRAIN LOD0 "); sb_i32(&s, a->rend.terrain.last.lod0);
+        sb_str(&s, " POS ");        sb_i32(&s, (int32_t)a->fly[0]);
+        sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[1]);
+        sb_char(&s, ' ');            sb_i32(&s, (int32_t)a->fly[2]);
+        info.scene = a->scene_label;
+    }
+    if (a->scene == SCENE_M4) {
         StrBuf s;
         sb_init(&s, a->scene_label, (int)sizeof a->scene_label);
         sb_str(&s, "M4 LOAD ");  sb_i32(&s, a->m4p.load_pct);
@@ -562,8 +610,12 @@ static void app_frame(App *a)
     /* One batch for everything after the clears: scene quads, controls,
      * debug view and overlay -> a single draw call. */
     renderer_frame_begin(&a->rend);
+    int scene = SCENE_TERRAIN;
 #if SR_DEV_TOOLS
-    if (a->scene_m4 && a->rend.m4.ready) {
+    scene = a->scene;
+#endif
+#if SR_DEV_TOOLS
+    if (scene == SCENE_M4 && a->rend.m4.ready) {
         /* Player-driven test camera: look/FIRE-drag turn, stick walks
          * (relative to view), ADS zooms. */
         const float dts = (float)dt / 1.0e9f, yaw = a->game.yaw_deg * 3.14159265f / 180.0f;
@@ -583,7 +635,28 @@ static void app_frame(App *a)
         batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
     } else
 #endif
-    render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
+    if (scene == SCENE_M3) {
+        render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
+    } else {
+        app_fly(a, (float)dt / 1.0e9f);
+        TerrainView tv;
+        tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
+        tv.yaw_deg = a->game.yaw_deg;
+        tv.pitch_deg = a->game.pitch_deg;
+        tv.fov_deg = controls_held(&a->controls, BTN_ADS) ? 40.0f : VIEW_FOV_DEG;
+        tv.view_dist = TERRAIN_VIEW_DIST;
+        tv.lod0_dist = TERRAIN_LOD0_DIST;
+        tv.max_draws = TERRAIN_MAX_DRAWS;
+#if SR_DEV_TOOLS
+        const int64_t s0 = clock_thread_cpu_ns();
+#endif
+        terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height, a->rend.tex_ui, &a->rend.counters);
+#if SR_DEV_TOOLS
+        a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
+        a->sub_cpu_n++;
+#endif
+        batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
+    }
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
@@ -800,7 +873,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_gputime, "debug.sr.gputime");
     devprop_init(&a->prop_maptest, "debug.sr.maptest");
     devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
-    a->scene_m4 = 1;                       /* M4 build: calibration scene by default */
+    a->scene = SCENE_TERRAIN;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
 #endif
@@ -851,6 +924,7 @@ void android_main(struct android_app *android)
     /* No surface is current here (TERM_WINDOW released it), so GL objects are
      * not deleted one by one: destroying the context frees them all. */
     renderer_gl_lost(&a->rend);
+    world_geometry_release(&a->world);
 #if FEATURE_PERF_OVERLAY
     memstat_close(&a->mem);
 #endif

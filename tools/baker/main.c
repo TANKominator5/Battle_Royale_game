@@ -40,9 +40,13 @@ int main(int argc, char **argv)
     memset(&g_map, 0, sizeof g_map);
     g_map.seed = seed;
     heightmap_generate(&g_map);
+    heightmap_quantize(&g_map);
 
     MapStats st;
+    memset(&st, 0, sizeof st);
     heightmap_stats(&g_map, &st);
+    static TerrainMesh terrain;
+    if (do_full) terrain_mesh_build(&g_map, &terrain, &st);
     char line[256];
     stats_format(&g_map, &st, line, (int)sizeof line);
     printf("STATS %s\n", line);
@@ -53,8 +57,17 @@ int main(int argc, char **argv)
         printf("PREVIEW %s\n", preview_out);
     }
     if (do_full) {
+        static uint8_t hm[HM_N * HM_N * 2];
+        for (int i = 0; i < HM_N * HM_N; ++i) le_wr16(&hm[i * 2], g_map.hq[i]);
+        const OutSection sec[5] = {
+            { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
+            { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
+            { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
+            { MAPSEC_IB_TERRAIN, terrain.ib.size / 2u, 2, terrain.ib.size, terrain.ib.p },
+            { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
+        };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(&g_map, &st, out, &crc, &size);
+        const int r = mapfile_write(g_map.seed, sec, 5, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

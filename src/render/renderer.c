@@ -54,8 +54,15 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
     return errors == 0;
 }
 
+int renderer_terrain_init(Renderer *r, World *w, AAssetManager *am)
+{
+    if (r->terrain.ready) return 1;
+    return terrain_gl_init(&r->terrain, w, am);
+}
+
 void renderer_gl_lost(Renderer *r)
 {
+    terrain_gl_lost(&r->terrain);
     r->prog_ui = 0;
     r->tex_ui = 0;
     batch_gl_lost(&r->batch);

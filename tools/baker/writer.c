@@ -1,37 +1,17 @@
-/* Survive Royale baker - map.bin v1 writer (layout in shared/mapfile.h). */
+/* Survive Royale baker - map.bin container writer (layout in shared/mapfile.h). */
 #include <stdlib.h>
 #include <string.h>
 
 #include "baker.h"
 
-typedef struct Section {
-    uint32_t id, count, stride, size;
-    const uint8_t *data;
-} Section;
-
 static uint32_t align16(uint32_t v) { return (v + (MAPFILE_ALIGN - 1)) & ~(MAPFILE_ALIGN - 1); }
 
-int mapfile_write(const Map *m, const MapStats *s, const char *path, uint32_t *out_crc, uint32_t *out_size)
+int mapfile_write(uint64_t seed, const OutSection *sec, uint32_t nsec, const char *path,
+                  uint32_t *out_crc, uint32_t *out_size)
 {
-    /* Heightmap: metres -> u16 at 1/256 m, rounded, clamped. */
-    static uint8_t hm[HM_N * HM_N * 2];
-    for (int i = 0; i < HM_N * HM_N; ++i) {
-        double v = m->h[i] * (double)MAP_HEIGHT_UNITS + 0.5;
-        if (v < 0.0) v = 0.0;
-        if (v > 65535.0) v = 65535.0;
-        le_wr16(&hm[i * 2], (uint16_t)v);
-    }
-    char stats[256];
-    const int stats_len = stats_format(m, s, stats, (int)sizeof stats);
-
-    const Section sec[2] = {
-        { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
-        { MAPSEC_STATS, (uint32_t)stats_len, 1, (uint32_t)stats_len, (const uint8_t *)stats },
-    };
-    const uint32_t nsec = 2;
-
+    if (nsec == 0 || nsec > MAPFILE_MAX_SECTIONS) return 1;
     uint32_t off = align16(MAPFILE_HEADER_SIZE + nsec * MAPFILE_SECTION_SIZE);
-    uint32_t offsets[2];
+    uint32_t offsets[MAPFILE_MAX_SECTIONS];
     for (uint32_t i = 0; i < nsec; ++i) { offsets[i] = off; off = align16(off + sec[i].size); }
     const uint32_t file_size = off;
 
@@ -49,8 +29,8 @@ int mapfile_write(const Map *m, const MapStats *s, const char *path, uint32_t *o
     }
     le_wr32(buf + MH_MAGIC, MAPFILE_MAGIC);
     le_wr32(buf + MH_VERSION, MAPFILE_VERSION);
-    le_wr32(buf + MH_SEED_LO, (uint32_t)m->seed);
-    le_wr32(buf + MH_SEED_HI, (uint32_t)(m->seed >> 32));
+    le_wr32(buf + MH_SEED_LO, (uint32_t)seed);
+    le_wr32(buf + MH_SEED_HI, (uint32_t)(seed >> 32));
     le_wr32(buf + MH_MAP_SIZE_MM, MAP_SIZE_MM);
     le_wr32(buf + MH_HM_RES, MAP_HM_RES);
     le_wr32(buf + MH_CHUNK_COUNT, MAP_CHUNK_COUNT);

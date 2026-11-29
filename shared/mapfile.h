@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       1u
+#define MAPFILE_VERSION       2u           /* v2 (M6): + terrain chunks, VB, IB */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -60,9 +60,40 @@
 
 /* Section ids: values are frozen forever; new sections append new ids. */
 enum MapSectionId {
-    MAPSEC_HEIGHTMAP = 1,   /* u16[MAP_HM_RES^2], row-major (z rows, x columns) */
-    MAPSEC_STATS     = 15   /* ASCII baker stats line, informational */
+    MAPSEC_HEIGHTMAP  = 1,  /* u16[MAP_HM_RES^2], row-major (z rows, x columns) */
+    MAPSEC_CHUNKS     = 2,  /* MAP_CHUNK_COUNT^2 entries of MAP_CHUNK_ENTRY_SIZE (MC_* offsets) */
+    MAPSEC_VB_TERRAIN = 3,  /* terrain vertices, MAP_VERTEX_STRIDE bytes each */
+    MAPSEC_IB_TERRAIN = 4,  /* u16 indices, relative to each draw's first vertex */
+    MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
+
+/* ---- Terrain meshes (M6) --------------------------------------------------
+ * Vertex (12 bytes): int16 x, y, z, w(0) | u8 r, g, b, a.
+ *   x, z: chunk-local, MAP_POS_UNITS per metre (0..8000 for 62.5 m)
+ *   y:    absolute height, MAP_POS_UNITS per metre
+ *   rgb:  baked colour; a = detail-texture weight (0..255)
+ * Chunk c = cz * MAP_CHUNK_COUNT + cx has its origin at (cx, cz) * MAP_CHUNK_M.
+ * Each chunk has LOD0 (MAP_LOD0_QUADS^2 quads) and LOD1 (MAP_LOD1_QUADS^2),
+ * both with MAP_SKIRT_M deep skirts around the edge (crack hiding). */
+#define MAP_VERTEX_STRIDE     12u
+#define MAP_POS_UNITS         128.0f
+#define MAP_CHUNK_M           62.5f
+#define MAP_LOD0_QUADS        16u
+#define MAP_LOD1_QUADS        8u
+#define MAP_SKIRT_M           4.0f
+#define MAP_CHUNK_ENTRY_SIZE  64u
+/* Chunk entry byte offsets (u32): offsets are bytes within the VB/IB sections. */
+#define MC_LOD0_VB      0
+#define MC_LOD0_VCOUNT  4
+#define MC_LOD0_IB      8
+#define MC_LOD0_ICOUNT  12
+#define MC_LOD1_VB      16
+#define MC_LOD1_VCOUNT  20
+#define MC_LOD1_IB      24
+#define MC_LOD1_ICOUNT  28
+#define MC_MIN_Y        32   /* lowest y incl. skirts, MAP_POS_UNITS (signed in u32) */
+#define MC_MAX_Y        36
+/* 40..63 reserved, zero */
 
 /* RNG feature ids for per-feature streams (PLAN.md 6.1): frozen forever. */
 enum MapFeatureId {
