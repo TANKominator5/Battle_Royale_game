@@ -6,7 +6,7 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 - Lava A3: Android 5.1 / API 22, `low_ram=true`, 457 MB RAM, 4× Cortex-A7 at 1.3 GHz (NEON/VFPv4), **Mali-400 MP, OpenGL ES 2.0 only**, 854×480 landscape, **57.42 Hz** panel (17.415 ms), **touchscreen tracks only 2 fingers**: every gameplay action must work with ≤ 2 simultaneous touches.
 - ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
 - FPS targets: full = 57.4, locked fallback = 28.7. Never below 28 FPS (1% lows) in heavy scenes.
-- PSS ≤ 100 MB hard (target 60–80). APK ≤ 150 MB (target ≤ 10). Cold start ≤ 8 s. Map load ≤ 3 s.
+- PSS ≤ 100 MB hard (target 60–80). **map.bin ≤ 25 MB** (user, 2026-11-29). APK ≤ 150 MB (target ≤ 30, follows the map budget; map.bin is stored uncompressed). Cold start ≤ 8 s. Map load ≤ 3 s. Map geometry lives in GL buffers, which use system RAM on Mali-400: report graphics memory alongside PSS.
 - Per frame (budgets approved after M4, measured at 640×360; still hold at 720×405): typical scenes ≤ 12k tris / ≤ 60 draws; **heavy scenes (towns + combat) hard cap ≤ 18k tris / ≤ 90 draws**; our GPU work ≤ 8 ms (fence-timed); ≤ 4 shader programs; ≤ 3 textures (POT, ≤ 512²). Render at **720×405** (user choice at VC1); native 854×480 is rejected. Any further change needs user approval.
 
 ## Non-negotiable rules

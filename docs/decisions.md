@@ -18,3 +18,4 @@
 | 2026-11-29 | VC1 approved; default render size **720×405** (GPU 3.76 ms vs 3.31 ms at 640×360) | user (M8) |
 | 2026-11-29 | One camera only: third-person behind the player, no camera-mode option (shoulder offset kept as a config value) | user (M9) |
 | 2026-11-29 | Characters must look like proper people (not blocky) and be animated (run/walk/idle/jump/crouch/aim). Limb animation is removed from the cut list. Delivered in M15 (VC3) | user (M9 feedback) |
+| 2026-11-29 | map.bin budget raised to **≤ 25 MB** (was ≤ 8, hard 12); APK target follows to ≤ 30 MB (hard 150 unchanged). Graphics memory (GL buffers in system RAM) is reported alongside PSS | user (after M12) |

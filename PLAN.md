@@ -403,7 +403,7 @@ Little-endian; sections 16-byte aligned; static asserts in `shared/mapfile.h`.
 | GRID | {u16 first, u16 count}[1024] + u16 indices[] | ≈ 24 KB |
 | LOOT_PTS | {int16 xyz (1/16 m), u8 tier, cat, indoor, doorWp, u16 house} | ≈ 1.5 KB |
 | LANDING_PTS / FLIGHT_PATHS / ROAM_NODES / POIS / STATS | small fixed records | < 6 KB |
-| **Total** | | **≈ 5.7 MB** (budget ≤ 8, hard 12) |
+| **Total** | | **≈ 6 MB at M12** (budget **≤ 25 MB**, raised by the user on 2026-11-29; was ≤ 8, hard 12) |
 
 `props.bin` uses the same container with magic `BRPR`: meshes + detail ETC1/565 + UI LA88 + font metrics, ≈ 0.6 MB.
 
@@ -579,7 +579,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M10 | sites, coast/lake, roads, map v2, water/road stats + checks | 1,200 | load ≤ 1.5 s; 57 | roads, shore |
 | M11 | trees/rocks, merged LODs, contact patches | 900 | audit ≤ 11k / ≤ 40; 57 (1% ≥ 50); PSS ≤ 55 MB | forest look |
 | M12 | grid + colliders, player collision, raycast API | 900 | collision ≤ 0.3 ms; 100 rays ≤ 0.5 ms | no walking through objects |
-| M13 | houses, settlements, pads, AO, map v3, settlement checks | 1,400 | town ≤ 12k tris; 57 (1% ≥ 45); load ≤ 2 s; map ≤ 6 MB | enter houses |
+| M13 | houses, settlements, pads, AO, map v5, settlement checks | 1,400 | town ≤ 12k tris; 57 (1% ≥ 45); load ≤ 2 s; map ≤ 25 MB | enter houses |
 | M14 | compound, bunkers, walls, polish, whole-map audit — **VC2** | 1,100 | audit: all views ≤ 12k / ≤ 60; worst view ≥ 50 FPS | screenshot |
 | M14b | sweep → you pick → lock → verify → re-audit | 400 | load ≤ 2.5 s; cold start ≤ 5 s; PSS ≤ 60 MB; 57 / heavy ≥ 45; checksum identical across 2 rebakes | **pick the seed** |
 | M15 | proper soldier model (3 LODs), keyframed run/walk/idle/jump/crouch/aim animation, blob shadow, gear visuals — **VC3** | 1,100 | 7 soldiers: 57; ≤ 0.8 ms | screenshot |
@@ -599,7 +599,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M29 | lifecycle hardening, context loss, back, low memory, 30-min soak | 900 | 0 crashes; drift ≤ 1 MB; rebuild ≤ 2 s | calls, lock screen |
 | M30 | optional OpenSL ES audio | 700 | ≤ 0.5 ms; +≤ 3 MB | on/off builds |
 | M31 | full-match profiling + tuning | 500 | all section 3 budgets over 3 matches | 3 matches |
-| M32 | final visual pass, release build, size audit, acceptance — **VC6** | 500 | APK ≤ 10 MB; cold start ≤ 8 s (target 5); all acceptance criteria | final judgement |
+| M32 | final visual pass, release build, size audit, acceptance — **VC6** | 500 | APK ≤ 30 MB (map.bin ≤ 25 MB); cold start ≤ 8 s (target 5); all acceptance criteria | final judgement |
 
 ---
 
