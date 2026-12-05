@@ -24,3 +24,5 @@
 | 2026-11-29 | **Two-storey buildings with stairs**: walkable upper floors (standing on floor colliders, step-up stairs, falling off edges) | user (M13b) |
 | 2026-12-05 | M14 polish: the map is an island (every edge slopes to a beach and the sea); proposed by the assistant to fix the land edge ending in a cut | assistant; **kept by the user at VC2 (2026-12-06)** |
 | 2026-12-06 | VC2 approved. **Map locked to seed 48** (top of the 1–200 sweep, 169 PASS); `config/map_lock.txt`. The user plans minor map adjustments later: each generator change that alters the output is approved by the user first, then `scripts\lock_map.ps1 -Seed 48` re-locks | user (M14b) |
+| 2026-12-06 | After M14b: **fixed joystick** (no longer floats to the touch point) and **sprint lock** (drag the stick forward onto a LOCK target and release: hands-free sprint at 6.6 m/s, run stays 5.5 m/s; touching the stick ends it) | user |
+| 2026-12-06 | After M14b: **open door leaves are solid** for movement (the leaf at its current angle pushes characters off, also while swinging); shots and the camera still pass an open leaf | user |

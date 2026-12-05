@@ -496,6 +496,7 @@ static void app_update_input(App *a)
     const Controls *c = &a->controls;
     a->gin.move_x = c->stick.out_x;
     a->gin.move_y = c->stick.out_y;
+    a->gin.sprint = c->stick.sprint_lock;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
     /* Doors (M13b): OPEN / CLOSE appears next to the nearest door. */
     {
@@ -744,6 +745,7 @@ static void app_frame(App *a)
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
         game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
         a->world.coll_off = a->game.coll_off;
+        a->world.door_angle = a->game.door_angle;
         doors_step(&a->game, &a->world, (float)SIM_DT_NS / 1.0e9f);
         if (a->game.player_spawned)
             player_step(&a->game.player, &a->world, &a->gin, (float)SIM_DT_NS / 1.0e9f, a->game.yaw_deg);

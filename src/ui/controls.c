@@ -32,6 +32,8 @@ static void set_rect(UiButton *b, const char *label, float x, float y, float w, 
 void controls_init(Controls *c, int show_dev)
 {
     memset(c, 0, sizeof *c);
+    c->stick.base_x = c->stick.knob_x = CTRL_JOY_X;
+    c->stick.base_y = c->stick.knob_y = CTRL_JOY_Y;
     CIRCLE(&c->btn[BTN_FIRE],   "FIRE",   CTRL_FIRE);
     CIRCLE(&c->btn[BTN_ADS],    "ADS",    CTRL_ADS);
     CIRCLE(&c->btn[BTN_RELOAD], "R",      CTRL_RELOAD);
@@ -70,12 +72,25 @@ static int button_hit(const UiButton *b, float x, float y)
            y >= b->y - CTRL_HIT_SLACK && y <= b->y + b->h + CTRL_HIT_SLACK;
 }
 
-static int in_joy_zone(float x, float y)
+static int in_joy_grab(float x, float y)
 {
-    return x < CTRL_JOY_ZONE_X1 && y > CTRL_JOY_ZONE_Y0;
+    const float dx = x - CTRL_JOY_X, dy = y - CTRL_JOY_Y;
+    return dx * dx + dy * dy <= CTRL_JOY_GRAB_R * CTRL_JOY_GRAB_R;
 }
 
-static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static int on_lock_target(float x, float y)
+{
+    const float dx = x - CTRL_JOY_X, dy = y - (CTRL_JOY_Y - CTRL_SPRINT_LOCK_DY);
+    return dx * dx + dy * dy <= CTRL_SPRINT_LOCK_HIT_R * CTRL_SPRINT_LOCK_HIT_R;
+}
+
+static void stick_locked(Joystick *s)
+{
+    s->knob_x = s->base_x;
+    s->knob_y = s->base_y - CTRL_JOY_RADIUS;
+    s->out_x = 0.0f;
+    s->out_y = -1.0f;
+}
 
 static void stick_set_knob(Joystick *s, float x, float y)
 {
@@ -95,6 +110,9 @@ static void stick_set_knob(Joystick *s, float x, float y)
         s->out_x = dx / (mag * CTRL_JOY_RADIUS) * scaled;
         s->out_y = dy / (mag * CTRL_JOY_RADIUS) * scaled;
     }
+    /* Sprint-lock target: shown while pushed forward, armed while the finger is on it. */
+    s->lock_armed = (uint8_t)on_lock_target(x, y);
+    s->lock_shown = (uint8_t)(s->lock_armed || -s->out_y >= CTRL_SPRINT_LOCK_SHOW);
 }
 
 /* ---- Update --------------------------------------------------------------------- */
@@ -112,11 +130,10 @@ static void on_down(Controls *c, const TouchEvent *ev)
         }
         return;   /* a second finger on a held button is swallowed, never leaks to look */
     }
-    if (in_joy_zone(ev->x, ev->y)) {
+    if (in_joy_grab(ev->x, ev->y) || (c->stick.sprint_lock && on_lock_target(ev->x, ev->y))) {
         if (c->stick.owner == 0) {
             c->stick.owner = ev->serial;
-            c->stick.base_x = clampf(ev->x, CTRL_JOY_RADIUS, DISPLAY_REF_W - CTRL_JOY_RADIUS);
-            c->stick.base_y = clampf(ev->y, CTRL_JOY_RADIUS, DISPLAY_REF_H - CTRL_JOY_RADIUS);
+            c->stick.sprint_lock = 0;                   /* touching the stick ends the lock */
             stick_set_knob(&c->stick, ev->x, ev->y);
         }
         return;
@@ -143,7 +160,13 @@ static void on_up(Controls *c, const TouchEvent *ev)
     }
     if (c->stick.owner == ev->serial) {
         c->stick.owner = 0;
-        c->stick.out_x = c->stick.out_y = 0.0f;
+        c->stick.sprint_lock = (uint8_t)(c->stick.lock_armed || on_lock_target(ev->x, ev->y));
+        c->stick.lock_armed = c->stick.lock_shown = 0;
+        if (c->stick.sprint_lock) stick_locked(&c->stick);
+        else {
+            c->stick.knob_x = c->stick.base_x; c->stick.knob_y = c->stick.base_y;
+            c->stick.out_x = c->stick.out_y = 0.0f;
+        }
         return;
     }
     if (c->look.owner == ev->serial) {
@@ -195,6 +218,8 @@ void controls_reset(Controls *c)
     for (int i = 0; i < BTN_COUNT; ++i) c->btn[i].owner = 0;
     c->stick.owner = 0;
     c->stick.out_x = c->stick.out_y = 0.0f;
+    c->stick.sprint_lock = c->stick.lock_armed = c->stick.lock_shown = 0;
+    c->stick.knob_x = c->stick.base_x; c->stick.knob_y = c->stick.base_y;
     c->look.owner = 0;
     c->held_mask = 0;
 }
@@ -257,23 +282,28 @@ void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, c
     px.ts = (float)ts;
 
     if (viz) {
-        /* Zones: joystick (lower-left) and the look/joystick boundary. */
-        const float zx = CTRL_JOY_ZONE_X1 * px.kx, zy = CTRL_JOY_ZONE_Y0 * px.ky;
-        batch_outline(b, 0.0f, zy, zx, (float)h - zy, 1.0f, 0x7CDB7C90u);
-        batch_rect(b, zx, 0.0f, 1.0f, (float)h, 0x5BB8F290u);
+        /* Joystick grab circle. */
+        batch_shape(b, SHAPE_RING, CTRL_JOY_X * px.kx, CTRL_JOY_Y * px.ky, CTRL_JOY_GRAB_R * px.kx, 0x7CDB7C90u);
     }
 
     for (int i = 0; i < BTN_COUNT; ++i)
         if (c->btn[i].visible) draw_button(b, &px, &c->btn[i]);
 
-    /* Joystick: live base + knob, or a faint hint where it usually appears. */
+    /* Fixed joystick: base + knob (brighter while held or sprint-locked), and the
+     * sprint-lock target above it while pushed forward or locked. */
     const float jr = CTRL_JOY_RADIUS * px.kx;
-    if (c->stick.owner) {
-        batch_shape(b, SHAPE_RING, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, COL_EDGE);
-        batch_shape(b, SHAPE_DISC, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, COL_FILL);
-        batch_shape(b, SHAPE_DISC, c->stick.knob_x * px.kx, c->stick.knob_y * px.ky, jr * 0.45f, COL_FILL_HELD);
-    } else {
-        batch_shape(b, SHAPE_RING, CTRL_JOY_HINT_X * px.kx, CTRL_JOY_HINT_Y * px.ky, jr, 0xFFFFFF40u);
+    const int active = c->stick.owner != 0 || c->stick.sprint_lock;
+    batch_shape(b, SHAPE_DISC, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, active ? COL_FILL : 0xFFFFFF14u);
+    batch_shape(b, SHAPE_RING, c->stick.base_x * px.kx, c->stick.base_y * px.ky, jr, active ? COL_EDGE : 0xFFFFFF50u);
+    batch_shape(b, SHAPE_DISC, c->stick.knob_x * px.kx, c->stick.knob_y * px.ky, jr * 0.45f,
+                active ? COL_FILL_HELD : 0xFFFFFF40u);
+    if (c->stick.lock_shown || c->stick.sprint_lock) {
+        const float lx = CTRL_JOY_X * px.kx, ly = (CTRL_JOY_Y - CTRL_SPRINT_LOCK_DY) * px.ky;
+        const float lr = CTRL_SPRINT_LOCK_R * px.kx;
+        const int lit = c->stick.lock_armed || c->stick.sprint_lock;
+        batch_shape(b, SHAPE_DISC, lx, ly, lr, lit ? 0xF2C14EC0u : COL_FILL);
+        batch_shape(b, SHAPE_RING, lx, ly, lr, lit ? 0xF2C14EFFu : COL_EDGE);
+        draw_label(b, &px, CTRL_JOY_X, CTRL_JOY_Y - CTRL_SPRINT_LOCK_DY, "LOCK", NULL, lit ? 0x000000FFu : COL_TEXT);
     }
 
     if (!viz || !in) return;

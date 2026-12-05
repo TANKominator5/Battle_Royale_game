@@ -587,7 +587,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M16 | item tables, baked loot points, per-match roll, marker batch | 900 | 100 items: 57; ≤ 0.3 ms | markers |
 | M17 | pickup, inventory, capacity, equip/drop/swap, prompt | 900 | 0 mallocs per frame; ≤ 0.1 ms | pickup flow |
 | M18 | HUD v1 + baked font in props.bin | 900 | ≤ 2 draws / ≤ 600 tris / ≤ 0.6 ms; legible at 427×240 | readability |
-| M19 | final controls, thumb zones, inventory panel. **2-touch rule:** every action works with ≤ 2 fingers (left = move, right = look/fire; FIRE look-drags; ADS and other actions are taps; sprint = stick at its edge, not a held button) | 900 | targets ≥ 64 px; 57 | ergonomics |
+| M19 | final controls, thumb zones, inventory panel. **2-touch rule:** every action works with ≤ 2 fingers (left = move, right = look/fire; FIRE look-drags; ADS and other actions are taps; sprint = **sprint lock**: push the fixed stick forward onto the LOCK target and release; touching the stick ends it (user, after M14b), not a held button) | 900 | targets ≥ 64 px; 57 | ergonomics |
 | M20 | start screen, helicopter, flight path, Jump, auto-eject, flight checks; **high-altitude view budget** (LOD1-only terrain, larger draw cap; M7 found 25 visible chunks at 86 m) | 900 | 57 in flight | jump timing |
 | M21 | freefall, parachute, landing, camera — **VC4** | 800 | 57; no frame > 50 ms | screenshot |
 | M22 | 5 weapons, hitscan, fire rate, spread, recoil, reload, ADS, flash, tracer | 1,300 | full-auto: 57; ≤ 0.2 ms | weapon feel |

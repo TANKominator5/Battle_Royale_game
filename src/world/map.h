@@ -105,6 +105,7 @@ typedef struct World {
     int             ndoors;
     MapDoor         doors[MAP_MAX_DOORS];
     const uint8_t  *coll_off;    /* runtime (owned by the game): 1 = collider switched off (open door) */
+    const float    *door_angle;  /* runtime (owned by the game): leaf angle in degrees, 0 closed .. 90 open */
     float           road_km;
     float           water_pct;   /* heightmap samples below sea level */
     float           apron_min[2], apron_max[2];   /* xz extent of the sea apron (empty if none) */

@@ -91,6 +91,7 @@
 
 /* ---- Player + third-person camera (M9) ----------------------------------- */
 #define PLAYER_RUN_SPEED         5.5f   /* m/s at full stick */
+#define PLAYER_SPRINT_SPEED      6.6f   /* m/s while sprint-locked */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
 #define PLAYER_SLOPE_MAX_TAN     0.8391f /* tan(40 deg): steeper uphill steps are refused */
@@ -122,12 +123,15 @@
 /* Provisional until M19. Circles: centre x, y, radius. Rects: x, y, w, h.
  * Touch targets >= 64 px (7.2 mm at 226 ppi). */
 #define CTRL_HIT_SLACK           8.0f   /* extra hit radius / margin */
-#define CTRL_JOY_ZONE_X1         380.0f /* joystick: x < X1 and y > Y0 */
-#define CTRL_JOY_ZONE_Y0         180.0f
+#define CTRL_JOY_X               150.0f /* fixed joystick centre (user, after M14b) */
+#define CTRL_JOY_Y               370.0f
 #define CTRL_JOY_RADIUS          70.0f
+#define CTRL_JOY_GRAB_R          125.0f /* a touch this close to the centre takes the stick */
 #define CTRL_JOY_DEADZONE        0.12f
-#define CTRL_JOY_HINT_X          150.0f /* idle hint position */
-#define CTRL_JOY_HINT_Y          370.0f
+#define CTRL_SPRINT_LOCK_DY      165.0f /* sprint-lock target: this far above the stick centre */
+#define CTRL_SPRINT_LOCK_R       30.0f
+#define CTRL_SPRINT_LOCK_HIT_R   46.0f  /* release within this of the target to lock */
+#define CTRL_SPRINT_LOCK_SHOW    0.55f  /* target shown once the stick is pushed this far forward */
 #define CTRL_FIRE                752.0f, 318.0f, 52.0f
 #define CTRL_ADS                 640.0f, 250.0f, 36.0f
 #define CTRL_RELOAD              652.0f, 410.0f, 36.0f

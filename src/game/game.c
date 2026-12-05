@@ -148,8 +148,9 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     p->px = p->x; p->py = p->y; p->pz = p->z;
     const float yaw = yaw_deg * 3.14159265f / 180.0f;
     const float f = -in->move_y, s = in->move_x;                  /* stick up = forward */
-    const float vx = (sinf(yaw) * f + cosf(yaw) * s) * PLAYER_RUN_SPEED;
-    const float vz = (-cosf(yaw) * f + sinf(yaw) * s) * PLAYER_RUN_SPEED;
+    const float speed = in->sprint ? PLAYER_SPRINT_SPEED : PLAYER_RUN_SPEED;
+    const float vx = (sinf(yaw) * f + cosf(yaw) * s) * speed;
+    const float vz = (-cosf(yaw) * f + sinf(yaw) * s) * speed;
 
     /* Horizontal: full step, else slide along one axis, else stop. */
     p->blocked = 0;
@@ -349,6 +350,22 @@ static int collision_selftest(World *w)
     f += check(d > 21.0f, "open door: walk through (m)", d);
     world_raycast(w, o5, dz, 100.0f, MAP_COLL_SHOT, 1, &h);
     f += check(h.kind != RAY_HIT_COLLIDER, "open door: ray passes (kind)", (float)h.kind);
+    /* User request after M14b: the open leaf itself is solid. Hinge at (539.45, 600), leaf
+     * swung 90 deg to lie along +x (x 539.45..540.55): walking into its face stops, past its end passes. */
+    static float leaf_angle = 90.0f;
+    w->ndoors = 1;
+    memset(&w->doors[0], 0, sizeof w->doors[0]);
+    w->doors[0].hx = 539.45f; w->doors[0].hz = 600.0f; w->doors[0].y = 19.95f;
+    w->doors[0].w = 1.1f; w->doors[0].h = 2.1f;
+    w->doors[0].dir_closed = 3; w->doors[0].dir_open = 0; w->doors[0].coll = DOOR;
+    w->door_angle = &leaf_angle;
+    d = test_walk_x(w, 540.0f, &blocked);
+    f += check(blocked && fabsf((610.0f - d) - (600.0f + PLAYER_RADIUS_M + 0.5f * MAP_DOOR_THICK_M)) < 0.05f,
+               "open leaf: stop z (m)", 610.0f - d);
+    d = test_walk_x(w, 541.2f, &blocked);
+    f += check(d > 21.0f, "open leaf: pass its end (m)", d);
+    w->door_angle = NULL;
+    w->ndoors = 0;
     w->coll_off = NULL;
     w->colliders = NULL; w->ncolliders = 0;
     w->rgrid_first = w->rgrid_count = NULL;

@@ -3,8 +3,10 @@
  *
  * Ownership: a finger is claimed at touch-down by the first thing it hits,
  * in priority order: visible buttons (with CTRL_HIT_SLACK), then the
- * floating joystick zone (lower-left), then the look pad (everything else).
+ * fixed joystick (within CTRL_JOY_GRAB_R of its centre), then the look pad.
  * It stays with that owner until it lifts, even if it slides out of the zone.
+ * Sprint lock: push the stick forward, slide onto the lock target above it
+ * and release there; the stick then stays at full forward until touched again.
  *
  * Buttons react on PRESS (edge flags + masks), report held state, and can
  * also act as a look pad while held (FIRE: aim while shooting).
@@ -43,9 +45,12 @@ typedef struct UiButton {
 
 typedef struct Joystick {
     uint32_t owner;
-    float    base_x, base_y;
+    float    base_x, base_y;       /* fixed (CTRL_JOY_X/Y) */
     float    knob_x, knob_y;
     float    out_x, out_y;         /* -1..1 after deadzone */
+    uint8_t  sprint_lock;          /* locked: full forward, sprint speed */
+    uint8_t  lock_armed;           /* finger is on the lock target (release locks) */
+    uint8_t  lock_shown;           /* target visible (stick pushed forward) */
 } Joystick;
 
 typedef struct LookPad {

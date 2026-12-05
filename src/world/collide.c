@@ -52,6 +52,41 @@ static int cell_of(float v)
 
 /* ---- Character push-out --------------------------------------------------- */
 
+/* An opening or open door leaf (its closed blocker is switched off) is a thin
+ * wall from the hinge at the leaf's current angle: push the circle off it. */
+static int push_door_leaves(const World *w, float *px, float *pz, float feet_y, float height, float radius)
+{
+    if (!w->door_angle || !w->coll_off) return 0;
+    int pushed = 0;
+    const float rr = radius + 0.5f * MAP_DOOR_THICK_M;
+    for (int i = 0; i < w->ndoors; ++i) {
+        const MapDoor *d = &w->doors[i];
+        if (!w->coll_off[d->coll]) continue;                  /* closed: the baked blocker does it */
+        if (d->y + d->h <= feet_y + COLL_STEP_M || d->y >= feet_y + height) continue;
+        const float ex = *px - d->hx, ez = *pz - d->hz, reach = d->w + rr;
+        if (ex * ex + ez * ez > reach * reach) continue;
+        const float cx = d->dir_closed == 0 ? 1.0f : (d->dir_closed == 2 ? -1.0f : 0.0f);
+        const float cz = d->dir_closed == 1 ? 1.0f : (d->dir_closed == 3 ? -1.0f : 0.0f);
+        const float ox = d->dir_open == 0 ? 1.0f : (d->dir_open == 2 ? -1.0f : 0.0f);
+        const float oz = d->dir_open == 1 ? 1.0f : (d->dir_open == 3 ? -1.0f : 0.0f);
+        const float a = w->door_angle[i] * 3.14159265f / 180.0f, ca = cosf(a), sa = sinf(a);
+        const float ux = cx * ca + ox * sa, uz = cz * ca + oz * sa;
+        float t = ex * ux + ez * uz;
+        if (t < 0.0f) t = 0.0f;
+        if (t > d->w) t = d->w;
+        const float dx = ex - ux * t, dz = ez - uz * t, d2 = dx * dx + dz * dz;
+        if (d2 >= rr * rr) continue;
+        if (d2 < 1e-10f) {                                    /* on the leaf line: leave sideways */
+            *px += -uz * rr; *pz += ux * rr;
+        } else {
+            const float dd = sqrtf(d2), k = (rr - dd) / dd;
+            *px += dx * k; *pz += dz * k;
+        }
+        pushed = 1;
+    }
+    return pushed;
+}
+
 int collide_resolve(const World *w, float *px, float *pz, float feet_y, float height, float radius)
 {
     if (!w->ncolliders) return 0;
@@ -103,6 +138,7 @@ int collide_resolve(const World *w, float *px, float *pz, float feet_y, float he
                     }
                 }
             }
+        if (push_door_leaves(w, px, pz, feet_y, height, radius)) pushed = 1;
         if (!pushed) break;
         moved = 1;
     }
