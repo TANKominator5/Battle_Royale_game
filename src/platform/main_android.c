@@ -78,6 +78,7 @@ typedef struct App {
     Controls   controls;
     AnimState  panim;               /* player soldier animation (M15) */
     int        gear[3];             /* player helmet / vest / backpack level 0..3 */
+    int        armed;               /* player holds a weapon (rifle shown, low ready / aim); 0 until weapons exist */
     int        viz;                 /* touch debug view */
     int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
     int64_t    sim_cpu_acc_ns;      /* fixed-step simulation, per overlay window */
@@ -122,7 +123,7 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
-    DevProp  prop_dummies, prop_gear, prop_orbit;
+    DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed;
     float    cam_orbit;             /* dev: camera yaw offset around the player (look at the soldier) */
     int      ndummies;              /* dev: animated soldiers around a centre (M15 gate) */
     float    dum_c[3];
@@ -443,6 +444,7 @@ static void app_poll_devprops(App *a, int64_t now)
         LOGI("dummies -> %d", n);
     }
     if (devprop_changed(&a->prop_orbit, v)) a->cam_orbit = v[0] ? strtof(v, NULL) : 0.0f;   /* degrees */
+    if (devprop_changed(&a->prop_armed, v)) a->armed = v[0] ? atoi(v) != 0 : 0;   /* debug.sr.armed 1 */
     if (devprop_changed(&a->prop_gear, v) && v[0]) {       /* debug.sr.gear "h v b": levels 0..3 */
         char *q = NULL;
         a->gear[0] = (int)strtol(v, &q, 10);
@@ -671,7 +673,8 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     if (!sk->ready) return;
     if (draw_player) {
         AnimPose pose;
-        anim_pose(&a->panim, a->game.pitch_deg, ground_below(&a->world, feet[0], feet[1], feet[2]) - feet[1], &pose);
+        anim_pose(&a->panim, a->game.pitch_deg, ground_below(&a->world, feet[0], feet[1], feet[2]) - feet[1],
+                  a->armed, &pose);
         for (int k = 0; k < 3; ++k)
             if (a->gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
         anim_bones(&pose, sk, bones[n]);
@@ -687,7 +690,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         float p[3];
         for (int k = 0; k < 3; ++k) p[k] = a->dum_prev[i][k] + (a->dum_pos[i][k] - a->dum_prev[i][k]) * alpha;
         AnimPose pose;
-        anim_pose(&a->dum_anim[i], 0.0f, world_height(&a->world, p[0], p[2]) - p[1], &pose);
+        anim_pose(&a->dum_anim[i], 0.0f, world_height(&a->world, p[0], p[2]) - p[1], i != 0, &pose);
         const int h = i % 4, v = (i + 1) % 4, b = (i + 2) % 4;
         if (h == 0) pose.hidden |= 1u << ACT_HELMET;
         if (v == 0) pose.hidden |= 1u << ACT_VEST;
@@ -1254,6 +1257,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_dummies, "debug.sr.dummies");
     devprop_init(&a->prop_gear, "debug.sr.gear");
     devprop_init(&a->prop_orbit, "debug.sr.orbit");
+    devprop_init(&a->prop_armed, "debug.sr.armed");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

@@ -315,29 +315,33 @@ static void soldier(AMesh *m, const Lod *L)
         box(m, ACT_VEST, -0.150, 1.27, -0.160, -0.085, 1.38, -0.130, C_GEAR);                              /* radio */
         box(m, ACT_VEST, 0.015, 1.10, -0.162, 0.070, 1.20, -0.130, C_GEAR);                                /* middle */
     }
-    /* Arms (left = -X) and hands. */
+    /* Arms (left = -X) and hands. The upper arm reaches below the elbow pivot and the
+     * forearm above it, so a bent elbow closes on itself without a joint ball. */
     for (int sd = -1; sd <= 1; sd += 2) {
         const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
         const Ring up[] = {
-            { 1.15, sd * 0.215, 0.0, 0.043, 0.045, 2.0, C_JACKET }, { 1.30, sd * 0.207, 0.0, 0.051, 0.052, 2.0, C_JACKET },
-            { 1.40, sd * 0.197, 0.0, 0.058, 0.057, 2.0, C_JACKET }, { 1.45, sd * 0.190, 0.0, 0.052, 0.052, 2.0, C_JACKET },
+            { 1.125, sd * 0.216, 0.0, 0.037, 0.039, 2.0, C_JACKET }, { 1.20, sd * 0.213, 0.0, 0.042, 0.044, 2.0, C_JACKET },
+            { 1.32, sd * 0.205, 0.0, 0.049, 0.050, 2.0, C_JACKET }, { 1.41, sd * 0.195, 0.0, 0.054, 0.053, 2.0, C_JACKET },
+            { 1.465, sd * 0.180, 0.0, 0.046, 0.046, 2.0, C_JACKET },
         };
-        tube(m, ua, up, 4, L->limb, 0, 0, co);
-        if (!L->far) {
-            /* Rounded shoulder and elbow: they rotate with the arm and close the joint gaps. */
-            const double shc[3] = { sd * 0.190, 1.425, 0.0 }, shr[3] = { 0.064, 0.066, 0.064 };
-            ellipsoid(m, ua, shc, shr, L->detail ? 6 : 5, 3, 0.0, 3.14159265358979, C_JACKET, 0.0);
-            const double ec[3] = { sd * 0.215, 1.17, 0.0 }, er[3] = { 0.045, 0.047, 0.045 };
-            ellipsoid(m, fa, ec, er, 5, 2, 0.0, 3.14159265358979, C_JACKET, 0.0);
+        tube(m, ua, up, 5, L->limb, 1, L->far, co);
+        if (!L->far) {   /* shoulder cap, mostly inside the torso */
+            const double shc[3] = { sd * 0.184, 1.418, 0.0 }, shr[3] = { 0.054, 0.052, 0.053 };
+            ellipsoid(m, ua, shc, shr, 5, 3, 0.0, 3.14159265358979, C_JACKET, 0.0);
         }
         const Ring lo[] = {
-            { 0.92, sd * 0.224, 0.0, 0.032, 0.030, 2.0, C_GLOVE }, { 0.95, sd * 0.224, 0.0, 0.036, 0.033, 2.0, C_JACKET },
-            { 1.19, sd * 0.216, 0.0, 0.045, 0.045, 2.0, C_JACKET },
+            { 0.915, sd * 0.225, -0.002, 0.026, 0.024, 2.0, C_SKIN },   { 0.945, sd * 0.224, 0.0, 0.034, 0.032, 2.0, C_JACKET },
+            { 1.07, sd * 0.220, 0.0, 0.041, 0.040, 2.0, C_JACKET },     { 1.205, sd * 0.215, 0.0, 0.038, 0.039, 2.0, C_JACKET },
         };
-        tube(m, fa, lo, 3, L->limb, 0, 0, co);
+        tube(m, fa, lo, 4, L->limb, 0, 1, co);
         if (L->coarse) continue;
-        const double hc2[3] = { sd * 0.226, 0.865, -0.006 }, hr2[3] = { 0.026, 0.056, 0.040 };
-        ellipsoid(m, fa, hc2, hr2, L->detail ? 5 : 4, L->detail ? 3 : 2, 0.0, 3.14159265358979, C_GLOVE, 0.0);
+        /* Hand: flat palm with curled fingers, and a thumb in front. */
+        const double hc2[3] = { sd * 0.227, 0.862, -0.004 }, hr2[3] = { 0.021, 0.047, 0.036 };
+        ellipsoid(m, fa, hc2, hr2, L->detail ? 6 : 4, L->detail ? 4 : 2, 0.0, 3.14159265358979, C_SKIN, 0.0);
+        if (L->detail) {
+            const double tc[3] = { sd * 0.214, 0.876, -0.034 }, tr[3] = { 0.011, 0.024, 0.011 };
+            ellipsoid(m, fa, tc, tr, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);
+        }
     }
     /* Legs and boots. */
     for (int sd = -1; sd <= 1; sd += 2) {

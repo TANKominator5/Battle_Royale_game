@@ -128,7 +128,7 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     s->aim = approach(s->aim, in->aim ? 1.0f : 0.0f, 8.0f, dt);
 }
 
-void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, AnimPose *o)
+void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
 {
     memset(o, 0, sizeof *o);
     float (*r)[3] = o->rot;                      /* [part][0 yaw, 1 pitch, 2 roll] */
@@ -147,13 +147,22 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, AnimPose *o
     r[ACT_CHEST][0] = g.chest_yaw * amp + s->leg_yaw;               /* upper body keeps the facing */
     r[ACT_CHEST][1] = lerpf(0.8f * breath, g.chest_pitch, amp);
 
-    /* Arms: rifle held at low ready, a little swing from the gait. */
-    const float sw = 0.35f * amp;
-    /* Low ready (angles fitted so the rifle crosses the body, left hand near the fore-end). */
-    r[ACT_UARM_L][0] = -5.0f; r[ACT_UARM_L][1] = 40.0f + g.uaA * sw; r[ACT_UARM_L][2] = 15.0f;
-    r[ACT_FARM_L][0] = -45.0f; r[ACT_FARM_L][1] = 4.0f + (g.faA - 12.0f) * 0.2f * amp;
-    r[ACT_UARM_R][0] = 0.0f; r[ACT_UARM_R][1] = 5.0f + g.uaB * sw; r[ACT_UARM_R][2] = 5.0f;
-    r[ACT_FARM_R][0] = 35.0f; r[ACT_FARM_R][1] = 60.0f + (g.faB - 12.0f) * 0.2f * amp;
+    if (armed) {
+        /* Arms: rifle held at low ready, a little swing from the gait. */
+        const float sw = 0.35f * amp;
+        /* Low ready (angles fitted so the rifle crosses the body, left hand near the fore-end). */
+        r[ACT_UARM_L][0] = -5.0f; r[ACT_UARM_L][1] = 40.0f + g.uaA * sw; r[ACT_UARM_L][2] = 15.0f;
+        r[ACT_FARM_L][0] = -45.0f; r[ACT_FARM_L][1] = 4.0f + (g.faA - 12.0f) * 0.2f * amp;
+        r[ACT_UARM_R][0] = 0.0f; r[ACT_UARM_R][1] = 5.0f + g.uaB * sw; r[ACT_UARM_R][2] = 5.0f;
+        r[ACT_FARM_R][0] = 35.0f; r[ACT_FARM_R][1] = 60.0f + (g.faB - 12.0f) * 0.2f * amp;
+    } else {
+        /* Empty hands: arms hang a little away from the body and swing with the gait. */
+        o->hidden |= 1u << ACT_RIFLE;
+        r[ACT_UARM_L][1] = g.uaA * amp + 2.0f * breath; r[ACT_UARM_L][2] = -7.0f;
+        r[ACT_UARM_R][1] = g.uaB * amp - 2.0f * breath; r[ACT_UARM_R][2] = 7.0f;
+        r[ACT_FARM_L][1] = 10.0f + (g.faA - 10.0f) * amp;
+        r[ACT_FARM_R][1] = 10.0f + (g.faB - 10.0f) * amp;
+    }
 
     /* Crouch: hips drop, knees fold, chest leans. */
     if (s->crouch > 0.0f) {
@@ -179,7 +188,7 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, AnimPose *o
         o->root_y -= 0.10f * l;
     }
     /* Aim: rifle to the shoulder, arms and head follow the camera pitch. */
-    if (s->aim > 0.0f) {
+    if (armed && s->aim > 0.0f) {
         const float a = s->aim, pitch = aim_pitch * 0.85f;
         /* Fitted: right wrist at the chest, rifle level and straight ahead. */
         r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, a);

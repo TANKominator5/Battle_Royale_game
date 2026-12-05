@@ -56,8 +56,9 @@ void anim_init(AnimState *s, float yaw_deg);
 void anim_step(AnimState *s, const AnimInput *in, float dt);
 
 /* aim_pitch: camera pitch in degrees (arms and head follow it while aiming).
- * ground_dy: ground height minus feet height, metres (<= 0 in the air). */
-void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, AnimPose *out);
+ * ground_dy: ground height minus feet height, metres (<= 0 in the air).
+ * armed: rifle in hand (low ready / aim); unarmed: rifle hidden, arms swing freely. */
+void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *out);
 
 /* 3x4 row-major matrix per part (12 floats), model units, for the P1 shader. */
 void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12]);
