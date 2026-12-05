@@ -68,6 +68,7 @@ int main(int argc, char **argv)
     pads_apply(&g_map);             /* 5a: pads first so roads route over them */
     roads_build(&g_map);            /* 4 */
     roads_carve(&g_map);            /* 5b */
+    farms_place(&g_map);            /* lone farms near roads (own pads) */
     settlements_place(&g_map);      /* 6 */
     house_pads(&g_map);
     heightmap_quantize(&g_map);
@@ -83,6 +84,8 @@ int main(int argc, char **argv)
         else ++st.compound;
     }
     st.houses = g_map.nhouses;
+    for (int i = 0; i < g_map.nsites; ++i) st.farms += g_map.sites[i].type == MAP_SITE_FARM;
+    for (int i = 0; i < g_map.nhouses; ++i) st.two_storey += k_btypes[g_map.houses[i].type].storeys > 1;
     st.houses_town_min = 999;
     for (int i = 0; i < g_map.nsites; ++i) {
         if (g_map.sites[i].type != MAP_SITE_TOWN) continue;
@@ -106,8 +109,11 @@ int main(int argc, char **argv)
     }
     static TerrainMesh terrain;
     static Bytes apron, coll, grid;
+    static DoorRec doors[MAP_MAX_DOORS];
+    int ndoors = 0;
     uint32_t apron_v = 0, ncoll = 0, nidx = 0;
-    colliders_build(&g_map, &coll, &ncoll, &grid, &nidx, &st);   /* 11 */
+    colliders_build(&g_map, &coll, &ncoll, &grid, &nidx, &st, doors, &ndoors);   /* 11 */
+    st.doors = ndoors;
     if (do_full) {
         terrain_light(&g_map);       /* 9 */
         terrain_mesh_build(&g_map, &terrain, &st);   /* 10 */
@@ -171,10 +177,26 @@ int main(int argc, char **argv)
             e[MHO_SITE] = (uint8_t)h->site;
             e[MHO_HALF_W] = (uint8_t)(h->w * 0.5 * 4.0 + 0.5);
             e[MHO_HALF_D] = (uint8_t)(h->d * 0.5 * 4.0 + 0.5);
+            e[MHO_FLAGS] = (uint8_t)((k_btypes[h->type].storeys > 1 ? 1 : 0) | (h->wall_style << 4) | (h->roof_style << 6));
             le_wr16(e + MHO_DOOR_X, (uint16_t)(h->door_x * 16.0 + 0.5));
             le_wr16(e + MHO_DOOR_Z, (uint16_t)(h->door_z * 16.0 + 0.5));
         }
-        const OutSection sec[11] = {
+        static uint8_t door_bytes[MAP_MAX_DOORS * MAP_DOOR_SIZE];
+        memset(door_bytes, 0, sizeof door_bytes);
+        for (int i = 0; i < ndoors; ++i) {
+            const DoorRec *d = &doors[i];
+            uint8_t *e = door_bytes + i * MAP_DOOR_SIZE;
+            le_wr32(e + MDR_HINGE_X, (uint32_t)(int32_t)(d->hx * MAP_POS_UNITS + (d->hx >= 0 ? 0.5 : -0.5)));
+            le_wr32(e + MDR_HINGE_Z, (uint32_t)(int32_t)(d->hz * MAP_POS_UNITS + (d->hz >= 0 ? 0.5 : -0.5)));
+            le_wr16(e + MDR_Y, (uint16_t)(int16_t)(d->y * MAP_POS_UNITS + 0.5));
+            le_wr16(e + MDR_W, (uint16_t)(d->w * MAP_POS_UNITS + 0.5));
+            le_wr16(e + MDR_H, (uint16_t)(d->h * MAP_POS_UNITS + 0.5));
+            e[MDR_DIR_CLOSED] = (uint8_t)d->dir_closed;
+            e[MDR_DIR_OPEN] = (uint8_t)d->dir_open;
+            le_wr16(e + MDR_HOUSE, (uint16_t)d->house);
+            le_wr16(e + MDR_COLL, (uint16_t)d->coll);
+        }
+        const OutSection sec[12] = {
             { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
             { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
             { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
@@ -185,10 +207,11 @@ int main(int argc, char **argv)
             { MAPSEC_COLLIDERS, ncoll, MAP_COLLIDER_SIZE, coll.size, coll.p },
             { MAPSEC_GRID, nidx, 0, grid.size, grid.p },
             { MAPSEC_HOUSES, (uint32_t)g_map.nhouses, MAP_HOUSE_SIZE, (uint32_t)g_map.nhouses * MAP_HOUSE_SIZE, houses },
+            { MAPSEC_DOORS, (uint32_t)ndoors, MAP_DOOR_SIZE, (uint32_t)ndoors * MAP_DOOR_SIZE, door_bytes },
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 11, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 12, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

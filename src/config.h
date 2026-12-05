@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m13"
+#define GAME_VERSION  "0.0.1-m13b"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -71,7 +71,7 @@
 #define DEV_LOAD_STEP_COUNT      3
 
 /* ---- World / view (M6) ---------------------------------------------------- */
-#define NEAR_PLANE_M             0.5f
+#define NEAR_PLANE_M             0.2f   /* close to walls indoors without slicing them (24-bit depth: ~2 cm at 250 m) */
 #define FAR_PLANE_M              250.0f
 #define FOG_START_M              60.0f
 #define FOG_END_M                240.0f
@@ -106,9 +106,11 @@
 #define CAM_ADS_FOV_DEG          45.0f
 #define CAM_GROUND_PAD_M         0.25f  /* camera stays this far above the terrain */
 #define CAM_WALL_PAD_M           0.25f  /* camera stops this far in front of CAMERA colliders */
+#define CAM_HIDE_PLAYER_M        0.8f   /* hide the character when the camera is this close to its head */
 #define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
 #define PLAYER_HEIGHT_M          1.80f
 #define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
+#define PLAYER_STEP_DOWN_M       0.45f  /* snap down stairs up to this; more is a fall (M13b) */
 #define COLL_RAY_MAX_SLOPE       1.2f   /* terrain ray march assumes no steeper ground (seed max 0.91) */
 #define RAY_TEST_MAX_M           400.0f /* dev FIRE ray readout */
 
@@ -137,6 +139,7 @@
 #define CTRL_PICKUP              400.0f, 240.0f, 170.0f, 64.0f
 #define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
+#define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f

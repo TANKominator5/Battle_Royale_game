@@ -16,6 +16,7 @@
  */
 #include <android_native_app_glue.h>
 #include <android/configuration.h>
+#include <android/window.h>
 #include <sys/system_properties.h>
 
 #include <math.h>
@@ -496,6 +497,19 @@ static void app_update_input(App *a)
     a->gin.move_x = c->stick.out_x;
     a->gin.move_y = c->stick.out_y;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+    /* Doors (M13b): OPEN / CLOSE appears next to the nearest door. */
+    {
+        const Player *pl = &a->game.player;
+        const int door = a->game.player_spawned ? door_nearest(&a->game, &a->world, pl->x, pl->y, pl->z) : -1;
+        UiButton *ob = &a->controls.btn[BTN_OPEN];
+        if (controls_pressed(c, BTN_OPEN) && door >= 0) door_toggle(&a->game, &a->world, door);
+        ob->visible = (uint8_t)(door >= 0);
+        if (door >= 0) {
+            const char *lbl = a->game.door_open[door] ? "CLOSE" : "OPEN";
+            strncpy(ob->label, lbl, sizeof ob->label - 1);
+            ob->label[sizeof ob->label - 1] = '\0';
+        }
+    }
 #if SR_DEV_TOOLS
     if (controls_pressed(c, BTN_FIRE)) a->fire_ray_pending = 1;    /* dev ray readout (M12) */
 #endif
@@ -575,12 +589,15 @@ static void app_fire_ray(App *a, const float cam[3])
         if (h.kind == RAY_HIT_TERRAIN) sb_str(&s, " GROUND");
         else {
             const Collider *c = &a->world.colliders[h.collider];
-            sb_str(&s, c->type == MAP_COLL_BOX ? " WALL" : (c->y1 - c->y0 > 3.0f ? " TREE" : " ROCK"));
+            sb_str(&s, (c->flags & MAP_COLL_DOOR) ? " DOOR" : ((c->flags & MAP_COLL_FLOOR) ? " FLOOR" :
+                       (c->type == MAP_COLL_BOX ? " WALL" : (c->y1 - c->y0 > 3.0f ? " TREE" : " ROCK"))));
         }
     }
-    sb_str(&s, " ");
-    sb_fixed(&s, ms, 3);
-    sb_str(&s, "MS");
+    (void)ms;
+    sb_str(&s, " C");                                   /* camera position (debugging indoor views) */
+    sb_fixed(&s, cam[0], 1); sb_char(&s, ' ');
+    sb_fixed(&s, cam[1], 1); sb_char(&s, ' ');
+    sb_fixed(&s, cam[2], 1);
 }
 
 /* Dev: ray + collision benchmark (thread CPU; this clock ticks at ~30.5 us, so
@@ -726,6 +743,8 @@ static void app_frame(App *a)
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
         game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
+        a->world.coll_off = a->game.coll_off;
+        doors_step(&a->game, &a->world, (float)SIM_DT_NS / 1.0e9f);
         if (a->game.player_spawned)
             player_step(&a->game.player, &a->world, &a->gin, (float)SIM_DT_NS / 1.0e9f, a->game.yaw_deg);
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
@@ -808,9 +827,16 @@ static void app_frame(App *a)
 #endif
         terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
                        a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
-        if (player_view)
+        /* The character is hidden when walls push the camera into it (tight rooms). */
+        int draw_player = player_view;
+        if (player_view) {
+            const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
+            if (hx * hx + hy * hy + hz * hz < CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M) draw_player = 0;
+        }
+        if (draw_player)
             terrain_draw_mesh(&a->rend.terrain, &a->rend.player_mesh, &tv.vp, tv.cam, feet, a->game.yaw_deg,
                               &a->rend.counters);
+        doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
@@ -1008,6 +1034,8 @@ void android_main(struct android_app *android)
     memset(a, 0, sizeof *a);
     a->android = android;
     a->t_start_ns = clock_now_ns();
+    /* A player can stand still for long stretches (hiding, aiming): never let the screen time out. */
+    ANativeActivity_setWindowFlags(android->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
     a->res_index = RES_DEFAULT_INDEX;
     a->res_w = k_ladder[RES_DEFAULT_INDEX][0];
     a->res_h = k_ladder[RES_DEFAULT_INDEX][1];

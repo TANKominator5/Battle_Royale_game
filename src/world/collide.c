@@ -15,10 +15,13 @@
 static uint16_t s_stamp[MAP_MAX_COLLIDERS];
 static uint16_t s_query;
 
+static uint16_t s_gstamp[MAP_MAX_HOUSES];               /* building groups, same query counter */
+
 static uint16_t next_query(void)
 {
     if (++s_query == 0) {                               /* wrapped: clear the stamps */
         memset(s_stamp, 0, sizeof s_stamp);
+        memset(s_gstamp, 0, sizeof s_gstamp);
         s_query = 1;
     }
     return s_query;
@@ -66,7 +69,7 @@ int collide_resolve(const World *w, float *px, float *pz, float feet_y, float he
                     if (s_stamp[i] == q) continue;
                     s_stamp[i] = q;
                     const Collider *c = &w->colliders[i];
-                    if (!(c->flags & MAP_COLL_MOVE)) continue;
+                    if (!(c->flags & MAP_COLL_MOVE) || (w->coll_off && w->coll_off[i])) continue;
                     if (c->y1 <= feet_y + COLL_STEP_M || c->y0 >= feet_y + height) continue;
                     if (c->type == MAP_COLL_CYL) {
                         const float dx = *px - c->cx, dz = *pz - c->cz, rr = c->r + radius, d2 = dx * dx + dz * dz;
@@ -104,6 +107,21 @@ int collide_resolve(const World *w, float *px, float *pz, float feet_y, float he
         moved = 1;
     }
     return moved;
+}
+
+float collide_floor_top(const World *w, float x, float z, float limit)
+{
+    float best = -1e9f;
+    if (!w->ncolliders) return best;
+    const int cell = cell_of(z) * GRID_N + cell_of(x);
+    const uint16_t *idx = w->grid_idx + w->grid_first[cell];
+    const float m = 0.15f;                               /* stand on an edge with the centre just off it */
+    for (uint32_t k = 0; k < w->grid_count[cell]; ++k) {
+        const Collider *c = &w->colliders[idx[k]];
+        if (!(c->flags & MAP_COLL_FLOOR) || c->y1 > limit || c->y1 <= best) continue;
+        if (x >= c->x0 - m && x <= c->x1 + m && z >= c->z0 - m && z <= c->z1 + m) best = c->y1;
+    }
+    return best;
 }
 
 /* ---- Ray vs collider ------------------------------------------------------- */
@@ -166,14 +184,74 @@ static int ray_cyl(const Collider *c, const float o[3], const float d[3], float 
     return 1;
 }
 
+typedef struct RayCtx {
+    const World *w;
+    const float *o, *d;
+    float ux, uz, max_t;
+    int vertical;
+    unsigned flags;
+    uint16_t q;
+    RayHit *hit;
+} RayCtx;
+
+/* Quick rejection: does the ray's xz line miss the bounding circle, or is it behind? */
+static inline int line_misses(const RayCtx *r, float cx, float cz, float rb)
+{
+    if (r->vertical) return 0;
+    const float ex = cx - r->o[0], ez = cz - r->o[2];
+    const float perp = ex * r->uz - ez * r->ux, along = ex * r->ux + ez * r->uz;
+    return perp > rb || perp < -rb || along < -rb;
+}
+
+/* Exact test of collider i (after the quick rejection). */
+static void ray_full(const RayCtx *r, uint16_t i)
+{
+    const Collider *c = &r->w->colliders[i];
+    if (r->w->coll_off && r->w->coll_off[i]) return;
+    if (s_stamp[i] == r->q) return;
+    s_stamp[i] = r->q;
+    float th, n[3];
+    RayHit *hit = r->hit;
+    const float lim = hit->kind ? hit->t : r->max_t;
+    const int got = c->type == MAP_COLL_CYL ? ray_cyl(c, r->o, r->d, lim, &th, n) : ray_box(c, r->o, r->d, lim, &th, n);
+    if (got && (!hit->kind || th < hit->t)) {
+        hit->kind = RAY_HIT_COLLIDER;
+        hit->t = th;
+        hit->collider = (int)i;
+        hit->normal[0] = n[0]; hit->normal[1] = n[1]; hit->normal[2] = n[2];
+    }
+}
+
+/* Does the segment [0, lim] touch the box (origin inside counts)? */
+static int seg_box(const float *b, const float o[3], const float d[3], float lim)
+{
+    float t0 = 0.0f, t1 = lim;
+    for (int k = 0; k < 3; ++k) {
+        if (fabsf(d[k]) < 1e-9f) {
+            if (o[k] < b[k] || o[k] > b[3 + k]) return 0;
+            continue;
+        }
+        const float inv = 1.0f / d[k];
+        float a = (b[k] - o[k]) * inv, c = (b[3 + k] - o[k]) * inv;
+        if (a > c) { const float t = a; a = c; c = t; }
+        if (a > t0) t0 = a;
+        if (c < t1) t1 = c;
+        if (t0 > t1) return 0;
+    }
+    return 1;
+}
+
 static void ray_colliders(const World *w, const float o[3], const float d[3], float max_t, unsigned flags, RayHit *hit)
 {
     if (!w->ncolliders || !flags || !w->rgrid_first) return;
-    const uint16_t q = next_query();
+    RayCtx r;
+    r.w = w; r.o = o; r.d = d; r.max_t = max_t; r.flags = flags; r.hit = hit;
+    r.q = next_query();
     /* xz direction for the cheap rejection (perpendicular distance to the ray line). */
     const float hor = sqrtf(d[0] * d[0] + d[2] * d[2]);
-    const int vertical = hor < 1e-6f;
-    const float ux = vertical ? 0.0f : d[0] / hor, uz = vertical ? 0.0f : d[2] / hor;
+    r.vertical = hor < 1e-6f;
+    r.ux = r.vertical ? 0.0f : d[0] / hor;
+    r.uz = r.vertical ? 0.0f : d[2] / hor;
     /* Clip the ray to the grid square [0, 1000]^2. */
     float t = 0.0f, t_end = max_t;
     for (int k = 0; k < 3; k += 2) {
@@ -197,27 +275,24 @@ static void ray_colliders(const World *w, const float o[3], const float d[3], fl
     float tz = fabsf(d[2]) > 1e-9f ? ((float)(cz + (step_z > 0)) * RCELL_M - o[2]) / d[2] : inf;
     for (;;) {
         const int cell = cz * WORLD_RGRID_N + cx;
-        const uint16_t *idx = w->rgrid_idx + w->rgrid_first[cell];
-        for (uint32_t k = 0; k < w->rgrid_count[cell]; ++k) {
-            const uint16_t i = idx[k];
-            const Collider *c = &w->colliders[i];
-            if (!(c->flags & flags)) continue;
-            if (!vertical) {                                   /* line misses the bounding circle? */
-                const float ex = c->cx - o[0], ez = c->cz - o[2];
-                const float perp = ex * uz - ez * ux, along = ex * ux + ez * uz;
-                if (perp > c->rb || perp < -c->rb || along < -c->rb) continue;
+        const RayEntry *ent = w->rgrid_ent + w->rgrid_first[cell];
+        const uint32_t cnt = w->rgrid_count[cell];
+        for (uint32_t k = 0; k < cnt; ++k) {
+            const RayEntry *e = &ent[k];
+            if (!(e->flags & flags) || line_misses(&r, e->cx, e->cz, e->rb)) continue;
+            if (e->idx & 0x8000u) {                            /* a building: its box first */
+                const uint16_t g = (uint16_t)(e->idx & 0x7FFFu);
+                if (s_gstamp[g] == r.q) continue;
+                s_gstamp[g] = r.q;
+                if (!seg_box(&w->group_box[g * 6u], o, d, hit->kind ? hit->t : max_t)) continue;
+                const uint16_t f0 = w->group_first[g], n = w->group_count[g];
+                for (uint16_t i = 0; i < n; ++i) {
+                    const Collider *c = &w->colliders[f0 + i];
+                    if ((c->flags & flags) && !line_misses(&r, c->cx, c->cz, c->rb)) ray_full(&r, (uint16_t)(f0 + i));
+                }
+                continue;
             }
-            if (s_stamp[i] == q) continue;
-            s_stamp[i] = q;
-            float th, n[3];
-            const float lim = hit->kind ? hit->t : max_t;
-            const int got = c->type == MAP_COLL_CYL ? ray_cyl(c, o, d, lim, &th, n) : ray_box(c, o, d, lim, &th, n);
-            if (got && (!hit->kind || th < hit->t)) {
-                hit->kind = RAY_HIT_COLLIDER;
-                hit->t = th;
-                hit->collider = (int)i;
-                hit->normal[0] = n[0]; hit->normal[1] = n[1]; hit->normal[2] = n[2];
-            }
+            ray_full(&r, e->idx);
         }
         const float t_exit = tx < tz ? tx : tz;
         if (hit->kind && hit->t <= t_exit) return;       /* nothing later can be nearer */
@@ -368,36 +443,70 @@ int world_raycast(const World *w, const float o[3], const float d[3], float max_
 
 /* ---- Grid builders --------------------------------------------------------- */
 
-static int build_grid(const Collider *c, uint32_t n, int cells_n, uint16_t *first, uint16_t *count, uint16_t *idx,
-                      uint32_t idx_cap)
+static int build_grid(const Collider *c, uint32_t n, int cells_n, const int16_t *grp, const float *gbox, int ng,
+                      uint16_t *first, uint16_t *count, uint16_t *idx, uint32_t idx_cap)
 {
     const float cell_m = 1000.0f / (float)cells_n;
     const int cells = cells_n * cells_n;
     memset(count, 0, sizeof(uint16_t) * (size_t)cells);
 #define CELL(v) ((int)((v) / cell_m) < 0 ? 0 : ((int)((v) / cell_m) >= cells_n ? cells_n - 1 : (int)((v) / cell_m)))
-    for (uint32_t i = 0; i < n; ++i)
-        for (int cz = CELL(c[i].z0); cz <= CELL(c[i].z1); ++cz)
-            for (int cx = CELL(c[i].x0); cx <= CELL(c[i].x1); ++cx) count[cz * cells_n + cx]++;
-    uint32_t acc = 0;
-    for (int k = 0; k < cells; ++k) { first[k] = (uint16_t)acc; acc += count[k]; count[k] = 0; }
-    if (acc > idx_cap || acc > 65535u) return -1;
-    for (uint32_t i = 0; i < n; ++i)
-        for (int cz = CELL(c[i].z0); cz <= CELL(c[i].z1); ++cz)
-            for (int cx = CELL(c[i].x0); cx <= CELL(c[i].x1); ++cx) {
-                const int k = cz * cells_n + cx;
-                idx[first[k] + count[k]++] = (uint16_t)i;
-            }
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 1) {
+            uint32_t acc = 0;
+            for (int k = 0; k < cells; ++k) { first[k] = (uint16_t)acc; acc += count[k]; count[k] = 0; }
+            if (acc > idx_cap || acc > 65535u) return -1;
+        }
+        for (uint32_t i = 0; i < n; ++i) {
+            if (grp && grp[i] >= 0) continue;                 /* listed through its building */
+            for (int cz = CELL(c[i].z0); cz <= CELL(c[i].z1); ++cz)
+                for (int cx = CELL(c[i].x0); cx <= CELL(c[i].x1); ++cx) {
+                    const int k = cz * cells_n + cx;
+                    if (pass == 1) idx[first[k] + count[k]] = (uint16_t)i;
+                    count[k]++;
+                }
+        }
+        for (int g = 0; g < ng; ++g) {
+            const float *b = &gbox[g * 6];
+            for (int cz = CELL(b[2]); cz <= CELL(b[5]); ++cz)
+                for (int cx = CELL(b[0]); cx <= CELL(b[3]); ++cx) {
+                    const int k = cz * cells_n + cx;
+                    if (pass == 1) idx[first[k] + count[k]] = (uint16_t)(0x8000u | (unsigned)g);
+                    count[k]++;
+                }
+        }
+    }
 #undef CELL
-    return (int)acc;
+    uint32_t total = 0;
+    for (int k = 0; k < cells; ++k) total += count[k];
+    return (int)total;
 }
 
 int collide_build_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx, uint32_t idx_cap)
 {
-    return build_grid(c, n, GRID_N, first, count, idx, idx_cap);
+    return build_grid(c, n, GRID_N, NULL, NULL, 0, first, count, idx, idx_cap);
 }
 
-int collide_build_ray_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx,
-                           uint32_t idx_cap)
+int collide_build_ray_grid(const Collider *c, uint32_t n, const int16_t *coll_group, const float *group_box,
+                           int ngroups, uint16_t *first, uint16_t *count, uint16_t *idx_scratch, RayEntry *ent,
+                           uint32_t cap)
 {
-    return build_grid(c, n, WORLD_RGRID_N, first, count, idx, idx_cap);
+    const int total = build_grid(c, n, WORLD_RGRID_N, coll_group, group_box, ngroups, first, count, idx_scratch, cap);
+    if (total < 0) return total;
+    for (int k = 0; k < total; ++k) {
+        const uint16_t e = idx_scratch[k];
+        RayEntry *r = &ent[k];
+        r->idx = e;
+        if (e & 0x8000u) {
+            const int g = e & 0x7FFF;
+            const float *b = &group_box[g * 6];
+            const float hx = 0.5f * (b[3] - b[0]), hz = 0.5f * (b[5] - b[2]);
+            r->cx = 0.5f * (b[0] + b[3]); r->cz = 0.5f * (b[2] + b[5]);
+            r->rb = sqrtf(hx * hx + hz * hz);
+            r->flags = 0;
+            for (uint32_t i = 0; i < n; ++i) if (coll_group && coll_group[i] == g) r->flags |= c[i].flags;
+        } else {
+            r->cx = c[e].cx; r->cz = c[e].cz; r->rb = c[e].rb; r->flags = c[e].flags;
+        }
+    }
+    return total;
 }

@@ -50,6 +50,7 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
 #endif
 
     if (!sky_gl_init(&r->sky)) LOGE("sky init failed");
+    if (!doors_gl_init(&r->doors)) LOGE("doors init failed");
 
     r->ready = 1;
     const int errors = gl_check_errors("renderer_gl_init");
@@ -69,6 +70,7 @@ void renderer_gl_lost(Renderer *r)
 {
     terrain_gl_lost(&r->terrain);
     sky_gl_lost(&r->sky);
+    doors_gl_lost(&r->doors);
     detail_tex_lost(&r->detail);
     props_mesh_lost(&r->player_mesh);
     r->prog_ui = 0;
@@ -84,6 +86,7 @@ void renderer_gl_shutdown(Renderer *r)
 {
     if (r->ready) {
         batch_gl_shutdown(&r->batch);
+        doors_gl_shutdown(&r->doors);
         glDeleteTextures(1, &r->tex_ui);
         glDeleteProgram(r->prog_ui);
     }

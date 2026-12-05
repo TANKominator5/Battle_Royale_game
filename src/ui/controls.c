@@ -40,10 +40,12 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_SLOT1],    "1",      CTRL_SLOT1);
     RECT(&c->btn[BTN_SLOT2],    "2",      CTRL_SLOT2);
     RECT(&c->btn[BTN_PICKUP],   "PICK UP", CTRL_PICKUP);
+    RECT(&c->btn[BTN_OPEN],     "OPEN",    CTRL_OPEN);
     RECT(&c->btn[BTN_BAG],      "BAG",    CTRL_BAG);
     RECT(&c->btn[BTN_PAUSE],    "II",     CTRL_PAUSE);
     c->btn[BTN_FIRE].look_drag = 1;
     c->btn[BTN_PICKUP].visible = 0;           /* contextual: shown when loot is near (M17) */
+    c->btn[BTN_OPEN].visible = 0;             /* contextual: shown next to a door (M13b) */
 
     static const char *const dev_labels[4] = { "RES", "PACE", "LOAD", "VIZ" };
     for (int i = 0; i < 4; ++i) {

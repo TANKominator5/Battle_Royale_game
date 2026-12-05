@@ -53,24 +53,40 @@ typedef struct Rock {
     uint32_t salt;                 /* per-rock vertex jitter (hash, no RNG draws) */
 } Rock;
 
-#define HOUSE_WALL_H    3.0        /* floor to ceiling */
-#define HOUSE_WALL_T    0.25
-#define HOUSE_SINK      0.3        /* walls go this far below the floor */
-#define HOUSE_DOOR_W    1.1
-#define HOUSE_DOOR_H    2.1
-#define HOUSE_WIN_W     1.0
-#define HOUSE_WIN_SILL  1.0
-#define HOUSE_WIN_TOP   2.0
-#define HOUSE_EAVES     0.4        /* roof overhang over the front/back walls */
+#define HOUSE_WALL_T    0.25       /* outer walls */
+#define HOUSE_PART_T    0.15       /* interior partition */
+#define HOUSE_SINK      0.3        /* ground-floor walls go this far below the floor */
+#define HOUSE_SLAB_T    0.2        /* upper floor slab */
+#define HOUSE_EAVES     0.4        /* roof overhang over the eaves walls */
 #define HOUSE_GABLE_OVER 0.3       /* roof overhang over the gable walls */
-#define HOUSE_RISE      0.45       /* roof rise per metre of half depth */
+#define HOUSE_RISE      0.45       /* roof rise per metre of half span */
+#define HOUSE_PARAPET   0.6        /* flat roofs */
+#define STAIR_STEPS     12
+#define STAIR_RUN       0.28
+#define STAIR_W         1.0
+
+enum { ROOF_GABLE_X = 0, ROOF_GABLE_Z = 1, ROOF_FLAT = 2 };     /* ridge along local x / z */
+enum { MAT_PLASTER = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_CONCRETE = 3 };
+enum { OPEN_WINDOW = 0, OPEN_DOOR = 1, OPEN_GAP = 2 };            /* door = hinged leaf; gap = no leaf */
+
+typedef struct OpenDef { double f, width, v0, v1; int kind; } OpenDef;   /* centre at f * wall length */
+typedef struct BType {
+    const char *name;
+    double   w, d, h;              /* footprint (w along the front, local x), storey height */
+    int      storeys, roof, mat, stairs;
+    double   partition_x;          /* interior wall along z at this local x (0 = none) */
+    int      nopen[2][4];          /* [storey][front, back, left, right] */
+    OpenDef  open[2][4][3];
+} BType;
+extern const BType k_btypes[MAP_HOUSE_TYPES];
 
 typedef struct House {
     double   x, z, y;              /* centre, floor */
-    double   w, d;                 /* unrotated: w along the front wall (local X), d local Z */
+    double   w, d;                 /* unrotated footprint */
     int      type, rot, site;
-    double   door_x, door_z;       /* waypoint 1.5 m outside the door */
-    double   var;                  /* plaster tint 0.94..1.06 */
+    int      wall_style, roof_style;
+    double   door_x, door_z;       /* waypoint 1.5 m outside the main door */
+    double   var;                  /* tint 0.94..1.06 */
 } House;
 
 /* House-local (x right along the front, z back; front wall at -d/2) -> world. */
@@ -90,15 +106,12 @@ static inline void house_half(const House *h, int with_roof, double *hx, double 
     if (h->rot & 1) { *hx = b; *hz = a; } else { *hx = a; *hz = b; }
 }
 
-/* One wall in house-local coords: outer face from a to b, outward normal n,
- * optional opening (u along the wall from a, v height above the floor). */
-typedef struct HouseWall {
-    double ax, az, bx, bz, nx, nz, len;
-    int    open;                   /* 0 none, 1 door, 2 window */
-    double u0, u1, v0, v1;
-} HouseWall;
-void house_walls(const House *h, HouseWall w[4]);
-int  wall_solids(const HouseWall *w, double out[4][4]);   /* solid rects {u0,u1,v0,v1}; v from -HOUSE_SINK */
+/* Baked door record (written to MAPSEC_DOORS). */
+typedef struct DoorRec {
+    double   hx, hz, y, w, h;      /* hinge (world), bottom, leaf size */
+    int      dir_closed, dir_open, house;
+    uint32_t coll;
+} DoorRec;
 
 typedef struct Map {
     uint64_t seed;
@@ -144,7 +157,7 @@ typedef struct MapStats {
     double   audit_x, audit_z, audit_yaw;
     uint32_t audit_alt_tris, audit_alt_draws;   /* at helicopter altitude (M20 budget) */
     uint32_t colliders, grid_indices, grid_cell_max;
-    int      houses, houses_town_min, houses_town_max;
+    int      houses, houses_town_min, houses_town_max, farms, doors, two_storey;
     double   pad_slope_max_pct;
     int      unreachable_sites, unreachable_doors;
     uint32_t house_tris_lod0, house_tris_lod1;
@@ -186,11 +199,15 @@ void roads_build(Map *m);                            /* stage 4: MST + 1 loop, A
 void pads_apply(Map *m);                             /* stage 5a: flatten site pads (before road routing) */
 void roads_carve(Map *m);                            /* stage 5b: carve road bands, paint shoulders */
 void roads_measure(Map *m, MapStats *s);             /* after quantize: grade on the final heights */
-void settlements_place(Map *m);                      /* stage 6: houses around town centres */
-void house_pads(Map *m);                             /* flatten under each house */
+void farms_place(Map *m);                            /* lone farms (after roads): new MAP_SITE_FARM sites */
+void settlements_place(Map *m);                      /* stage 6: buildings in towns and farms */
+void house_pads(Map *m);                             /* flatten under each building */
 void reach_check(const Map *m, MapStats *s);         /* walkable flood fill: sites + doors */
 uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
                     double *ymin, double *ymax);
+/* Appends the colliders of every building (walls, partitions, floors, stairs,
+ * roofs, door blockers) and fills the door records. */
+void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors);
 void statics_place(Map *m);                          /* stage 8: pines + rocks (after quantize) */
 void statics_contact(Map *m);                        /* contact patches -> m->contact */
 /* Appends the statics of chunk (cx, cz) at one LOD to a chunk mesh being built
@@ -212,7 +229,8 @@ void mesh_player_build(Bytes *out, uint32_t *vcount);
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);
-void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s);
+void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s,
+                     DoorRec *doors, int *ndoors);
 
 typedef struct OutSection { uint32_t id, count, stride, size; const uint8_t *data; } OutSection;
 /* Writes the map.bin container. Returns 0 on success. */

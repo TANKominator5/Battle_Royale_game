@@ -37,17 +37,30 @@ void camera_third_person(CameraView *c, const World *w, const float t[3], float 
     }
     if (ok < 0.15f) ok = 0.15f;
     for (int k = 0; k < 3; ++k) c->pos[k] = pivot[k] + (want[k] - pivot[k]) * ok;
-    /* Walls / buildings (CAMERA colliders; thin trunks do not pull the camera in). */
+    /* Walls / buildings (CAMERA colliders; thin trunks do not pull the camera in).
+     * 1) A wall close on the right shrinks the shoulder offset (otherwise the
+     *    camera would sit inside a side wall and see through it).
+     * 2) From that shoulder point, cast back to the camera and stop in front of
+     *    the first wall, floor or roof. */
     {
-        const float dx = c->pos[0] - pivot[0], dy = c->pos[1] - pivot[1], dz = c->pos[2] - pivot[2];
+        RayHit hit;
+        float side_eff = side;
+        const float rdir[3] = { rx, 0.0f, rz };
+        if (side > 0.0f && world_raycast(w, pivot, rdir, side + CAM_WALL_PAD_M, MAP_COLL_CAMERA, 0, &hit)) {
+            side_eff = hit.t - CAM_WALL_PAD_M;
+            if (side_eff < 0.0f) side_eff = 0.0f;
+        }
+        const float sh[3] = { pivot[0] + rx * side_eff, pivot[1], pivot[2] + rz * side_eff };
+        const float tgt[3] = { c->pos[0] - rx * (side - side_eff) * ok, c->pos[1], c->pos[2] - rz * (side - side_eff) * ok };
+        const float dx = tgt[0] - sh[0], dy = tgt[1] - sh[1], dz = tgt[2] - sh[2];
         const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+        for (int k = 0; k < 3; ++k) c->pos[k] = tgt[k];
         if (len > 0.01f) {
             const float dir[3] = { dx / len, dy / len, dz / len };
-            RayHit hit;
-            if (world_raycast(w, pivot, dir, len, MAP_COLL_CAMERA, 0, &hit)) {
+            if (world_raycast(w, sh, dir, len, MAP_COLL_CAMERA, 0, &hit)) {
                 float tw = hit.t - CAM_WALL_PAD_M;
-                if (tw < 0.3f) tw = 0.3f;
-                for (int k = 0; k < 3; ++k) c->pos[k] = pivot[k] + dir[k] * tw;
+                if (tw < 0.15f) tw = 0.15f;
+                for (int k = 0; k < 3; ++k) c->pos[k] = sh[k] + dir[k] * tw;
                 ok = tw / (back > 0.01f ? back : 1.0f);
             }
         }

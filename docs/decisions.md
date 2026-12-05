@@ -19,3 +19,7 @@
 | 2026-11-29 | One camera only: third-person behind the player, no camera-mode option (shoulder offset kept as a config value) | user (M9) |
 | 2026-11-29 | Characters must look like proper people (not blocky) and be animated (run/walk/idle/jump/crouch/aim). Limb animation is removed from the cut list. Delivered in M15 (VC3) | user (M9 feedback) |
 | 2026-11-29 | map.bin budget raised to **≤ 25 MB** (was ≤ 8, hard 12); APK target follows to ≤ 30 MB (hard 150 unchanged). Graphics memory (GL buffers in system RAM) is reported alongside PSS | user (after M12) |
+| 2026-11-29 | After M13: towns need variety and density like the genre. **M13b** reworks settlements: 6 original building types with colour variants, towns of 10–16 buildings in clusters along the roads + lone farms, ~90 buildings total | user |
+| 2026-11-29 | **Openable doors**: hinged door leaves, OPEN button near a door, closed doors block movement and shots; bots will open them (AI milestones) | user (M13b) |
+| 2026-11-29 | **Two-storey buildings with stairs**: walkable upper floors (standing on floor colliders, step-up stairs, falling off edges) | user (M13b) |
+

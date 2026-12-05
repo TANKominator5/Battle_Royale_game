@@ -37,6 +37,10 @@ typedef struct RayHit {
 int  world_raycast(const World *w, const float o[3], const float d[3], float max_t, unsigned flags, int terrain,
                    RayHit *hit);
 
+/* Highest walkable FLOOR top under (x, z) that is not above `limit`
+ * (upper floors, stair steps). Returns -1e9 if there is none. */
+float collide_floor_top(const World *w, float x, float z, float limit);
+
 /* Pushes a character cylinder out of MOVE colliders. Returns 1 if moved. */
 int  collide_resolve(const World *w, float *x, float *z, float feet_y, float height, float radius);
 
@@ -49,9 +53,13 @@ void collide_block_max(const uint16_t *heights, float *out_max, float *out_slope
 int  collide_build_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx,
                         uint32_t idx_cap);
 /* Same for the fine ray grid (WORLD_RGRID_N^2 cells). Derived acceleration
- * data only: the colliders themselves are baked. */
-int  collide_build_ray_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx,
-                            uint32_t idx_cap);
+ * data only: the colliders themselves are baked. With groups (coll_group[i]
+ * = building index or -1), a building enters the grid once by its box
+ * (entry 0x8000 | group) and a ray tests its pieces only when it enters that
+ * box. coll_group may be NULL (every collider listed on its own). */
+int  collide_build_ray_grid(const Collider *c, uint32_t n, const int16_t *coll_group, const float *group_box,
+                            int ngroups, uint16_t *first, uint16_t *count, uint16_t *idx_scratch, RayEntry *ent,
+                            uint32_t cap);
 
 /* Fills the derived fields of a collider from its bounds. */
 void collider_finish(Collider *c);

@@ -27,6 +27,9 @@ typedef struct Player {
     uint8_t  blocked;              /* last step refused (slope / water / edge) */
 } Player;
 
+#define DOOR_SPEED_DEG   300.0f  /* swing speed */
+#define DOOR_REACH_M     1.8f    /* OPEN button appears within this distance */
+
 typedef struct GameState {
     float    bar_x, bar_x_prev;    /* 0..1 of screen width (left edge) */
     float    bar_dir;
@@ -37,6 +40,10 @@ typedef struct GameState {
     uint32_t ticks;
     Player   player;
     int      player_spawned;
+    /* Doors (M13b): 0 = closed .. 90 = open; colliders switched off while not closed. */
+    float    door_angle[MAP_MAX_DOORS];
+    uint8_t  door_open[MAP_MAX_DOORS];
+    uint8_t  coll_off[MAP_MAX_COLLIDERS];
 } GameState;
 
 void game_reset(GameState *g);
@@ -44,6 +51,14 @@ void game_step(GameState *g, float dt_s, const GameInput *in);
 void game_apply_look(GameState *g, float dx_ref, float dy_ref);
 
 void player_spawn(Player *p, const World *w);
+
+/* Doors: animate and switch blockers; nearest door within reach (-1 if none);
+ * toggle (refused while the player stands in the doorway). */
+void doors_step(GameState *g, const World *w, float dt_s);
+int  door_nearest(const GameState *g, const World *w, float x, float y, float z);
+int  door_toggle(GameState *g, const World *w, int door);
+/* Leaf geometry at an angle: unit vector from the hinge along the leaf. */
+void door_leaf_dir(const MapDoor *d, float angle_deg, float *dx, float *dz);
 void player_step(Player *p, const World *w, const GameInput *in, float dt_s, float yaw_deg);
 
 /* Dev: walks the real player_step up synthetic ramps (30 deg must climb,

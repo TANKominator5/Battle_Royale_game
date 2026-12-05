@@ -38,6 +38,72 @@ void game_step(GameState *g, float dt_s, const GameInput *in)
     g->ticks++;
 }
 
+/* ---- Doors (M13b) ------------------------------------------------------------ */
+
+static void dir_vec(int code, float *x, float *z)
+{
+    *x = code == 0 ? 1.0f : (code == 2 ? -1.0f : 0.0f);
+    *z = code == 1 ? 1.0f : (code == 3 ? -1.0f : 0.0f);
+}
+
+void door_leaf_dir(const MapDoor *d, float angle_deg, float *dx, float *dz)
+{
+    float cx, cz, ox, oz;
+    dir_vec(d->dir_closed, &cx, &cz);
+    dir_vec(d->dir_open, &ox, &oz);
+    const float a = angle_deg * 3.14159265f / 180.0f, c = cosf(a), s = sinf(a);
+    *dx = cx * c + ox * s;
+    *dz = cz * c + oz * s;
+}
+
+static void door_centre(const MapDoor *d, float *x, float *z)
+{
+    float cx, cz;
+    dir_vec(d->dir_closed, &cx, &cz);
+    *x = d->hx + cx * d->w * 0.5f;
+    *z = d->hz + cz * d->w * 0.5f;
+}
+
+void doors_step(GameState *g, const World *w, float dt)
+{
+    for (int i = 0; i < w->ndoors; ++i) {
+        const float target = g->door_open[i] ? 90.0f : 0.0f, stepd = DOOR_SPEED_DEG * dt;
+        float *a = &g->door_angle[i];
+        if (*a < target) { *a += stepd; if (*a > target) *a = target; }
+        else if (*a > target) { *a -= stepd; if (*a < target) *a = target; }
+        g->coll_off[w->doors[i].coll] = (uint8_t)(*a > 2.0f);
+    }
+}
+
+int door_nearest(const GameState *g, const World *w, float x, float y, float z)
+{
+    (void)g;
+    int best = -1;
+    float bd = DOOR_REACH_M * DOOR_REACH_M;
+    for (int i = 0; i < w->ndoors; ++i) {
+        const MapDoor *d = &w->doors[i];
+        if (y < d->y - 1.0f || y > d->y + 1.5f) continue;
+        float cx, cz;
+        door_centre(d, &cx, &cz);
+        const float dx = cx - x, dz = cz - z, d2 = dx * dx + dz * dz;
+        if (d2 < bd) { bd = d2; best = i; }
+    }
+    return best;
+}
+
+int door_toggle(GameState *g, const World *w, int i)
+{
+    if (i < 0 || i >= w->ndoors) return 0;
+    if (g->door_open[i]) {                                /* closing: not onto the player */
+        float cx, cz;
+        door_centre(&w->doors[i], &cx, &cz);
+        const float dx = g->player.x - cx, dz = g->player.z - cz;
+        if (dx * dx + dz * dz < 0.85f * 0.85f) return 0;
+    }
+    g->door_open[i] = (uint8_t)!g->door_open[i];
+    return 1;
+}
+
 /* ---- Player (M9) ----------------------------------------------------------- */
 
 static int on_map(float x, float z) { return x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f; }
@@ -104,9 +170,13 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
         if (step_ok(w, p, cx, cz)) { p->x = cx; p->z = cz; }
     }
 
-    /* Vertical: ground snap, jump, gravity. */
-    const float ground = world_height(w, p->x, p->z);
+    /* Vertical: ground = terrain or the highest floor / stair step within step height (M13b);
+     * walking off an edge (more than a step down) starts a fall. */
+    float ground = world_height(w, p->x, p->z);
+    const float floor_top = collide_floor_top(w, p->x, p->z, p->y + COLL_STEP_M);
+    if (floor_top > ground) ground = floor_top;
     if (p->on_ground && in->jump_pressed) { p->vy = PLAYER_JUMP_V; p->on_ground = 0; }
+    if (p->on_ground && ground < p->y - PLAYER_STEP_DOWN_M) { p->on_ground = 0; p->vy = 0.0f; }
     if (p->on_ground) {
         p->y = ground;
     } else {
@@ -166,6 +236,26 @@ static float test_walk_x(const World *w, float x0, int *blocked)
 
 static float test_walk(const World *w, int *blocked) { return test_walk_x(w, 500.0f, blocked); }
 
+/* Walks forward (-Z) for 6 s from (x0, 610) tracking the highest feet height and the final one
+ * (long enough to climb, cross the landing and finish the fall). */
+static void test_walk_track(const World *w, float x0, float *max_y, float *end_y)
+{
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = x0; p.z = p.pz = 610.0f;
+    p.y = p.py = world_height(w, p.x, p.z);
+    p.on_ground = 1;
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.move_y = -1.0f;
+    *max_y = p.y;
+    for (int i = 0; i < 360; ++i) {
+        player_step(&p, w, &in, 1.0f / 60.0f, 0.0f);
+        if (p.y > *max_y) *max_y = p.y;
+    }
+    *end_y = p.y;
+}
+
 static int check(int ok, const char *what, float v)
 {
     LOGI("player selftest  %-34s %8.2f -> %s", what, v, ok ? "PASS" : "FAIL");
@@ -175,9 +265,12 @@ static int check(int ok, const char *what, float v)
 /* Collision + raycasts on flat ground (20 m) with a trunk, a wall and a low rock. */
 static int collision_selftest(World *w)
 {
-    static Collider c[3];
-    static uint16_t first[MAP_GRID_COUNT * MAP_GRID_COUNT], count[MAP_GRID_COUNT * MAP_GRID_COUNT], idx[64];
-    static uint16_t rfirst[WORLD_RGRID_N * WORLD_RGRID_N], rcount[WORLD_RGRID_N * WORLD_RGRID_N], ridx[64];
+    enum { NC = 17, STEP0 = 3, SLAB = 15, DOOR = 16 };
+    static Collider c[NC];
+    static uint16_t first[MAP_GRID_COUNT * MAP_GRID_COUNT], count[MAP_GRID_COUNT * MAP_GRID_COUNT], idx[128];
+    static uint16_t rfirst[WORLD_RGRID_N * WORLD_RGRID_N], rcount[WORLD_RGRID_N * WORLD_RGRID_N], ridx[128];
+    static RayEntry rent[128];
+    static uint8_t off[NC];
     static float block_max[WORLD_BLOCK_N * WORLD_BLOCK_N], block_slope[WORLD_BLOCK_N * WORLD_BLOCK_N];
     memset(c, 0, sizeof c);
     /* trunk r 0.4 at (500, 600) */
@@ -189,13 +282,29 @@ static int collision_selftest(World *w)
     /* low rock (top 0.3 m above ground) at (470, 600) */
     c[2].x0 = 469.5f; c[2].x1 = 470.5f; c[2].z0 = 599.5f; c[2].z1 = 600.5f; c[2].y0 = 19.8f; c[2].y1 = 20.3f;
     c[2].type = MAP_COLL_CYL; c[2].flags = MAP_COLL_MOVE | MAP_COLL_SHOT;
-    for (int i = 0; i < 3; ++i) collider_finish(&c[i]);
-    const int n = collide_build_grid(c, 3, first, count, idx, 64);
+    /* stairs at x 519.5..520.5 rising towards -z from z 600 (12 x 0.25 m), landing slab to z 590 */
+    for (int i = 0; i < 12; ++i) {
+        Collider *s = &c[STEP0 + i];
+        s->x0 = 519.5f; s->x1 = 520.5f; s->z0 = 600.0f - (float)(i + 1) * 0.28f; s->z1 = 600.0f - (float)i * 0.28f;
+        s->y0 = 20.0f; s->y1 = 20.0f + (float)(i + 1) * 0.25f;
+        s->type = MAP_COLL_BOX; s->flags = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR;
+    }
+    c[SLAB].x0 = 519.5f; c[SLAB].x1 = 520.5f; c[SLAB].z0 = 590.0f; c[SLAB].z1 = 600.0f - 12.0f * 0.28f;
+    c[SLAB].y0 = 22.8f; c[SLAB].y1 = 23.0f; c[SLAB].type = MAP_COLL_BOX;
+    c[SLAB].flags = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_FLOOR;
+    /* door blocker at x 539.45..540.55, z 599.9..600.1 */
+    c[DOOR].x0 = 539.45f; c[DOOR].x1 = 540.55f; c[DOOR].z0 = 599.9f; c[DOOR].z1 = 600.1f; c[DOOR].y0 = 19.95f;
+    c[DOOR].y1 = 22.05f; c[DOOR].type = MAP_COLL_BOX;
+    c[DOOR].flags = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_DOOR;
+    for (int i = 0; i < NC; ++i) collider_finish(&c[i]);
+    memset(off, 0, sizeof off);
+    const int n = collide_build_grid(c, NC, first, count, idx, 128);
     collide_block_max(w->heights, block_max, block_slope);
-    w->colliders = c; w->ncolliders = 3;
+    w->colliders = c; w->ncolliders = NC;
+    w->coll_off = off;
     w->grid_first = first; w->grid_count = count; w->grid_idx = idx; w->grid_nidx = (uint32_t)n;
-    collide_build_ray_grid(c, 3, rfirst, rcount, ridx, 64);
-    w->rgrid_first = rfirst; w->rgrid_count = rcount; w->rgrid_idx = ridx;
+    collide_build_ray_grid(c, NC, NULL, NULL, 0, rfirst, rcount, ridx, rent, 128);
+    w->rgrid_first = rfirst; w->rgrid_count = rcount; w->rgrid_ent = rent;
     w->block_max = block_max;
     w->block_slope = block_slope;
 
@@ -223,8 +332,27 @@ static int collision_selftest(World *w)
     const float l = sqrtf(1.0f + 0.01f), dd[3] = { 1.0f / l, -0.1f / l, 0.0f };
     world_raycast(w, o4, dd, 100.0f, MAP_COLL_SHOT, 1, &h);
     f += check(h.kind == RAY_HIT_TERRAIN && fabsf(h.t - 10.05f) < 0.05f, "ray shallow -> ground at 10.05 m", h.t);
+
+    /* M13b: stairs up to the landing, then off its far edge (fall back to the ground). */
+    float top_y = 0.0f, end_y = 0.0f;
+    test_walk_track(w, 520.0f, &top_y, &end_y);
+    f += check(top_y > 22.95f && top_y < 23.05f, "stairs: reached the landing (y)", top_y);
+    f += check(end_y > 19.95f && end_y < 20.05f, "stairs: fell off the far edge (y)", end_y);
+    /* M13b: a closed door blocks, an open one (blocker switched off) lets you through. */
+    d = test_walk_x(w, 540.0f, &blocked);
+    f += check(blocked && fabsf((610.0f - d) - (600.1f + PLAYER_RADIUS_M)) < 0.05f, "closed door: stop z (m)", 610.0f - d);
+    const float o5[3] = { 540.0f, 21.0f, 620.0f };
+    world_raycast(w, o5, dz, 100.0f, MAP_COLL_SHOT, 1, &h);
+    f += check(h.kind == RAY_HIT_COLLIDER && h.collider == DOOR, "closed door: ray hits the door (m)", h.t);
+    off[DOOR] = 1;
+    d = test_walk_x(w, 540.0f, &blocked);
+    f += check(d > 21.0f, "open door: walk through (m)", d);
+    world_raycast(w, o5, dz, 100.0f, MAP_COLL_SHOT, 1, &h);
+    f += check(h.kind != RAY_HIT_COLLIDER, "open door: ray passes (kind)", (float)h.kind);
+    w->coll_off = NULL;
     w->colliders = NULL; w->ncolliders = 0;
-    w->rgrid_first = w->rgrid_count = w->rgrid_idx = NULL;
+    w->rgrid_first = w->rgrid_count = NULL;
+    w->rgrid_ent = NULL;
     return f;
 }
 

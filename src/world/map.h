@@ -43,6 +43,13 @@ typedef struct ChunkInfo {
     float    min_x, max_x, min_z, max_z;   /* exact geometry extent, chunk-local metres (v5) */
 } ChunkInfo;
 
+typedef struct MapDoor {
+    float    hx, hz, y;          /* hinge (world), bottom of the leaf */
+    float    w, h;               /* leaf size */
+    uint8_t  dir_closed, dir_open;   /* 0 +X, 1 +Z, 2 -X, 3 -Z */
+    uint16_t house, coll;        /* owning building, MAP_COLL_DOOR collider */
+} MapDoor;
+
 typedef struct MapHouse {
     float    x, z, y;            /* centre, floor */
     float    half_w, half_d;     /* unrotated */
@@ -60,6 +67,14 @@ typedef struct Collider {
 } Collider;
 
 #define WORLD_BLOCK_N    64      /* terrain max-height blocks per side (8 x 8 heightmap steps) */
+
+/* Ray grid entry: what the quick rejection needs, packed per cell so a ray
+ * reads contiguous memory (M13b). idx bit 15 = building group. */
+typedef struct RayEntry {
+    float    cx, cz, rb;         /* xz centre, xz bounding radius */
+    uint16_t idx;                /* collider index, or 0x8000 | group */
+    uint16_t flags;              /* collider flags (group: union of its pieces) */
+} RayEntry;
 #define WORLD_RGRID_N    64      /* ray grid cells per side (15.625 m), derived from the colliders at load */
 #define WORLD_RGRID_MAX_IDX 16384u
 
@@ -77,6 +92,9 @@ typedef struct World {
     uint32_t        road_points;
     int             nhouses;
     MapHouse        houses[MAP_MAX_HOUSES];
+    int             ndoors;
+    MapDoor         doors[MAP_MAX_DOORS];
+    const uint8_t  *coll_off;    /* runtime (owned by the game): 1 = collider switched off (open door) */
     float           road_km;
     float           water_pct;   /* heightmap samples below sea level */
     float           apron_min[2], apron_max[2];   /* xz extent of the sea apron (empty if none) */
@@ -87,7 +105,10 @@ typedef struct World {
     uint32_t        grid_nidx;
     const float    *block_max;   /* WORLD_BLOCK_N^2, metres */
     const float    *block_slope; /* WORLD_BLOCK_N^2: steepest gradient of the bilinear surface in the block */
-    const uint16_t *rgrid_first, *rgrid_count, *rgrid_idx;   /* WORLD_RGRID_N^2 fine grid for rays */
+    const uint16_t *rgrid_first, *rgrid_count;   /* WORLD_RGRID_N^2 fine grid for rays */
+    const RayEntry *rgrid_ent;
+    const uint16_t *group_first, *group_count;   /* building group -> contiguous collider range */
+    const float    *group_box;                   /* 6 floats per group: min xyz, max xyz */
     /* Geometry, valid only between acquire and release. */
     AAsset         *asset;
     const uint8_t  *vb, *ib;

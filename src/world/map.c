@@ -19,6 +19,10 @@ static uint16_t s_grid_idx[MAP_MAX_GRID_INDICES];
 static float    s_block_max[WORLD_BLOCK_N * WORLD_BLOCK_N], s_block_slope[WORLD_BLOCK_N * WORLD_BLOCK_N];
 static uint16_t s_rgrid_first[WORLD_RGRID_N * WORLD_RGRID_N], s_rgrid_count[WORLD_RGRID_N * WORLD_RGRID_N];
 static uint16_t s_rgrid_idx[WORLD_RGRID_MAX_IDX];
+static RayEntry s_rgrid_ent[WORLD_RGRID_MAX_IDX];         /* 16 B each */
+static int16_t  s_coll_group[MAP_MAX_COLLIDERS];
+static uint16_t s_group_first[MAP_MAX_HOUSES], s_group_count[MAP_MAX_HOUSES];
+static float    s_group_box[MAP_MAX_HOUSES * 6];
 static char s_reason[96];
 
 static const char *fail(const char *fmt, uint32_t a, uint32_t b)
@@ -146,7 +150,8 @@ const char *map_validate(const uint8_t *d, uint32_t len)
     for (uint32_t i = 0; i < si.count; ++i) {
         const uint8_t *e = d + si.off + i * MAP_SITE_SIZE;
         const uint32_t type = e[MSI_TYPE];
-        if ((type != MAP_SITE_TOWN && type != MAP_SITE_COMPOUND) || le_rd16(e + MSI_X) > 16000u || le_rd16(e + MSI_Z) > 16000u)
+        if ((type != MAP_SITE_TOWN && type != MAP_SITE_COMPOUND && type != MAP_SITE_FARM) || le_rd16(e + MSI_X) > 16000u ||
+            le_rd16(e + MSI_Z) > 16000u)
             return fail("site %u bad (type %u)", i, type);
     }
     if (!find_section(d, MAPSEC_ROADS, &rd) || rd.stride != MAP_ROADPT_SIZE || rd.count > MAP_MAX_ROAD_POINTS ||
@@ -175,7 +180,7 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         return fail("houses section missing or bad (%u)", ho.count, 0);
     for (uint32_t i = 0; i < ho.count; ++i) {
         const uint8_t *e = d + ho.off + i * MAP_HOUSE_SIZE;
-        if (e[MHO_ROT] > 3u || e[MHO_TYPE] > 2u || e[MHO_SITE] >= si.count || le_rd16(e + MHO_X) > 16000u ||
+        if (e[MHO_ROT] > 3u || e[MHO_TYPE] >= MAP_HOUSE_TYPES || e[MHO_SITE] >= si.count || le_rd16(e + MHO_X) > 16000u ||
             le_rd16(e + MHO_Z) > 16000u || e[MHO_HALF_W] == 0 || e[MHO_HALF_D] == 0)
             return fail("house %u bad (rot %u)", i, e[MHO_ROT]);
     }
@@ -189,6 +194,17 @@ const char *map_validate(const uint8_t *d, uint32_t len)
     for (uint32_t i = 0; i < gr.count; ++i)
         if (le_rd16(d + gr.off + MAP_GRID_HEADER_SIZE + i * 2u) >= cl.count)
             return fail("grid index %u >= %u colliders", le_rd16(d + gr.off + MAP_GRID_HEADER_SIZE + i * 2u), cl.count);
+    SecRef dr;
+    if (!find_section(d, MAPSEC_DOORS, &dr) || dr.stride != MAP_DOOR_SIZE || dr.count > MAP_MAX_DOORS ||
+        dr.size != dr.count * MAP_DOOR_SIZE)
+        return fail("doors section missing or bad (%u)", dr.count, 0);
+    for (uint32_t i = 0; i < dr.count; ++i) {
+        const uint8_t *e = d + dr.off + i * MAP_DOOR_SIZE;
+        const uint32_t dc = e[MDR_DIR_CLOSED], dopen = e[MDR_DIR_OPEN], coll = le_rd16(e + MDR_COLL);
+        if (dc > 3u || dopen > 3u || ((dc ^ dopen) & 1u) == 0 || le_rd16(e + MDR_HOUSE) >= ho.count || coll >= cl.count ||
+            !(d[cl.off + coll * MAP_COLLIDER_SIZE + MCL_FLAGS] & MAP_COLL_DOOR) || le_rd16(e + MDR_W) == 0)
+            return fail("door %u bad (collider %u)", i, coll);
+    }
     return NULL;
 }
 
@@ -292,9 +308,52 @@ int world_load(World *w, AAssetManager *am, const char *name)
         w->grid_count = s_grid_count;
         w->grid_idx = s_grid_idx;
         w->grid_nidx = gr.count;
+        /* Building groups: each building's colliders are one contiguous range (baker order);
+         * door blockers name their door, which names the building. */
+        SecRef hs, ds;
+        find_section(data, MAPSEC_HOUSES, &hs);
+        find_section(data, MAPSEC_DOORS, &ds);
+        const int ngroups = (int)hs.count;
+        for (int g = 0; g < ngroups; ++g) { s_group_first[g] = 0xFFFF; s_group_count[g] = 0; }
+        for (uint32_t i = 0; i < cl.count; ++i) {
+            const Collider *c = &s_colliders[i];
+            int g = -1;
+            if (c->owner != MAP_COLL_OWNER_NONE) {
+                if (c->flags & MAP_COLL_DOOR) g = c->owner < ds.count ? le_rd16(data + ds.off + c->owner * MAP_DOOR_SIZE + MDR_HOUSE) : -1;
+                else g = c->owner < (uint32_t)ngroups ? (int)c->owner : -1;
+            }
+            s_coll_group[i] = (int16_t)g;
+            if (g < 0) continue;
+            float *b = &s_group_box[g * 6];
+            if (s_group_first[g] == 0xFFFF) {
+                s_group_first[g] = (uint16_t)i;
+                b[0] = c->x0; b[1] = c->y0; b[2] = c->z0; b[3] = c->x1; b[4] = c->y1; b[5] = c->z1;
+            } else {
+                if (c->x0 < b[0]) b[0] = c->x0;
+                if (c->y0 < b[1]) b[1] = c->y0;
+                if (c->z0 < b[2]) b[2] = c->z0;
+                if (c->x1 > b[3]) b[3] = c->x1;
+                if (c->y1 > b[4]) b[4] = c->y1;
+                if (c->z1 > b[5]) b[5] = c->z1;
+            }
+            s_group_count[g] = (uint16_t)(i - s_group_first[g] + 1u);
+        }
+        /* A building whose range holds a foreign collider (should not happen with the
+         * baker's order) is not grouped: its pieces are listed one by one instead. */
+        for (int g = 0; g < ngroups; ++g) {
+            if (!s_group_count[g]) continue;
+            int contiguous = 1;
+            for (uint32_t k = s_group_first[g]; k < (uint32_t)s_group_first[g] + s_group_count[g]; ++k)
+                if (s_coll_group[k] != g) { contiguous = 0; break; }
+            if (contiguous) continue;
+            LOGE("map: building %d colliders not contiguous: not grouped", g);
+            for (uint32_t k = 0; k < cl.count; ++k) if (s_coll_group[k] == g) s_coll_group[k] = -1;
+            s_group_count[g] = 0;
+            s_group_box[g * 6] = 1e9f; s_group_box[g * 6 + 3] = -1e9f;   /* empty box: never entered */
+        }
         /* Fine ray grid derived from the baked colliders (acceleration data, not content). */
-        if (collide_build_ray_grid(s_colliders, cl.count, s_rgrid_first, s_rgrid_count, s_rgrid_idx,
-                                   WORLD_RGRID_MAX_IDX) < 0) {
+        if (collide_build_ray_grid(s_colliders, cl.count, s_coll_group, s_group_box, ngroups, s_rgrid_first, s_rgrid_count,
+                                   s_rgrid_idx, s_rgrid_ent, WORLD_RGRID_MAX_IDX) < 0) {
             snprintf(mi->error, sizeof mi->error, "too many colliders for the ray grid");
             LOGE("map: %s", mi->error);
             AAsset_close(a);
@@ -302,7 +361,10 @@ int world_load(World *w, AAssetManager *am, const char *name)
         }
         w->rgrid_first = s_rgrid_first;
         w->rgrid_count = s_rgrid_count;
-        w->rgrid_idx = s_rgrid_idx;
+        w->rgrid_ent = s_rgrid_ent;
+        w->group_first = s_group_first;
+        w->group_count = s_group_count;
+        w->group_box = s_group_box;
     }
 
     /* Houses. */
@@ -323,6 +385,26 @@ int world_load(World *w, AAssetManager *am, const char *name)
             h->half_d = e[MHO_HALF_D] / 4.0f;
             h->door_x = le_rd16(e + MHO_DOOR_X) / 16.0f;
             h->door_z = le_rd16(e + MHO_DOOR_Z) / 16.0f;
+        }
+    }
+
+    /* Doors. */
+    {
+        SecRef dr;
+        find_section(data, MAPSEC_DOORS, &dr);
+        w->ndoors = (int)dr.count;
+        for (int i = 0; i < w->ndoors; ++i) {
+            const uint8_t *e = data + dr.off + (uint32_t)i * MAP_DOOR_SIZE;
+            MapDoor *dd = &w->doors[i];
+            dd->hx = (float)(int32_t)le_rd32(e + MDR_HINGE_X) / MAP_POS_UNITS;
+            dd->hz = (float)(int32_t)le_rd32(e + MDR_HINGE_Z) / MAP_POS_UNITS;
+            dd->y = (float)(int16_t)le_rd16(e + MDR_Y) / MAP_POS_UNITS;
+            dd->w = le_rd16(e + MDR_W) / MAP_POS_UNITS;
+            dd->h = le_rd16(e + MDR_H) / MAP_POS_UNITS;
+            dd->dir_closed = e[MDR_DIR_CLOSED];
+            dd->dir_open = e[MDR_DIR_OPEN];
+            dd->house = le_rd16(e + MDR_HOUSE);
+            dd->coll = le_rd16(e + MDR_COLL);
         }
     }
 

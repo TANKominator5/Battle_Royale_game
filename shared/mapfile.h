@@ -19,8 +19,9 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       5u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
-                                             * v4 (M12): + colliders, collision grid; v5 (M13): + houses */
+#define MAPFILE_VERSION       6u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+                                             * v4 (M12): + colliders, collision grid; v5 (M13): + houses;
+                                             * v6 (M13b): building types, farms, doors, floors */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -79,6 +80,7 @@ enum MapSectionId {
     MAPSEC_GRID       = 9,  /* MAP_GRID_COUNT^2 cells {u16 first, u16 count}, then u16 collider
                              * indices; count = index entries, stride 0 */
     MAPSEC_HOUSES     = 10, /* MAP_HOUSE_SIZE records (MHO_* offsets) */
+    MAPSEC_DOORS      = 11, /* MAP_DOOR_SIZE records (MDR_* offsets) */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -119,7 +121,7 @@ enum MapSectionId {
  * lake at the same level), baked into the chunk meshes as opaque quads;
  * terrain cells fully under water are dropped. Roads are ribbons laid on the
  * carved terrain, also part of the chunk meshes. */
-#define MAP_MAX_SITES         8u
+#define MAP_MAX_SITES         16u
 #define MAP_SITE_SIZE         16u
 #define MSI_X        0   /* u16, 1/16 m */
 #define MSI_Z        2   /* u16, 1/16 m */
@@ -129,6 +131,7 @@ enum MapSectionId {
 /* 9..15 reserved, zero */
 #define MAP_SITE_TOWN         1u
 #define MAP_SITE_COMPOUND     2u
+#define MAP_SITE_FARM         3u   /* lone farm (v6): farmhouse + barn + shed, no road of its own */
 
 #define MAP_MAX_ROAD_POINTS   4096u
 #define MAP_ROADPT_SIZE       8u
@@ -168,6 +171,8 @@ enum MapSectionId {
 #define MAP_COLL_MOVE         1u   /* blocks characters */
 #define MAP_COLL_SHOT         2u   /* blocks bullets and sight */
 #define MAP_COLL_CAMERA       4u   /* pushes the third-person camera in (walls; not thin trunks) */
+#define MAP_COLL_DOOR         8u   /* door blocker: active only while its door is closed (owner = door) */
+#define MAP_COLL_FLOOR        16u  /* walkable top (upper floors, stair steps) */
 #define MAP_COLL_OWNER_NONE   0xFFFFu
 
 /* ---- Houses (M13) -------------------------------------------------------------
@@ -176,25 +181,45 @@ enum MapSectionId {
  * local +X to world +Z), owning site, and the door waypoint 1.5 m outside the
  * door (for AI and loot later). Walls, roof and floor are in the chunk meshes,
  * their colliders in COLLIDERS (owner = house index). */
-#define MAP_MAX_HOUSES        64u
+#define MAP_MAX_HOUSES        160u
+#define MAP_HOUSE_TYPES       6u   /* 0 cottage, 1 family house, 2 two-storey, 3 flat-roof block, 4 barn, 5 shed */
 #define MAP_HOUSE_SIZE        16u
 #define MHO_X        0   /* u16, 1/16 m */
 #define MHO_Z        2
 #define MHO_Y        4   /* int16, MAP_POS_UNITS: floor */
-#define MHO_TYPE     6   /* u8 footprint type 0..2 */
+#define MHO_TYPE     6   /* u8 building type 0..MAP_HOUSE_TYPES-1 */
 #define MHO_ROT      7   /* u8 0..3 */
 #define MHO_SITE     8   /* u8 */
 #define MHO_HALF_W   9   /* u8, 1/4 m (unrotated) */
 #define MHO_HALF_D   10  /* u8, 1/4 m (unrotated) */
-#define MHO_FLAGS    11  /* u8, reserved */
+#define MHO_FLAGS    11  /* u8: bit 0 two storeys; bits 4-5 wall style, bits 6-7 roof style */
 #define MHO_DOOR_X   12  /* u16, 1/16 m: door waypoint */
 #define MHO_DOOR_Z   14
+
+/* ---- Doors (M13b) --------------------------------------------------------------
+ * A hinged leaf. Closed, it runs from the hinge along DIR_CLOSED; open, along
+ * DIR_OPEN (perpendicular, into the building). Directions: 0 +X, 1 +Z, 2 -X,
+ * 3 -Z. COLL is the MAP_COLL_DOOR collider that fills the doorway while the
+ * door is closed. */
+#define MAP_MAX_DOORS         192u
+#define MAP_DOOR_SIZE         24u
+#define MDR_HINGE_X  0   /* int32, MAP_POS_UNITS */
+#define MDR_HINGE_Z  4   /* int32 */
+#define MDR_Y        8   /* int16, MAP_POS_UNITS: bottom of the leaf */
+#define MDR_W        10  /* u16, MAP_POS_UNITS: leaf width */
+#define MDR_H        12  /* u16, MAP_POS_UNITS: leaf height */
+#define MDR_DIR_CLOSED 14 /* u8 0..3 */
+#define MDR_DIR_OPEN 15  /* u8 0..3 */
+#define MDR_HOUSE    16  /* u16 */
+#define MDR_COLL     18  /* u16 collider index */
+/* 20..23 reserved */
+#define MAP_DOOR_THICK_M      0.05f
 
 /* RNG feature ids for per-feature streams (PLAN.md 6.1): frozen forever. */
 enum MapFeatureId {
     FEAT_TERRAIN = 1, FEAT_WATER = 2, FEAT_SITES = 3, FEAT_ROADS = 4, FEAT_SETTLE = 5,
     FEAT_COMPOUND = 6, FEAT_TREES = 7, FEAT_ROCKS = 8, FEAT_LOOT = 9, FEAT_LANDING = 10,
-    FEAT_FLIGHT = 11
+    FEAT_FLIGHT = 11, FEAT_FARMS = 12
 };
 
 /* ---- Little-endian access (portable on any host/target) ------------------ */

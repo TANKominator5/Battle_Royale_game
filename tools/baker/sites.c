@@ -11,8 +11,8 @@
 
 #include "baker.h"
 
-#define TOWN_CHECK_R   50.0
-#define TOWN_PAD_R     45.0
+#define TOWN_CHECK_R   58.0
+#define TOWN_PAD_R     58.0
 #define TOWN_BLEND_M   30.0
 #define TOWN_SPACING   180.0
 #define EDGE_MARGIN    60.0

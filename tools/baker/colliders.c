@@ -52,7 +52,8 @@ static int cell_of(double v)
     return c < 0 ? 0 : (c >= (int)MAP_GRID_COUNT ? (int)MAP_GRID_COUNT - 1 : c);
 }
 
-void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s)
+void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s,
+                     DoorRec *doors, int *ndoors)
 {
     for (int i = 0; i < m->ntrees; ++i) {
         const Tree *t = &m->trees[i];
@@ -63,38 +64,8 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
         put_cylinder(coll, r->x, r->z, 0.85 * r->r, r->y - 0.25, r->y + r->h,
                      (uint8_t)(MAP_COLL_SHOT | (r->h >= 0.45 ? MAP_COLL_MOVE : 0)));
     }
-    /* Houses: wall pieces around the real door / window gaps (MOVE | SHOT | CAMERA);
-     * roof as two stacked boxes (SHOT | CAMERA: also the ceiling for the camera). */
-    for (int i = 0; i < m->nhouses; ++i) {
-        const House *h = &m->houses[i];
-        HouseWall w[4];
-        house_walls(h, w);
-        for (int k = 0; k < 4; ++k) {
-            double sol[4][4];
-            const int n = wall_solids(&w[k], sol);
-            const double tx = (w[k].bx - w[k].ax) / w[k].len, tz = (w[k].bz - w[k].az) / w[k].len;
-            for (int j = 0; j < n; ++j) {
-                /* local corners: start/end along the wall, outer face and inner face */
-                const double lx0 = w[k].ax + tx * sol[j][0], lz0 = w[k].az + tz * sol[j][0];
-                const double lx1 = w[k].ax + tx * sol[j][1] - w[k].nx * HOUSE_WALL_T, lz1 = w[k].az + tz * sol[j][1] - w[k].nz * HOUSE_WALL_T;
-                double ax, az, bx, bz;
-                house_to_world(h, lx0, lz0, &ax, &az);
-                house_to_world(h, lx1, lz1, &bx, &bz);
-                put_collider(coll, ax < bx ? ax : bx, h->y + sol[j][2], az < bz ? az : bz, ax < bx ? bx : ax,
-                             h->y + sol[j][3], az < bz ? bz : az, MAP_COLL_BOX,
-                             MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)i);
-            }
-        }
-        double hx, hz;
-        house_half(h, 1, &hx, &hz);
-        const double rise = HOUSE_RISE * h->d * 0.5;
-        put_collider(coll, h->x - hx, h->y + HOUSE_WALL_H, h->z - hz, h->x + hx, h->y + HOUSE_WALL_H + rise * 0.5,
-                     h->z + hz, MAP_COLL_BOX, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)i);
-        double nhx = hx, nhz = hz;                       /* upper box: half the depth (ridge side) */
-        if (h->rot & 1) nhx *= 0.5; else nhz *= 0.5;
-        put_collider(coll, h->x - nhx, h->y + HOUSE_WALL_H + rise * 0.5, h->z - nhz, h->x + nhx, h->y + HOUSE_WALL_H + rise,
-                     h->z + nhz, MAP_COLL_BOX, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)i);
-    }
+    /* Buildings: walls around real gaps, partitions, upper floors, stairs, roofs, door blockers. */
+    building_colliders(m, coll, doors, ndoors);
     *ncoll = coll->size / MAP_COLLIDER_SIZE;
     if (*ncoll > MAP_MAX_COLLIDERS) { fprintf(stderr, "too many colliders: %u\n", *ncoll); exit(10); }
 

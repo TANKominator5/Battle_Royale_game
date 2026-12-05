@@ -580,6 +580,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M11 | trees/rocks, merged LODs, contact patches | 900 | audit ≤ 11k / ≤ 40; 57 (1% ≥ 50); PSS ≤ 55 MB | forest look |
 | M12 | grid + colliders, player collision, raycast API | 900 | collision ≤ 0.3 ms; 100 rays ≤ 0.5 ms | no walking through objects |
 | M13 | houses, settlements, pads, AO, map v5, settlement checks | 1,400 | town ≤ 12k tris; 57 (1% ≥ 45); load ≤ 2 s; map ≤ 25 MB | enter houses |
+| M13b | settlement rework (user): 6 building types + colour variants, town clusters + farms (~90 buildings), openable doors (dynamic batch, OPEN button, door colliders), two-storey buildings with stairs (floor physics), map v6 | 1,500 | town ≤ 12k tris; 57 (1% ≥ 45); doors + stairs work | walk, climb, open |
 | M14 | compound, bunkers, walls, polish, whole-map audit — **VC2** | 1,100 | audit: all views ≤ 12k / ≤ 60; worst view ≥ 50 FPS | screenshot |
 | M14b | sweep → you pick → lock → verify → re-audit | 400 | load ≤ 2.5 s; cold start ≤ 5 s; PSS ≤ 60 MB; 57 / heavy ≥ 45; checksum identical across 2 rebakes | **pick the seed** |
 | M15 | proper soldier model (3 LODs), keyframed run/walk/idle/jump/crouch/aim animation, blob shadow, gear visuals — **VC3** | 1,100 | 7 soldiers: 57; ≤ 0.8 ms | screenshot |
@@ -670,4 +671,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M11 | **done** (forest look awaits the user) | audit 10.8k tris / 27 draws (≤ 11k / 40); 57.4 FPS, 0 missed presents at the worst view; PSS 5.4 MB; 2,403 pines, 606 rocks | `M11: pines, rocks, contact patches, view audit` |
 | M12 | **done** (user walk test pending) | collision 0.016 ms for 21 characters; 100 rays 0.41–0.45 ms (30–150 m profile), 0.53–0.64 ms all-150 m; map.bin v4 with 3,009 colliders | `M12: colliders, player collision, raycast API` |
 | M13 | **done** (house look awaits the user) | town audit 10.5k / 27 draws; 0 missed presents in town / indoors; load 69 ms; map.bin v5 6.22 MB; 30 houses, all doors reachable; seeds 1–12 PASS | `M13: houses, settlements, reachability (map v5)` |
+| M13b | **done** (doors/stairs/towns await the user) | 80 buildings / 6 types, 6 farms, 71 openable doors, two-storey with stairs; town audit 11.1k / 27 draws; 0–1 missed presents; rays 0.42–0.49 ms | `M13b: building types, town clusters, farms, doors, upper floors (map v6)` |
 | M14–M32 | pending | | |

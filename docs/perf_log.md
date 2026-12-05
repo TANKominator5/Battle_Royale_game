@@ -399,3 +399,37 @@ Also:
 - Reachability flood fill at 1.95 m: wading limit, 40° slopes both ways, house footprints blocked; every site and every door waypoint must be reached.
 - Rays: the ground crossing is refined by false position (3 steps) instead of 8 bisections.
 
+## M13b — settlement rework: building types, town clusters, farms, openable doors, upper floors (map.bin v6) (2026-12-05)
+
+User request after M13: houses all looked the same, had no doors, and there were too few; make clusters of different building types. Decisions (docs/decisions.md): openable doors, two-storey buildings with stairs, about 90 buildings.
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Town view | ≤ 12,000 tris | audit worst view (in a town) **11,086 tris / 27 draws**; seeds 1–12: 10,712–11,606 | ✅ |
+| Frame rate, 1 % lows | 57; 1 % ≥ 45 | SurfaceFlinger, 504 presents each: worst view **1 missed** (0.2 %), town **0**, upstairs **0**; 57.4 FPS | ✅ |
+| GPU (fence-timed) | ≤ 8 ms | worst view 4.30, town 4.85, upstairs 6.09 ms avg | ✅ |
+| Doors and stairs | work | on device: closed door blocks (BLK), OPEN swings it, walk in; stairs climb 3 m to the upper floor. Self-test: landing reached (y 23.00), fall off the edge (20.00), closed door stops at 600.45 and stops rays, open door lets both through | ✅ / ⏳ user |
+| Map load / size | ≤ 2 s / ≤ 25 MB | 59–89 ms / 6.43 MB | ✅ |
+| Hard checks | pass | seeds 1–12 all PASS: 4–6 towns + 5–8 farms, 58–88 buildings, every door reachable | ✅ |
+| Rays (M12 gate) | ≤ 0.5 ms / 100 | 30–150 m profile 0.42–0.49 ms; all-150 m 0.54–0.58 ms | ✅ |
+| Collision (21 characters) | ≤ 0.3 ms | 0.017–0.026 ms | ✅ |
+| PSS | ≤ 55 MB | 5.3 MB | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player/ray **17/17**, lifecycle PASS, clean, bake reproducible | ✅ |
+
+Seed 1: **80 buildings** (25 cottages, 13 family houses, 9 two-storey, 10 flat-roof blocks, 9 barns, 14 sheds; 19 two-storey), 6 towns of 9–14 + **6 farms**, **71 doors**, 5,433 colliders.
+
+Buildings (`tools/baker/buildings.c`, replaces settle.c): six original types declared as data (footprint, storeys, roof, material, openings per wall per storey), from which the mesh, colliders, door records and walkable floors are all derived.
+- Types: cottage 6×7, family house 9×8 (interior wall with a doorway), two-storey 8×8 (stairs + upper floor), flat-roof block 10×8 (2 storeys, parapet), barn 8×14 (4.5 m, wood, wide opening, high windows), shed 4×5 (metal). 4 wall styles × 4 roof colours, ±6 % tint.
+- Towns (pad radius 58 m): 9–14 buildings lined along the roads inside the town (doors to the road) and around the square (doors to the centre), 2.5 m apart, doors kept clear. Farms (own stream FEAT_FARMS): 5–8 farmyards (farmhouse + barn + shed) 48–68 m off a road, flattened pad clear of the road.
+- Upper floors: slab with a stair hole (FLOOR colliders), 12 stair steps of 0.25 m (FLOOR, stepped up by the 0.35 m step rule). The player stands on the highest floor within step height and falls when the ground drops more than 0.45 m.
+- Doors: hinged leaves (game-side state, drawn in **one** dynamic draw with the world program, ≤ 40 within 60 m); a MAP_COLL_DOOR blocker fills the doorway while closed. **OPEN / CLOSE** button within 1.8 m; closing is refused while the player stands in the doorway.
+- Windows get camera-only panes, so shots and sight pass but the third-person camera stays in the room.
+
+Camera and render fixes found on device:
+- Camera: a wall close on the right shrinks the shoulder offset; the backward check runs from that shoulder point; near plane 0.5 → **0.2 m** (24-bit depth still ~2 cm at 250 m); the character is hidden when the camera is within 0.8 m of its head (tight rooms).
+- **Keep screen on** (AWINDOW_FLAG_KEEP_SCREEN_ON): the phone's 15 s timeout would sleep the game while a player stands still.
+
+Ray speed (buildings put 2,400 extra pieces in range):
+- Each building enters the fine ray grid once by its bounding box; a ray tests its pieces only inside that box.
+- Ray grid entries pack the quick-rejection data (centre, radius, flags; 16 B) per cell, so a ray reads contiguous memory instead of 48-byte collider records. Collider part −35 %.
+
