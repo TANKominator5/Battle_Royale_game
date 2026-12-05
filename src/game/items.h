@@ -1,0 +1,40 @@
+/*
+ * Survive Royale - item table and per-match loot roll (M16, PLAN.md section 7).
+ * 20 item types: 5 weapons, 3 ammo, helmet / vest / backpack L1-L3, 3 meds.
+ * Generic names only. Pure data + a deterministic roll; no allocation.
+ */
+#ifndef SR_ITEMS_H
+#define SR_ITEMS_H
+
+#include <stdint.h>
+
+typedef enum ItemId {
+    ITEM_NONE = 0,
+    ITEM_PISTOL, ITEM_SMG, ITEM_RIFLE, ITEM_SHOTGUN, ITEM_SNIPER,
+    ITEM_AMMO_LIGHT, ITEM_AMMO_MEDIUM, ITEM_AMMO_SHELL,
+    ITEM_HELMET1, ITEM_HELMET2, ITEM_HELMET3,
+    ITEM_VEST1, ITEM_VEST2, ITEM_VEST3,
+    ITEM_PACK1, ITEM_PACK2, ITEM_PACK3,
+    ITEM_BANDAGE, ITEM_FIRSTAID, ITEM_HEALTHSHOT,
+    ITEM_COUNT
+} ItemId;
+
+typedef enum ItemKind { IK_NONE = 0, IK_WEAPON, IK_AMMO, IK_HELMET, IK_VEST, IK_PACK, IK_MED } ItemKind;
+
+typedef struct ItemDef {
+    const char *name;
+    uint8_t     kind;          /* ItemKind */
+    uint8_t     level;         /* armour / backpack 1..3 */
+    uint8_t     ammo;          /* weapons: the ammo item they use */
+    uint8_t     stack;         /* max per inventory stack */
+    uint8_t     spawn_min, spawn_max;   /* count when found on the ground */
+    float       weight;        /* per unit (backpack capacity, M17) */
+} ItemDef;
+
+extern const ItemDef k_items[ITEM_COUNT];
+
+/* Rolls the item for one loot point. rng: per-match state (xorshift32).
+ * tier 1..3, cat MAP_LOOT_CAT_*. Returns the item; *count its stack size. */
+int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count);
+
+#endif /* SR_ITEMS_H */

@@ -156,6 +156,7 @@ typedef struct MapStats {
     double   road_m, road_grade_max_pct;
     int      towns, compound;
     double   comp_x, comp_z, comp_town_m;   /* compound centre, distance to the nearest town */
+    int      loot, loot_indoor, loot_compound, loot_outdoor, loot_t3, loot_bad;   /* M16 */
     int      trees, rocks, trees_chunk_max;
     uint32_t static_tris_lod0, static_tris_lod1;
     /* View audit (stage 16): worst eye-height view */
@@ -236,6 +237,9 @@ void water_colour(const Map *m, double x, double z, double rgb[3]);
 void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels);
 void mesh_player_build(Bytes *out, uint32_t *vcount);
 int  actors_write(const char *path);                  /* M15 soldier -> actors.bin; 0 = ok */
+/* Stage 12 (M16): loot points from the built colliders; returns the count. */
+typedef struct LootPt { double x, y, z; int tier, cat, kind; } LootPt;   /* kind 0 indoor, 1 compound, 2 outdoor */
+int  loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st);
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);

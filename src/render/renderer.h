@@ -17,6 +17,7 @@
 #include "render/actors.h"
 #include "render/detail_tex.h"
 #include "render/doors.h"
+#include "render/loot_markers.h"
 #include "render/sky.h"
 #include "render/terrain.h"
 #include "ui/batch.h"
@@ -34,6 +35,7 @@ typedef struct Renderer {
     DetailTex      detail;          /* terrain detail texture from props.bin (M8) */
     ActorsGL       actors;          /* the soldier from actors.bin (M15) */
     DoorsGL        doors;           /* dynamic door leaves (M13b) */
+    LootGL         loot;            /* loot on the ground (M16) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif

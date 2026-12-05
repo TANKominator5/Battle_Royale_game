@@ -493,3 +493,18 @@ Soldier (baker `actors.c`): superellipse lofts and ellipsoids per rigid part —
 
 Animation (`game/anim.c`): keyframed half-cycles for walk and run (4 keys, cosine ease, second half mirrored), blended by speed (walk ≤ 2 m/s, run ≥ 4 m/s); the gait phase advances with distance (1.5 m / 2.6 m / 1.1 m per cycle walk / run / crouch), so the stride matches the speed. Idle breathing, jump/fall, landing absorb, crouch and aim are layers; arm angles for the low-ready carry and the aim were fitted numerically so the rifle crosses the body / points straight ahead. The body faces the travel direction, or the camera while aiming or firing (legs strafe up to ±70°, backpedal runs the cycle backwards). P1 shader: one 3×4 matrix per part (48 vec4) + per-part tint, one fog value per soldier.
 
+## M16 — item tables, baked loot points, per-match roll, loot on the ground (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 100 items on screen | 57 FPS | field: 57.4 FPS, 1 missed of 504 (one 21 ms GPU spike); west town: 57.4, **0 missed of 504**, 12.3k tris, GPU 4.6 ms | ✅ |
+| Loot CPU | ≤ 0.3 ms | **0.04 ms/frame** (100 items, 165 boxes, 1 draw) — the first per-frame-rebuild version measured 0.70–0.82 ms | ✅ |
+| Baked loot points | ≥ 80, none in colliders / water | seed 48: **150** (116 indoor, 10 compound yard, 24 outdoor; 33 tier 3), 0 bad; seeds 1, 7, 22: 125–147, all pass. New hard check `loot` | ✅ |
+| Per-match roll | different every match | ~190 items per match (weapons ~40–45 each with an ammo stack beside it, meds ~35–40, armour + backpacks ~35); 0.06–0.27 ms | ✅ |
+| Map lock | user approval | approved; map v7 re-locked (SHA-256 AF9E71AD…), verify OK; props.bin unchanged | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player 19/19, lifecycle PASS, release VERIFY OK | ✅ |
+
+Baker `loot.c` (stage 12, stream FEAT_LOOT): one point per building floor (two in bunkers, watchtowers upstairs only), picked from a 0.8 m grid inside the walls in random order, clear of MOVE colliders by 0.3 m, of door blockers by 1.1 m (door swings) and of stair steps, ≥ 1.6 m apart; compound yard 10 points (tier 3); 24 outdoor points near farms and beside roads (dry, ≤ ~17° slope, ≥ 12 m apart). Tiers by building type (cottage / family / barn / shed 1, two-storey / flat block 2, bunker / tower 3; 15 % upgrade), category hint any 40 / weapon 20 / armour 15 / med 15 / ammo 10.
+
+Game: `items.c` (20 items, weights, stacks, per-tier roll tables: sniper rifles only at tier 3, level-3 armour only at tiers 2–3), `loot.c` (per-match roll, independent stream per point, ammo stack beside each weapon). Renderer `loot_markers.c`: 1–2 coloured boxes per item (×1.35 for readability), all items in one static float VBO sorted into 8×8 map cells, rebuilt only when the loot changes; cells within 60 m drawn as merged ranges with the world program.
+

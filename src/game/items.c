@@ -1,0 +1,85 @@
+/* Survive Royale - item table and loot roll (see items.h). */
+#include "game/items.h"
+
+#include "mapfile.h"
+
+/*                                   name             kind       lvl ammo              stack min max weight */
+const ItemDef k_items[ITEM_COUNT] = {
+    [ITEM_NONE]        = { "",               IK_NONE,   0, 0,                 0,   0,  0,  0.0f },
+    [ITEM_PISTOL]      = { "Pistol",         IK_WEAPON, 0, ITEM_AMMO_LIGHT,   1,   1,  1,  0.0f },
+    [ITEM_SMG]         = { "SMG",            IK_WEAPON, 0, ITEM_AMMO_LIGHT,   1,   1,  1,  0.0f },
+    [ITEM_RIFLE]       = { "Assault rifle",  IK_WEAPON, 0, ITEM_AMMO_MEDIUM,  1,   1,  1,  0.0f },
+    [ITEM_SHOTGUN]     = { "Shotgun",        IK_WEAPON, 0, ITEM_AMMO_SHELL,   1,   1,  1,  0.0f },
+    [ITEM_SNIPER]      = { "Sniper rifle",   IK_WEAPON, 0, ITEM_AMMO_MEDIUM,  1,   1,  1,  0.0f },
+    [ITEM_AMMO_LIGHT]  = { "Light ammo",     IK_AMMO,   0, 0,                 30,  30, 30, 0.4f },
+    [ITEM_AMMO_MEDIUM] = { "Medium ammo",    IK_AMMO,   0, 0,                 30,  30, 30, 0.5f },
+    [ITEM_AMMO_SHELL]  = { "Shells",         IK_AMMO,   0, 0,                 10,  5,  10, 1.0f },
+    [ITEM_HELMET1]     = { "Helmet L1",      IK_HELMET, 1, 0,                 1,   1,  1,  0.0f },
+    [ITEM_HELMET2]     = { "Helmet L2",      IK_HELMET, 2, 0,                 1,   1,  1,  0.0f },
+    [ITEM_HELMET3]     = { "Helmet L3",      IK_HELMET, 3, 0,                 1,   1,  1,  0.0f },
+    [ITEM_VEST1]       = { "Vest L1",        IK_VEST,   1, 0,                 1,   1,  1,  0.0f },
+    [ITEM_VEST2]       = { "Vest L2",        IK_VEST,   2, 0,                 1,   1,  1,  0.0f },
+    [ITEM_VEST3]       = { "Vest L3",        IK_VEST,   3, 0,                 1,   1,  1,  0.0f },
+    [ITEM_PACK1]       = { "Backpack L1",    IK_PACK,   1, 0,                 1,   1,  1,  0.0f },
+    [ITEM_PACK2]       = { "Backpack L2",    IK_PACK,   2, 0,                 1,   1,  1,  0.0f },
+    [ITEM_PACK3]       = { "Backpack L3",    IK_PACK,   3, 0,                 1,   1,  1,  0.0f },
+    [ITEM_BANDAGE]     = { "Bandage",        IK_MED,    0, 0,                 20,  3,  5,  2.0f },
+    [ITEM_FIRSTAID]    = { "First-aid kit",  IK_MED,    0, 0,                 5,   1,  1,  10.0f },
+    [ITEM_HEALTHSHOT]  = { "Health shot",    IK_MED,    0, 0,                 5,   1,  1,  6.0f },
+};
+
+static uint32_t next(uint32_t *s)
+{
+    uint32_t x = *s ? *s : 0x9E3779B9u;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    *s = x;
+    return x;
+}
+
+/* Weighted pick: w[] sums to 100. */
+static int pick(uint32_t *rng, const uint8_t *w, int n)
+{
+    int r = (int)(next(rng) % 100u);
+    for (int i = 0; i < n; ++i) {
+        if (r < w[i]) return i;
+        r -= w[i];
+    }
+    return n - 1;
+}
+
+int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count)
+{
+    const int t = tier < 1 ? 0 : (tier > 3 ? 2 : tier - 1);
+    if (cat == MAP_LOOT_CAT_ANY) {                        /* weapon 30, ammo 25, armour 25, med 20 */
+        static const uint8_t w[4] = { 30, 25, 25, 20 };
+        static const int c[4] = { MAP_LOOT_CAT_WEAPON, MAP_LOOT_CAT_AMMO, MAP_LOOT_CAT_ARMOUR, MAP_LOOT_CAT_MED };
+        cat = c[pick(rng, w, 4)];
+    }
+    int item = ITEM_BANDAGE;
+    switch (cat) {
+    case MAP_LOOT_CAT_WEAPON: {                           /* pistol, SMG, rifle, shotgun, sniper */
+        static const uint8_t w[3][5] = { { 40, 30, 10, 20, 0 }, { 10, 25, 40, 25, 0 }, { 0, 15, 50, 10, 25 } };
+        item = ITEM_PISTOL + pick(rng, w[t], 5);
+        break;
+    }
+    case MAP_LOOT_CAT_ARMOUR: {                           /* helmet / vest / backpack, level by tier */
+        static const uint8_t wl[3][3] = { { 75, 25, 0 }, { 35, 55, 10 }, { 0, 50, 50 } };
+        const int kind = (int)(next(rng) % 3u), lv = pick(rng, wl[t], 3);
+        item = (kind == 0 ? ITEM_HELMET1 : (kind == 1 ? ITEM_VEST1 : ITEM_PACK1)) + lv;
+        break;
+    }
+    case MAP_LOOT_CAT_MED: {                              /* bandage, first-aid kit, health shot */
+        static const uint8_t w[3][3] = { { 60, 30, 10 }, { 50, 35, 15 }, { 30, 45, 25 } };
+        item = ITEM_BANDAGE + pick(rng, w[t], 3);
+        break;
+    }
+    default: {                                            /* ammo: light, medium, shells */
+        static const uint8_t w[3] = { 40, 45, 15 };
+        item = ITEM_AMMO_LIGHT + pick(rng, w, 3);
+        break;
+    }
+    }
+    const ItemDef *d = &k_items[item];
+    *count = (uint8_t)(d->spawn_min + (d->spawn_max > d->spawn_min ? next(rng) % (uint32_t)(d->spawn_max - d->spawn_min + 1) : 0));
+    return item;
+}

@@ -43,6 +43,11 @@ typedef struct ChunkInfo {
     float    min_x, max_x, min_z, max_z;   /* exact geometry extent, chunk-local metres (v5) */
 } ChunkInfo;
 
+typedef struct MapLoot {
+    float    x, y, z;            /* floor point, metres */
+    uint8_t  tier, cat;          /* 1..3, MAP_LOOT_CAT_* */
+} MapLoot;
+
 typedef struct MapDoor {
     float    hx, hz, y;          /* hinge (world), bottom of the leaf */
     float    w, h;               /* leaf size */
@@ -104,6 +109,8 @@ typedef struct World {
     MapHouse        houses[MAP_MAX_HOUSES];
     int             ndoors;
     MapDoor         doors[MAP_MAX_DOORS];
+    int             nloot;
+    MapLoot         loot[MAP_MAX_LOOT];   /* baked loot points (M16); items rolled per match */
     const uint8_t  *coll_off;    /* runtime (owned by the game): 1 = collider switched off (open door) */
     const float    *door_angle;  /* runtime (owned by the game): leaf angle in degrees, 0 closed .. 90 open */
     float           road_km;

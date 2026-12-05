@@ -207,6 +207,16 @@ const char *map_validate(const uint8_t *d, uint32_t len)
             !(d[cl.off + coll * MAP_COLLIDER_SIZE + MCL_FLAGS] & MAP_COLL_DOOR) || le_rd16(e + MDR_W) == 0)
             return fail("door %u bad (collider %u)", i, coll);
     }
+    SecRef lt;
+    if (!find_section(d, MAPSEC_LOOT, &lt) || lt.stride != MAP_LOOT_SIZE || lt.count > MAP_MAX_LOOT ||
+        lt.size != lt.count * MAP_LOOT_SIZE)
+        return fail("loot section missing or bad (%u)", lt.count, 0);
+    for (uint32_t i = 0; i < lt.count; ++i) {
+        const uint8_t *e = d + lt.off + i * MAP_LOOT_SIZE;
+        const uint32_t x = le_rd16(e + MLT_X), z = le_rd16(e + MLT_Z);
+        if (e[MLT_TIER] < 1u || e[MLT_TIER] > 3u || e[MLT_CAT] >= MAP_LOOT_CAT_COUNT || x > 16000u || z > 16000u)
+            return fail("loot point %u bad (tier %u)", i, e[MLT_TIER]);
+    }
     return NULL;
 }
 
@@ -417,6 +427,22 @@ int world_load(World *w, AAssetManager *am, const char *name)
             dd->dir_open = e[MDR_DIR_OPEN];
             dd->house = le_rd16(e + MDR_HOUSE);
             dd->coll = le_rd16(e + MDR_COLL);
+        }
+    }
+
+    /* Loot points (M16). */
+    {
+        SecRef lt;
+        find_section(data, MAPSEC_LOOT, &lt);
+        w->nloot = (int)lt.count;
+        for (int i = 0; i < w->nloot; ++i) {
+            const uint8_t *e = data + lt.off + (uint32_t)i * MAP_LOOT_SIZE;
+            MapLoot *l = &w->loot[i];
+            l->x = le_rd16(e + MLT_X) / 16.0f;
+            l->z = le_rd16(e + MLT_Z) / 16.0f;
+            l->y = (float)(int16_t)le_rd16(e + MLT_Y) / MAP_POS_UNITS;
+            l->tier = e[MLT_TIER];
+            l->cat = e[MLT_CAT];
         }
     }
 

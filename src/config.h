@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m15"
+#define GAME_VERSION  "0.0.1-m16"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -106,6 +106,7 @@
 #define ANIM_CROUCH_CYCLE_M      1.1f
 #define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
+#define LOOT_MARKER_SCALE        1.35f  /* loot drawn larger than life so it reads on a 4.5" screen */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
 #define PLAYER_SLOPE_MAX_TAN     0.8391f /* tan(40 deg): steeper uphill steps are refused */

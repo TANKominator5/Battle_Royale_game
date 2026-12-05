@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 
+#include "game/loot.h"
 #include "world/map.h"
 
 /* Per-step input snapshot. Edge flags are latched until a sim step uses them. */
@@ -45,6 +46,7 @@ typedef struct GameState {
     float    door_angle[MAP_MAX_DOORS];
     uint8_t  door_open[MAP_MAX_DOORS];
     uint8_t  coll_off[MAP_MAX_COLLIDERS];
+    LootState loot;                /* items on the ground this match (M16) */
 } GameState;
 
 void game_reset(GameState *g);

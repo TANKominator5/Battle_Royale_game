@@ -17,6 +17,8 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/core/strbuf.c \
                     ../src/game/game.c \
                     ../src/game/anim.c \
+                    ../src/game/items.c \
+                    ../src/game/loot.c \
                     ../src/render/frame.c \
                     ../src/render/gl_util.c \
                     ../src/render/renderer.c \
@@ -34,6 +36,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/render/props_mesh.c \
                     ../src/render/doors.c \
                     ../src/render/actors.c \
+                    ../src/render/loot_markers.c \
                     ../src/game/camera.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src $(LOCAL_PATH)/../shared
 

@@ -38,6 +38,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->compound != 1 || s->bunkers < 4 || s->comp_town_m < 150.0) REJECT("compound");                     /* M14 */
     if (s->audit_tris > 12000 || s->audit_draws > 60) REJECT("worst_view");        /* M14 */
     if (s->chunk_tris_lod0_max > 2400 || s->chunk_tris_lod1_max > 450) REJECT("chunk_tris");
+    if (s->loot < 80 || s->loot_bad > 0) REJECT("loot");                            /* M16 */
 #undef REJECT
     if (ok) strncat(reasons, "-", (size_t)cap - 1);
     return ok;
@@ -138,6 +139,8 @@ int main(int argc, char **argv)
     uint32_t apron_v = 0, ncoll = 0, nidx = 0;
     colliders_build(&g_map, &coll, &ncoll, &grid, &nidx, &st, doors, &ndoors);   /* 11 */
     st.doors = ndoors;
+    static LootPt loot[MAP_MAX_LOOT];
+    const int nloot = loot_place(&g_map, &coll, ncoll, loot, (int)MAP_MAX_LOOT, &st);   /* 12 */
     if (do_full) {
         terrain_light(&g_map);       /* 9 */
         terrain_mesh_build(&g_map, &terrain, &st);   /* 10 */
@@ -205,6 +208,16 @@ int main(int argc, char **argv)
             le_wr16(e + MHO_DOOR_X, (uint16_t)(h->door_x * 16.0 + 0.5));
             le_wr16(e + MHO_DOOR_Z, (uint16_t)(h->door_z * 16.0 + 0.5));
         }
+        static uint8_t loot_bytes[MAP_MAX_LOOT * MAP_LOOT_SIZE];
+        memset(loot_bytes, 0, sizeof loot_bytes);
+        for (int i = 0; i < nloot; ++i) {
+            uint8_t *e = loot_bytes + i * MAP_LOOT_SIZE;
+            le_wr16(e + MLT_X, (uint16_t)(loot[i].x * 16.0 + 0.5));
+            le_wr16(e + MLT_Z, (uint16_t)(loot[i].z * 16.0 + 0.5));
+            le_wr16(e + MLT_Y, (uint16_t)(int16_t)(loot[i].y * MAP_POS_UNITS + 0.5));
+            e[MLT_TIER] = (uint8_t)loot[i].tier;
+            e[MLT_CAT] = (uint8_t)loot[i].cat;
+        }
         static uint8_t door_bytes[MAP_MAX_DOORS * MAP_DOOR_SIZE];
         memset(door_bytes, 0, sizeof door_bytes);
         for (int i = 0; i < ndoors; ++i) {
@@ -220,7 +233,7 @@ int main(int argc, char **argv)
             le_wr16(e + MDR_HOUSE, (uint16_t)d->house);
             le_wr16(e + MDR_COLL, (uint16_t)d->coll);
         }
-        const OutSection sec[12] = {
+        const OutSection sec[13] = {
             { MAPSEC_HEIGHTMAP, HM_N * HM_N, 2, HM_N * HM_N * 2, hm },
             { MAPSEC_CHUNKS, CHUNKS, MAP_CHUNK_ENTRY_SIZE, CHUNKS * MAP_CHUNK_ENTRY_SIZE, terrain.chunks },
             { MAPSEC_VB_TERRAIN, terrain.vb.size / MAP_VERTEX_STRIDE, MAP_VERTEX_STRIDE, terrain.vb.size, terrain.vb.p },
@@ -232,10 +245,11 @@ int main(int argc, char **argv)
             { MAPSEC_GRID, nidx, 0, grid.size, grid.p },
             { MAPSEC_HOUSES, (uint32_t)g_map.nhouses, MAP_HOUSE_SIZE, (uint32_t)g_map.nhouses * MAP_HOUSE_SIZE, houses },
             { MAPSEC_DOORS, (uint32_t)ndoors, MAP_DOOR_SIZE, (uint32_t)ndoors * MAP_DOOR_SIZE, door_bytes },
+            { MAPSEC_LOOT, (uint32_t)nloot, MAP_LOOT_SIZE, (uint32_t)nloot * MAP_LOOT_SIZE, loot_bytes },
             { MAPSEC_STATS, (uint32_t)strlen(line), 1, (uint32_t)strlen(line), (const uint8_t *)line },
         };
         uint32_t crc = 0, size = 0;
-        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 12, out, &crc, &size);
+        const int r = mapfile_write(MAPFILE_MAGIC, MAPFILE_VERSION, g_map.seed, sec, 13, out, &crc, &size);
         if (r) { fprintf(stderr, "map write failed (%d): %s\n", r, out); return 3; }
         printf("MAP %s size=%u crc32=%08X version=%u\n", out, size, crc, MAPFILE_VERSION);
     }

@@ -19,9 +19,9 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       6u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+#define MAPFILE_VERSION       7u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
                                              * v4 (M12): + colliders, collision grid; v5 (M13): + houses;
-                                             * v6 (M13b): building types, farms, doors, floors */
+                                             * v6 (M13b): building types, farms, doors, floors; v7 (M16): + loot points */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -81,6 +81,7 @@ enum MapSectionId {
                              * indices; count = index entries, stride 0 */
     MAPSEC_HOUSES     = 10, /* MAP_HOUSE_SIZE records (MHO_* offsets) */
     MAPSEC_DOORS      = 11, /* MAP_DOOR_SIZE records (MDR_* offsets) */
+    MAPSEC_LOOT       = 12, /* MAP_LOOT_SIZE records (MLT_* offsets): baked loot points (M16) */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -203,6 +204,19 @@ enum MapSectionId {
  * 3 -Z. COLL is the MAP_COLL_DOOR collider that fills the doorway while the
  * door is closed. */
 #define MAP_MAX_DOORS         192u
+
+/* ---- Loot points (M16, PLAN.md Q5) --------------------------------------------
+ * Positions plus a quality tier and a category hint are baked; the concrete
+ * item is rolled per match by the game. y is the floor the item lies on. */
+#define MAP_MAX_LOOT          192u
+#define MAP_LOOT_SIZE         8u
+#define MLT_X        0   /* u16, 1/16 m */
+#define MLT_Z        2   /* u16, 1/16 m */
+#define MLT_Y        4   /* int16, MAP_POS_UNITS */
+#define MLT_TIER     6   /* u8 1..3 */
+#define MLT_CAT      7   /* u8 MAP_LOOT_CAT_* */
+enum { MAP_LOOT_CAT_ANY = 0, MAP_LOOT_CAT_WEAPON = 1, MAP_LOOT_CAT_ARMOUR = 2, MAP_LOOT_CAT_MED = 3,
+       MAP_LOOT_CAT_AMMO = 4, MAP_LOOT_CAT_COUNT = 5 };
 #define MAP_DOOR_SIZE         24u
 #define MDR_HINGE_X  0   /* int32, MAP_POS_UNITS */
 #define MDR_HINGE_Z  4   /* int32 */

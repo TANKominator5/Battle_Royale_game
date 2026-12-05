@@ -123,7 +123,9 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
-    DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed;
+    DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress;
+    int64_t  loot_cpu_acc_ns;      /* loot marker build + submit, per log window */
+    uint32_t loot_frames;
     float    cam_orbit;             /* dev: camera yaw offset around the player (look at the soldier) */
     int      ndummies;              /* dev: animated soldiers around a centre (M15 gate) */
     float    dum_c[3];
@@ -300,6 +302,17 @@ static void app_handle_swap_error(App *a, EGLint err)
     }
 }
 
+/* M16: roll this match's loot onto the baked points. */
+static void app_spawn_loot(App *a, uint32_t seed)
+{
+    const int64_t t0 = clock_thread_cpu_ns();
+    loot_spawn(&a->game.loot, &a->world, seed);
+    const LootState *l = &a->game.loot;
+    LOGI("loot: seed %u, %d items on %d points (weapons %d, ammo %d, helmets %d, vests %d, backpacks %d, meds %d) in %.2f ms",
+         seed, l->n, a->world.nloot, l->per_kind[IK_WEAPON], l->per_kind[IK_AMMO], l->per_kind[IK_HELMET],
+         l->per_kind[IK_VEST], l->per_kind[IK_PACK], l->per_kind[IK_MED], ns_to_ms(clock_thread_cpu_ns() - t0));
+}
+
 /* ---- Dev tools (properties + tap zones) ------------------------------------ */
 
 #if SR_DEV_TOOLS
@@ -445,6 +458,27 @@ static void app_poll_devprops(App *a, int64_t now)
     }
     if (devprop_changed(&a->prop_orbit, v)) a->cam_orbit = v[0] ? strtof(v, NULL) : 0.0f;   /* degrees */
     if (devprop_changed(&a->prop_armed, v)) a->armed = v[0] ? atoi(v) != 0 : 0;   /* debug.sr.armed 1 */
+    if (devprop_changed(&a->prop_lootseed, v) && v[0] && a->world.info.ok)          /* debug.sr.lootseed N: re-roll */
+        app_spawn_loot(a, (uint32_t)strtoul(v, NULL, 10));
+    if (devprop_changed(&a->prop_lootstress, v) && v[0] && atoi(v) && a->world.info.ok) {   /* M16 gate: 100 items */
+        LootState *l = &a->game.loot;
+        const Player *pl = &a->game.player;
+        const float yr = a->game.yaw_deg * 0.017453293f, fx = sinf(yr), fz = -cosf(yr);
+        l->n = 0;
+        for (int i = 0; i < 100; ++i) {
+            const float f = 3.0f + (float)(i / 10) * 1.3f, s = ((float)(i % 10) - 4.5f) * 1.3f;
+            LootItem *it = &l->items[l->n++];
+            it->x = pl->x + fx * f - fz * s;
+            it->z = pl->z + fz * f + fx * s;
+            it->y = world_height(&a->world, it->x, it->z);
+            it->yaw_deg = (float)(i * 37 % 360);
+            it->item = (uint8_t)(1 + i % (ITEM_COUNT - 1));
+            it->count = 1;
+            it->flags = 0;
+        }
+        l->version++;
+        LOGI("loot stress: 100 items in front of the player");
+    }
     if (devprop_changed(&a->prop_gear, v) && v[0]) {       /* debug.sr.gear "h v b": levels 0..3 */
         char *q = NULL;
         a->gear[0] = (int)strtol(v, &q, 10);
@@ -900,6 +934,7 @@ static void app_frame(App *a)
         player_spawn(&a->game.player, &a->world);
         a->game.player_spawned = 1;
         anim_init(&a->panim, a->game.yaw_deg);
+        app_spawn_loot(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);   /* new items every match */
     }
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
@@ -1017,6 +1052,21 @@ static void app_frame(App *a)
         }
         app_draw_soldiers(a, draw_player, feet, alpha, &tv);
         doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
+        {
+#if SR_DEV_TOOLS
+            const int64_t l0 = clock_thread_cpu_ns();
+#endif
+            loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam, &a->rend.counters);
+#if SR_DEV_TOOLS
+            a->loot_cpu_acc_ns += clock_thread_cpu_ns() - l0;
+            if (++a->loot_frames >= 300) {
+                LOGI("loot markers: %d boxes in %d draws, cpu %.3f ms/frame (300-frame mean)", a->rend.loot.last_drawn, a->rend.loot.last_ranges,
+                     ns_to_ms(a->loot_cpu_acc_ns) / 300.0f);
+                a->loot_cpu_acc_ns = 0;
+                a->loot_frames = 0;
+            }
+#endif
+        }
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
@@ -1258,6 +1308,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_gear, "debug.sr.gear");
     devprop_init(&a->prop_orbit, "debug.sr.orbit");
     devprop_init(&a->prop_armed, "debug.sr.armed");
+    devprop_init(&a->prop_lootseed, "debug.sr.lootseed");
+    devprop_init(&a->prop_lootstress, "debug.sr.lootstress");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
