@@ -28,3 +28,4 @@
 | 2026-12-06 | After M14b: **open door leaves are solid** for movement (the leaf at its current angle pushes characters off, also while swinging); shots and the camera still pass an open leaf | user |
 | 2026-12-06 | **No live sun lighting on characters and no sun disc in the sky** for now (soldier lighting stays baked into vertex colours) | user (M15) |
 | 2026-12-06 | M15: the soldier lives in a new `assets/actors.bin` (baker `--actors-out`), not props.bin, so the locked map.bin/props.bin stay byte-identical (verify_map OK); the rifle and the contact shadow are parts of the soldier mesh (one draw per soldier) | assistant |
+| 2026-12-06 | After M15: **no shadow under soldiers** (the contact disc is removed) and the **third-person camera moves closer** (2.9 m behind the shoulder instead of 3.6 m) | user |

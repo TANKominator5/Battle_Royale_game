@@ -43,7 +43,6 @@ static const uint8_t k_parent[ACT_PART_COUNT] = {
 static const double C_JACKET[3] = { 96, 101, 74 }, C_TROUSER[3] = { 104, 98, 78 }, C_BOOT[3] = { 52, 44, 38 };
 static const double C_SKIN[3] = { 178, 136, 110 }, C_HAIR[3] = { 48, 40, 34 }, C_GLOVE[3] = { 58, 58, 52 };
 static const double C_BELT[3] = { 60, 54, 44 }, C_GEAR[3] = { 222, 222, 222 }, C_GUN[3] = { 46, 47, 48 };
-static const double C_SHADOW[3] = { 34, 36, 28 };
 
 static int16_t qa(double v)
 {
@@ -242,18 +241,6 @@ static void box(AMesh *m, int part, double x0, double y0, double z0, double x1, 
     }
 }
 
-static void disc(AMesh *m, int part, double y, double rx, double rz, int seg, const double *rgb)
-{
-    const double c[3] = { 0.0, y, 0.0 }, up[3] = { 0.0, 1.0, 0.0 };
-    const uint32_t ci = vtx(m, part, c, up, rgb), f0 = m->nv;
-    for (int s = 0; s < seg; ++s) {
-        const double t = 2.0 * 3.14159265358979 * (double)s / (double)seg;
-        const double p[3] = { rx * cos(t), y, rz * sin(t) };
-        vtx(m, part, p, up, rgb);
-    }
-    for (int s = 0; s < seg; ++s) tri(m, ci, f0 + (uint32_t)s, f0 + (uint32_t)((s + 1) % seg));
-}
-
 /* ---- the soldier ---- */
 static void soldier(AMesh *m, const Lod *L)
 {
@@ -354,8 +341,7 @@ static void soldier(AMesh *m, const Lod *L)
             box(m, ACT_RIFLE, 0.217, 0.78, 0.035, 0.233, 0.86, 0.110, C_GUN); /* magazine */
         }
     }
-    /* Contact shadow: an opaque dark disc at the feet (PLAN 4.6, no blending). */
-    disc(m, ACT_SHADOW, 0.02, 0.34, 0.28, L->detail ? 10 : 6, C_SHADOW);
+    /* No contact shadow (user after M15): part ACT_SHADOW stays reserved and empty. */
 }
 
 static void mesh_out(Bytes *out, AMesh *m, uint32_t *nv)

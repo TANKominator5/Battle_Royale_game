@@ -285,7 +285,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
   - Hierarchical rigid parts (pelvis, chest, head, upper/lower arm ×2, thigh/shin ×2, weapon) driven by keyframed poses: idle (breathing), walk, run, jump/fall, land, crouch, aim. Blended by speed, so the stride matches ground speed (no foot sliding).
   - Lighting is baked per vertex from a fixed model-space light (above, slightly left and behind) plus height occlusion; it turns with the soldier. **User 2026-12-06: no live sun lighting and no sun disc for now.**
 - The weapon is part 14 of the soldier mesh (the contingency, M15): one draw per soldier including the rifle; other weapons become further hidden parts when weapons arrive.
-- Blob shadow: an opaque dark disc, part 15 of the soldier mesh, kept on the ground below a jumping soldier (no blending).
+- No blob shadow (user after M15: the disc looked bad); part 15 stays reserved and empty.
 
 ### 4.7 Adaptive quality
 

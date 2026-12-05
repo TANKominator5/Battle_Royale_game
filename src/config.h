@@ -111,7 +111,7 @@
 #define PLAYER_SPAWN_X           500.0f /* searched outward for dry land */
 #define PLAYER_SPAWN_Z           520.0f
 #define CAM_PIVOT_Y              1.50f  /* pivot height above the feet */
-#define CAM_BACK_M               3.6f   /* whole body in frame at pitch 0 */
+#define CAM_BACK_M               2.9f   /* user after M15: closer (was 3.6) */
 #define CAM_RIGHT_M              0.6f   /* shoulder offset (0 = centred camera) */
 #define CAM_UP_M                 0.30f
 #define CAM_ADS_BACK_M           1.3f
