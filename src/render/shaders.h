@@ -72,6 +72,8 @@ static const char k_world_fs[] =
 /* P1 CHAR (M15): the soldier. a_pos.w = part id (0..15); u_bone holds one
  * row-major 3x4 matrix per part (3 vec4, model units: rest pose -> posed),
  * u_tint a colour per part (gear levels; hidden parts get a zero matrix).
+ * Joints are blended: a_col.a = second part (high 4 bits) and its weight / 15
+ * (low 4 bits), so elbows, knees, shoulders and hips bend smoothly.
  * Lighting is baked in a_col (no live sun). Fog is one value per soldier. */
 static const char k_char_vs[] =
     "attribute vec4 a_pos;\n"
@@ -86,6 +88,11 @@ static const char k_char_vs[] =
     "    int i = int(a_pos.w);\n"
     "    vec4 p = vec4(a_pos.xyz, 1.0);\n"
     "    vec3 q = vec3(dot(u_bone[i * 3], p), dot(u_bone[i * 3 + 1], p), dot(u_bone[i * 3 + 2], p));\n"
+    "    float b = floor(a_col.a * 255.0 + 0.5);\n"
+    "    float o = floor(b / 16.0);\n"
+    "    int j = int(o);\n"
+    "    vec3 q2 = vec3(dot(u_bone[j * 3], p), dot(u_bone[j * 3 + 1], p), dot(u_bone[j * 3 + 2], p));\n"
+    "    q = mix(q, q2, (b - o * 16.0) / 15.0);\n"
     "    gl_Position = u_mvp * vec4(q, 1.0);\n"
     "    v_fog = u_fog_amt;\n"
     "    v_col = a_col.rgb * u_tint[i].rgb;\n"

@@ -103,6 +103,12 @@ static void head_colour(const double p[3], double rgb[3])
     }
 }
 
+/* Joint blending (smooth elbows, knees, shoulders, hips): a vertex follows its own
+ * part and, by weight w, a second part. Stored in the vertex alpha byte:
+ * other part in the high 4 bits, w * 15 in the low 4 bits (P1 shader). */
+static int    s_blend_other;
+static double s_blend_w;
+
 static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], const double base[3])
 {
     double n[3] = { nin[0], nin[1], nin[2] };
@@ -129,7 +135,12 @@ static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], 
     le_wr16(v + 2, (uint16_t)qa(p[1]));
     le_wr16(v + 4, (uint16_t)qa(p[2]));
     le_wr16(v + 6, (uint16_t)part);
-    v[8] = c8a(rgb[0] * s); v[9] = c8a(rgb[1] * s); v[10] = c8a(rgb[2] * s); v[11] = 0;
+    v[8] = c8a(rgb[0] * s); v[9] = c8a(rgb[1] * s); v[10] = c8a(rgb[2] * s);
+    {
+        int wq = (int)(s_blend_w * 15.0 + 0.5);
+        wq = wq < 0 ? 0 : (wq > 15 ? 15 : wq);
+        v[11] = (uint8_t)(wq ? ((s_blend_other & 15) << 4) | wq : 0);
+    }
     memcpy(m->p[m->nv], p, sizeof m->p[0]);
     memcpy(m->n[m->nv], n, sizeof m->n[0]);
     return m->nv++;
@@ -152,7 +163,13 @@ static void tri(AMesh *m, uint32_t a, uint32_t b, uint32_t c)
 }
 
 /* ---- lofted tube of superellipse rings (horizontal rings, ascending or descending y) ---- */
-typedef struct Ring { double y, cx, cz, rx, rz, e; const double *rgb; } Ring;
+typedef struct Ring {
+    double y, cx, cz, rx, rz, e;
+    const double *rgb;
+    int    pp;            /* part + 1 for this ring (0 = the tube's part) */
+    int    other;         /* blend partner part */
+    double w;             /* blend weight 0..1 */
+} Ring;
 
 static double spow(double v, double e) { return v < 0.0 ? -pow(-v, e) : pow(v, e); }
 
@@ -166,8 +183,13 @@ static void tube(AMesh *m, int part, const Ring *rin, int nr, int sides, int cap
     for (int k = 0; k < n; ++k) {
         const int kp = k > 0 ? k - 1 : k, kn = k < n - 1 ? k + 1 : k;
         const double dy = r[kn].y - r[kp].y;
-        const double dr = dy != 0.0 ? ((r[kn].rx + r[kn].rz) - (r[kp].rx + r[kp].rz)) * 0.5 / dy : 0.0;
+        double dr = dy != 0.0 ? ((r[kn].rx + r[kn].rz) - (r[kp].rx + r[kp].rz)) * 0.5 / dy : 0.0;
+        if (dr > 0.5) dr = 0.5;          /* tapered ends (shoulder curl, fingertips) are not over-lit */
+        if (dr < -0.5) dr = -0.5;
         first[k] = m->nv;
+        s_blend_other = r[k].other;
+        s_blend_w = r[k].w;
+        const int rp = r[k].pp ? r[k].pp - 1 : part;
         for (int s = 0; s < sides; ++s) {
             const double t = 2.0 * 3.14159265358979 * ((double)s + 0.5) / (double)sides;
             const double c = cos(t), sn = sin(t), ex = 2.0 / r[k].e;
@@ -176,7 +198,7 @@ static void tube(AMesh *m, int part, const Ring *rin, int nr, int sides, int cap
             const double l = sqrt(nx * nx + nz * nz);
             nx /= l; nz /= l;
             const double nn[3] = { nx, -dr, nz };
-            vtx(m, part, p, nn, r[k].rgb);
+            vtx(m, rp, p, nn, r[k].rgb);
         }
     }
     for (int k = 0; k + 1 < n; ++k)
@@ -189,16 +211,29 @@ static void tube(AMesh *m, int part, const Ring *rin, int nr, int sides, int cap
     for (int end = 0; end < 2; ++end) {
         if (!(end ? cap1 : cap0)) continue;
         const Ring *e = &r[end ? n - 1 : 0];
+        const int ep = e->pp ? e->pp - 1 : part;
+        s_blend_other = e->other;
+        s_blend_w = e->w;
         const double up = ((end ? 1 : -1) * (r[n - 1].y - r[0].y) >= 0.0) ? 1.0 : -1.0;
         const double c[3] = { e->cx, e->y, e->cz }, nn[3] = { 0.0, up, 0.0 };
-        const uint32_t ci = vtx(m, part, c, nn, e->rgb);
+        const uint32_t ci = vtx(m, ep, c, nn, e->rgb);
         const uint32_t f0 = m->nv;
         for (int s = 0; s < sides; ++s) {                   /* cap rim: own vertices with the cap normal */
             const uint32_t src = first[end ? n - 1 : 0] + (uint32_t)s;
-            vtx(m, part, m->p[src], nn, e->rgb);
+            vtx(m, ep, m->p[src], nn, e->rgb);
         }
         for (int s = 0; s < sides; ++s) tri(m, ci, f0 + (uint32_t)s, f0 + (uint32_t)((s + 1) % sides));
     }
+    s_blend_other = 0;
+    s_blend_w = 0.0;
+}
+
+/* Tube through a subset of rings (coarser detail levels keep the joint rings). */
+static void tube_pick(AMesh *m, int part, const Ring *all, const int *idx, int n, int sides, int cap0, int cap1)
+{
+    Ring r[16];
+    for (int i = 0; i < n; ++i) r[i] = all[idx[i]];
+    tube(m, part, r, n, sides, cap0, cap1, 0);
 }
 
 /* ---- ellipsoid band between latitudes lat0..lat1 (0 = top, pi = bottom) ---- */
@@ -315,60 +350,64 @@ static void soldier(AMesh *m, const Lod *L)
         box(m, ACT_VEST, -0.150, 1.27, -0.160, -0.085, 1.38, -0.130, C_GEAR);                              /* radio */
         box(m, ACT_VEST, 0.015, 1.10, -0.162, 0.070, 1.20, -0.130, C_GEAR);                                /* middle */
     }
-    /* Arms (left = -X) and hands. The upper arm reaches below the elbow pivot and the
-     * forearm above it, so a bent elbow closes on itself without a joint ball. */
+    /* Arms (left = -X): ONE tube from the shoulder through the elbow and wrist to the
+     * fingertips. Rings near the shoulder and elbow follow two parts (blended), so a
+     * bent elbow curves instead of showing two pipes. The hand is the end of the tube. */
     for (int sd = -1; sd <= 1; sd += 2) {
         const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
-        const Ring up[] = {
-            { 1.125, sd * 0.216, 0.0, 0.037, 0.039, 2.0, C_JACKET }, { 1.20, sd * 0.213, 0.0, 0.042, 0.044, 2.0, C_JACKET },
-            { 1.32, sd * 0.205, 0.0, 0.049, 0.050, 2.0, C_JACKET }, { 1.41, sd * 0.195, 0.0, 0.054, 0.053, 2.0, C_JACKET },
-            { 1.465, sd * 0.180, 0.0, 0.046, 0.046, 2.0, C_JACKET },
+        const Ring arm[12] = {
+            { 1.478, sd * 0.158, 0.0, 0.026, 0.030, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.55 },   /* curls in to the neck */
+            { 1.452, sd * 0.180, 0.0, 0.048, 0.049, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.35 },
+            { 1.400, sd * 0.195, 0.0, 0.054, 0.053, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.08 },
+            { 1.240, sd * 0.211, 0.0, 0.045, 0.046, 2.0, C_JACKET, ua + 1, fa, 0.15 },
+            { 1.170, sd * 0.215, 0.0, 0.042, 0.043, 2.0, C_JACKET, fa + 1, ua, 0.50 },
+            { 1.105, sd * 0.218, 0.0, 0.042, 0.042, 2.0, C_JACKET, fa + 1, ua, 0.15 },
+            { 0.955, sd * 0.224, 0.0, 0.034, 0.032, 2.0, C_JACKET, fa + 1, 0, 0.0 },
+            { 0.935, sd * 0.225, -0.002, 0.028, 0.026, 2.0, C_SKIN, fa + 1, 0, 0.0 },
+            { 0.895, sd * 0.226, -0.004, 0.023, 0.039, 2.4, C_SKIN, fa + 1, 0, 0.0 },
+            { 0.855, sd * 0.227, -0.006, 0.022, 0.041, 2.4, C_SKIN, fa + 1, 0, 0.0 },
+            { 0.826, sd * 0.227, -0.009, 0.019, 0.033, 2.2, C_SKIN, fa + 1, 0, 0.0 },
+            { 0.808, sd * 0.227, -0.009, 0.011, 0.018, 2.0, C_SKIN, fa + 1, 0, 0.0 },
         };
-        tube(m, ua, up, 5, L->limb, 1, L->far, co);
-        if (!L->far) {   /* shoulder cap, mostly inside the torso */
-            const double shc[3] = { sd * 0.184, 1.418, 0.0 }, shr[3] = { 0.054, 0.052, 0.053 };
-            ellipsoid(m, ua, shc, shr, 5, 3, 0.0, 3.14159265358979, C_JACKET, 0.0);
-        }
-        const Ring lo[] = {
-            { 0.915, sd * 0.225, -0.002, 0.026, 0.024, 2.0, C_SKIN },   { 0.945, sd * 0.224, 0.0, 0.034, 0.032, 2.0, C_JACKET },
-            { 1.07, sd * 0.220, 0.0, 0.041, 0.040, 2.0, C_JACKET },     { 1.205, sd * 0.215, 0.0, 0.038, 0.039, 2.0, C_JACKET },
-        };
-        tube(m, fa, lo, 4, L->limb, 0, 1, co);
-        if (L->coarse) continue;
-        /* Hand: flat palm with curled fingers, and a thumb in front. */
-        const double hc2[3] = { sd * 0.227, 0.862, -0.004 }, hr2[3] = { 0.021, 0.047, 0.036 };
-        ellipsoid(m, fa, hc2, hr2, L->detail ? 6 : 4, L->detail ? 4 : 2, 0.0, 3.14159265358979, C_SKIN, 0.0);
-        if (L->detail) {
-            const double tc[3] = { sd * 0.214, 0.876, -0.034 }, tr[3] = { 0.011, 0.024, 0.011 };
-            ellipsoid(m, fa, tc, tr, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);
+        static const int k_arm_full[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+        static const int k_arm_mid[7] = { 0, 1, 3, 4, 6, 8, 11 };
+        static const int k_arm_far[4] = { 1, 4, 6, 11 };
+        if (L->far) tube_pick(m, ua, arm, k_arm_far, 4, L->limb, 0, 1);
+        else if (L->coarse) tube_pick(m, ua, arm, k_arm_mid, 7, L->limb, 0, 1);
+        else tube_pick(m, ua, arm, k_arm_full, 12, L->limb, 0, 1);
+        if (L->detail) {   /* thumb */
+            const double tc[3] = { sd * 0.214, 0.878, -0.032 }, tr[3] = { 0.011, 0.023, 0.011 };
+            ellipsoid(m, fa, tc, tr, 5, 3, 0.0, 3.14159265358979, C_SKIN, 0.0);
         }
     }
-    /* Legs and boots. */
+    /* Legs: ONE tube from the hip through the knee to the ankle (blended at hip and knee);
+     * the boot is rigid with the shin. */
     for (int sd = -1; sd <= 1; sd += 2) {
         const int th = sd < 0 ? ACT_THIGH_L : ACT_THIGH_R, sh = sd < 0 ? ACT_SHIN_L : ACT_SHIN_R;
-        const Ring thigh[] = {
-            { 0.50, sd * 0.100, 0.0, 0.058, 0.060, 2.0, C_TROUSER }, { 0.64, sd * 0.100, -0.004, 0.068, 0.070, 2.0, C_TROUSER },
-            { 0.80, sd * 0.098, -0.002, 0.080, 0.084, 2.0, C_TROUSER }, { 0.95, sd * 0.094, 0.0, 0.088, 0.092, 2.0, C_TROUSER },
+        const Ring leg[8] = {
+            { 0.950, sd * 0.094, 0.0, 0.088, 0.092, 2.0, C_TROUSER, th + 1, ACT_PELVIS, 0.30 },
+            { 0.700, sd * 0.099, -0.003, 0.074, 0.077, 2.0, C_TROUSER, th + 1, 0, 0.0 },
+            { 0.560, sd * 0.100, -0.004, 0.062, 0.064, 2.0, C_TROUSER, th + 1, sh, 0.20 },
+            { 0.500, sd * 0.100, -0.004, 0.060, 0.062, 2.0, C_TROUSER, sh + 1, th, 0.50 },
+            { 0.440, sd * 0.100, -0.002, 0.057, 0.059, 2.0, C_TROUSER, sh + 1, th, 0.20 },
+            { 0.320, sd * 0.100, 0.008, 0.058, 0.062, 2.0, C_TROUSER, sh + 1, 0, 0.0 },
+            { 0.160, sd * 0.100, 0.003, 0.047, 0.049, 2.0, C_TROUSER, sh + 1, 0, 0.0 },
+            { 0.000, sd * 0.100, 0.000, 0.050, 0.060, 2.6, C_BOOT, sh + 1, 0, 0.0 },
         };
-        tube(m, th, thigh, 4, L->limb, 0, 0, co);
-        const Ring shin[] = {
-            { L->far ? 0.0 : 0.15, sd * 0.100, 0.002, 0.048, 0.050, 2.0, L->far ? C_BOOT : C_TROUSER },
-            { 0.32, sd * 0.100, 0.008, 0.057, 0.061, 2.0, C_TROUSER }, { 0.54, sd * 0.100, -0.004, 0.060, 0.062, 2.0, C_TROUSER },
-        };
-        tube(m, sh, shin, 3, L->limb, 0, 0, co);
-        if (L->far) continue;
-        {
-            const double kc2[3] = { sd * 0.100, 0.505, 0.0 }, kr2[3] = { 0.060, 0.058, 0.062 };
-            ellipsoid(m, sh, kc2, kr2, 5, 2, 0.0, 3.14159265358979, C_TROUSER, 0.0);   /* knee joint */
-        }
+        static const int k_leg_full[7] = { 0, 1, 2, 3, 4, 5, 6 };
+        static const int k_leg_mid[5] = { 0, 2, 3, 4, 6 };
+        static const int k_leg_far[3] = { 0, 3, 7 };
+        if (L->far) { tube_pick(m, th, leg, k_leg_far, 3, L->limb, 0, 0); continue; }
+        if (L->coarse) tube_pick(m, th, leg, k_leg_mid, 5, L->limb, 0, 0);
+        else tube_pick(m, th, leg, k_leg_full, 7, L->limb, 0, 0);
         const Ring boot[] = {
             { 0.00, sd * 0.100, -0.035, 0.056, 0.128, 3.0, C_BOOT }, { 0.07, sd * 0.100, -0.030, 0.055, 0.120, 3.0, C_BOOT },
             { 0.18, sd * 0.100, 0.0, 0.052, 0.056, 2.2, C_BOOT },
         };
         tube(m, sh, boot, 3, L->limb > 4 ? L->limb : 4, 1, 0, co);
         if (L->detail) {
-            const double pc[3] = { sd * 0.100, 0.535, -0.052 }, pr[3] = { 0.048, 0.058, 0.026 };
-            ellipsoid(m, sh, pc, pr, 5, 2, 0.0, 3.14159265358979, C_PAD, 0.0);                          /* knee pad */
+            const double pc[3] = { sd * 0.100, 0.520, -0.056 }, pr[3] = { 0.046, 0.054, 0.022 };
+            ellipsoid(m, sh, pc, pr, 6, 3, 0.0, 3.14159265358979, C_PAD, 0.0);                          /* knee pad */
             box(m, th, sd * 0.170, 0.64, -0.050, sd * 0.188, 0.76, 0.040, C_POCKET);                      /* cargo pocket */
         }
     }
@@ -401,7 +440,7 @@ static AMesh s_mesh;
 int actors_write(const char *path)
 {
     static const Lod lods[3] = {
-        { 6, 8, 12, 6, 0, 1, 0 },   /* near: ~1000 tris */
+        { 8, 8, 12, 6, 0, 1, 0 },   /* near */
         { 5, 6, 6, 3, 1, 0, 0 },    /* mid:  ~300 */
         { 4, 4, 4, 2, 1, 0, 1 },    /* far:  ~100 */
     };

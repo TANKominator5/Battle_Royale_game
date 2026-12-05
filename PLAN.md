@@ -281,7 +281,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 - Walk cycle via per-part angle uniforms.
 - **User requirement (M9 feedback): a proper-looking person, not blocky, and real animation.** Target for M15:
   - Real proportions with a modelled head/face shape, shoulders, tapered limbs, hands, boots, clothing folds as vertex colour, helmet/vest/backpack as parts.
-  - Detail levels: near (≤ 15 m, the player and 1–2 close bots) ≈ 1,220 tris (raised from 700–900 with the user's graphics requests); mid ≈ 330; far ≈ 130. Stays inside the 12k / 18k frame caps by reallocating, not raising them.
+  - Detail levels: near (≤ 15 m, the player and 1–2 close bots) ≈ 1,400 tris (raised from 700–900 with the user's graphics requests); mid ≈ 380; far ≈ 130. Limbs are single tubes with blended joints (two matrices per vertex). Stays inside the 12k / 18k frame caps by reallocating, not raising them.
   - Hierarchical rigid parts (pelvis, chest, head, upper/lower arm ×2, thigh/shin ×2, weapon) driven by keyframed poses: idle (breathing), walk, run, jump/fall, land, crouch, aim. Blended by speed, so the stride matches ground speed (no foot sliding).
   - Lighting is baked per vertex from a fixed model-space light (above, slightly left and behind) plus height occlusion; it turns with the soldier. **User 2026-12-06: no live sun lighting and no sun disc for now.**
 - The weapon is part 14 of the soldier mesh (the contingency, M15): one draw per soldier including the rifle; other weapons become further hidden parts when weapons arrive.
