@@ -126,31 +126,6 @@ float collide_floor_top(const World *w, float x, float z, float limit)
 
 /* ---- Ray vs collider ------------------------------------------------------- */
 
-static int ray_box(const Collider *c, const float o[3], const float d[3], float max_t, float *t_out, float n[3])
-{
-    const float lo[3] = { c->x0, c->y0, c->z0 }, hi[3] = { c->x1, c->y1, c->z1 };
-    float t0 = 0.0f, t1 = max_t;
-    int axis = -1;
-    float sign = 0.0f;
-    for (int k = 0; k < 3; ++k) {
-        if (fabsf(d[k]) < 1e-9f) {
-            if (o[k] < lo[k] || o[k] > hi[k]) return 0;
-            continue;
-        }
-        const float inv = 1.0f / d[k];
-        float a = (lo[k] - o[k]) * inv, b = (hi[k] - o[k]) * inv, s = -1.0f;
-        if (a > b) { const float t = a; a = b; b = t; s = 1.0f; }
-        if (a > t0) { t0 = a; axis = k; sign = s; }
-        if (b < t1) t1 = b;
-        if (t0 > t1) return 0;
-    }
-    if (axis < 0) return 0;                              /* origin inside: ignored */
-    *t_out = t0;
-    n[0] = n[1] = n[2] = 0.0f;
-    n[axis] = sign;
-    return 1;
-}
-
 static int ray_cyl(const Collider *c, const float o[3], const float d[3], float max_t, float *t_out, float n[3])
 {
     const float ox = o[0] - c->cx, oz = o[2] - c->cz, r2 = c->r * c->r;
@@ -188,11 +163,40 @@ typedef struct RayCtx {
     const World *w;
     const float *o, *d;
     float ux, uz, max_t;
+    float inv[3];                  /* 1/d per axis (0 where the ray is parallel: see par) */
+    int par[3];                    /* axis k parallel to the ray */
     int vertical;
     unsigned flags;
     uint16_t q;
     RayHit *hit;
 } RayCtx;
+
+/* ray_box with the inverse direction precomputed once per ray (M14b: towns
+ * test dozens of wall pieces per ray, the three divisions dominated). */
+static int ray_box_inv(const Collider *c, const RayCtx *r, float max_t, float *t_out, float n[3])
+{
+    const float lo[3] = { c->x0, c->y0, c->z0 }, hi[3] = { c->x1, c->y1, c->z1 };
+    const float *o = r->o;
+    float t0 = 0.0f, t1 = max_t;
+    int axis = -1;
+    float sign = 0.0f;
+    for (int k = 0; k < 3; ++k) {
+        if (r->par[k]) {
+            if (o[k] < lo[k] || o[k] > hi[k]) return 0;
+            continue;
+        }
+        float a = (lo[k] - o[k]) * r->inv[k], b = (hi[k] - o[k]) * r->inv[k], s = -1.0f;
+        if (a > b) { const float t = a; a = b; b = t; s = 1.0f; }
+        if (a > t0) { t0 = a; axis = k; sign = s; }
+        if (b < t1) t1 = b;
+        if (t0 > t1) return 0;
+    }
+    if (axis < 0) return 0;                              /* origin inside: ignored */
+    *t_out = t0;
+    n[0] = n[1] = n[2] = 0.0f;
+    n[axis] = sign;
+    return 1;
+}
 
 /* Quick rejection: does the ray's xz line miss the bounding circle, or is it behind? */
 static inline int line_misses(const RayCtx *r, float cx, float cz, float rb)
@@ -204,16 +208,14 @@ static inline int line_misses(const RayCtx *r, float cx, float cz, float rb)
 }
 
 /* Exact test of collider i (after the quick rejection). */
-static void ray_full(const RayCtx *r, uint16_t i)
+static void ray_test(const RayCtx *r, uint16_t i)
 {
     const Collider *c = &r->w->colliders[i];
     if (r->w->coll_off && r->w->coll_off[i]) return;
-    if (s_stamp[i] == r->q) return;
-    s_stamp[i] = r->q;
     float th, n[3];
     RayHit *hit = r->hit;
     const float lim = hit->kind ? hit->t : r->max_t;
-    const int got = c->type == MAP_COLL_CYL ? ray_cyl(c, r->o, r->d, lim, &th, n) : ray_box(c, r->o, r->d, lim, &th, n);
+    const int got = c->type == MAP_COLL_CYL ? ray_cyl(c, r->o, r->d, lim, &th, n) : ray_box_inv(c, r, lim, &th, n);
     if (got && (!hit->kind || th < hit->t)) {
         hit->kind = RAY_HIT_COLLIDER;
         hit->t = th;
@@ -222,17 +224,25 @@ static void ray_full(const RayCtx *r, uint16_t i)
     }
 }
 
-/* Does the segment [0, lim] touch the box (origin inside counts)? */
-static int seg_box(const float *b, const float o[3], const float d[3], float lim)
+/* Colliders that span several ray cells are tested once per query. */
+static void ray_full(const RayCtx *r, uint16_t i)
 {
+    if (s_stamp[i] == r->q) return;
+    s_stamp[i] = r->q;
+    ray_test(r, i);
+}
+
+/* Does the segment [0, lim] touch the box (origin inside counts)? */
+static int seg_box(const float *b, const RayCtx *r, float lim)
+{
+    const float *o = r->o;
     float t0 = 0.0f, t1 = lim;
     for (int k = 0; k < 3; ++k) {
-        if (fabsf(d[k]) < 1e-9f) {
+        if (r->par[k]) {
             if (o[k] < b[k] || o[k] > b[3 + k]) return 0;
             continue;
         }
-        const float inv = 1.0f / d[k];
-        float a = (b[k] - o[k]) * inv, c = (b[3 + k] - o[k]) * inv;
+        float a = (b[k] - o[k]) * r->inv[k], c = (b[3 + k] - o[k]) * r->inv[k];
         if (a > c) { const float t = a; a = c; c = t; }
         if (a > t0) t0 = a;
         if (c < t1) t1 = c;
@@ -252,6 +262,10 @@ static void ray_colliders(const World *w, const float o[3], const float d[3], fl
     r.vertical = hor < 1e-6f;
     r.ux = r.vertical ? 0.0f : d[0] / hor;
     r.uz = r.vertical ? 0.0f : d[2] / hor;
+    for (int k = 0; k < 3; ++k) {
+        r.par[k] = fabsf(d[k]) < 1e-9f;
+        r.inv[k] = r.par[k] ? 0.0f : 1.0f / d[k];
+    }
     /* Clip the ray to the grid square [0, 1000]^2. */
     float t = 0.0f, t_end = max_t;
     for (int k = 0; k < 3; k += 2) {
@@ -284,11 +298,22 @@ static void ray_colliders(const World *w, const float o[3], const float d[3], fl
                 const uint16_t g = (uint16_t)(e->idx & 0x7FFFu);
                 if (s_gstamp[g] == r.q) continue;
                 s_gstamp[g] = r.q;
-                if (!seg_box(&w->group_box[g * 6u], o, d, hit->kind ? hit->t : max_t)) continue;
+                if (!seg_box(&w->group_box[g * 6u], &r, hit->kind ? hit->t : max_t)) continue;
+                if (w->rblock) {                                   /* runs with a joint box */
+                    const RayBlock *b = w->rblock + w->group_blk_first[g];
+                    for (uint16_t j = 0, nb = w->group_blk_count[g]; j < nb; ++j, ++b) {
+                        if (!(b->flags & flags) || !seg_box(b->box, &r, hit->kind ? hit->t : max_t)) continue;
+                        for (uint16_t i = b->first; i < b->first + b->count; ++i) {
+                            const Collider *c = &w->colliders[i];
+                            if ((c->flags & flags) && !line_misses(&r, c->cx, c->cz, c->rb)) ray_test(&r, i);
+                        }
+                    }
+                    continue;
+                }
                 const uint16_t f0 = w->group_first[g], n = w->group_count[g];
                 for (uint16_t i = 0; i < n; ++i) {
                     const Collider *c = &w->colliders[f0 + i];
-                    if ((c->flags & flags) && !line_misses(&r, c->cx, c->cz, c->rb)) ray_full(&r, (uint16_t)(f0 + i));
+                    if ((c->flags & flags) && !line_misses(&r, c->cx, c->cz, c->rb)) ray_test(&r, (uint16_t)(f0 + i));
                 }
                 continue;
             }
@@ -484,6 +509,37 @@ static int build_grid(const Collider *c, uint32_t n, int cells_n, const int16_t 
 int collide_build_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t *count, uint16_t *idx, uint32_t idx_cap)
 {
     return build_grid(c, n, GRID_N, NULL, NULL, 0, first, count, idx, idx_cap);
+}
+
+int collide_build_ray_blocks(const Collider *c, const uint16_t *group_first, const uint16_t *group_count, int ngroups,
+                             RayBlock *blk, uint16_t *blk_first, uint16_t *blk_count, uint32_t cap)
+{
+    uint32_t nb = 0;
+    for (int g = 0; g < ngroups; ++g) {
+        blk_first[g] = (uint16_t)nb;
+        blk_count[g] = 0;
+        for (uint32_t k = 0; k < group_count[g]; k += WORLD_RBLOCK_PIECES) {
+            if (nb >= cap) return -1;
+            RayBlock *b = &blk[nb++];
+            const uint32_t f = group_first[g] + k;
+            const uint32_t m = group_count[g] - k < WORLD_RBLOCK_PIECES ? group_count[g] - k : WORLD_RBLOCK_PIECES;
+            b->first = (uint16_t)f; b->count = (uint16_t)m; b->flags = 0; b->pad = 0;
+            b->box[0] = b->box[1] = b->box[2] = 1e9f;
+            b->box[3] = b->box[4] = b->box[5] = -1e9f;
+            for (uint32_t i = f; i < f + m; ++i) {
+                const Collider *q = &c[i];
+                b->flags = (uint16_t)(b->flags | q->flags);
+                if (q->x0 < b->box[0]) b->box[0] = q->x0;
+                if (q->y0 < b->box[1]) b->box[1] = q->y0;
+                if (q->z0 < b->box[2]) b->box[2] = q->z0;
+                if (q->x1 > b->box[3]) b->box[3] = q->x1;
+                if (q->y1 > b->box[4]) b->box[4] = q->y1;
+                if (q->z1 > b->box[5]) b->box[5] = q->z1;
+            }
+            blk_count[g]++;
+        }
+    }
+    return (int)nb;
 }
 
 int collide_build_ray_grid(const Collider *c, uint32_t n, const int16_t *coll_group, const float *group_box,

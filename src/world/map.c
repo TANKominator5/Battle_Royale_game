@@ -23,6 +23,8 @@ static RayEntry s_rgrid_ent[WORLD_RGRID_MAX_IDX];         /* 16 B each */
 static int16_t  s_coll_group[MAP_MAX_COLLIDERS];
 static uint16_t s_group_first[MAP_MAX_HOUSES], s_group_count[MAP_MAX_HOUSES];
 static float    s_group_box[MAP_MAX_HOUSES * 6];
+static RayBlock s_rblock[WORLD_RBLOCK_MAX];
+static uint16_t s_group_blk_first[MAP_MAX_HOUSES], s_group_blk_count[MAP_MAX_HOUSES];
 static char s_reason[96];
 
 static const char *fail(const char *fmt, uint32_t a, uint32_t b)
@@ -365,6 +367,16 @@ int world_load(World *w, AAssetManager *am, const char *name)
         w->group_first = s_group_first;
         w->group_count = s_group_count;
         w->group_box = s_group_box;
+        if (collide_build_ray_blocks(s_colliders, s_group_first, s_group_count, ngroups, s_rblock, s_group_blk_first,
+                                     s_group_blk_count, WORLD_RBLOCK_MAX) < 0) {
+            snprintf(mi->error, sizeof mi->error, "too many building colliders for the ray blocks");
+            LOGE("map: %s", mi->error);
+            AAsset_close(a);
+            return 0;
+        }
+        w->rblock = s_rblock;
+        w->group_blk_first = s_group_blk_first;
+        w->group_blk_count = s_group_blk_count;
     }
 
     /* Houses. */

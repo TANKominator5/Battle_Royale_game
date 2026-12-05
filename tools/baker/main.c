@@ -8,6 +8,7 @@
  * Exit code 0 on success. One stats line on stdout:  STATS <key=value ...>
  */
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #include "baker.h"
@@ -34,7 +35,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->pad_slope_max_pct > 17.63) REJECT("pad_slope");             /* tan(10 deg) */
     if (s->unreachable_sites > 0) REJECT("site_unreachable");
     if (s->unreachable_doors > 0) REJECT("door_unreachable");
-    if (s->compound < 1 || s->bunkers < 4) REJECT("compound");                     /* M14 */
+    if (s->compound != 1 || s->bunkers < 4 || s->comp_town_m < 150.0) REJECT("compound");                     /* M14 */
     if (s->audit_tris > 12000 || s->audit_draws > 60) REJECT("worst_view");        /* M14 */
     if (s->chunk_tris_lod0_max > 2400 || s->chunk_tris_lod1_max > 450) REJECT("chunk_tris");
 #undef REJECT
@@ -84,8 +85,19 @@ int main(int argc, char **argv)
     roads_measure(&g_map, &st);
     for (int i = 0; i < g_map.nsites; ++i) {
         if (g_map.sites[i].type == MAP_SITE_TOWN) ++st.towns;
-        else ++st.compound;
+        else if (g_map.sites[i].type == MAP_SITE_COMPOUND) {
+            ++st.compound;
+            st.comp_x = g_map.sites[i].x; st.comp_z = g_map.sites[i].z;
+        }
     }
+    st.comp_town_m = 1e9;               /* PLAN 6.4: compound >= 150 m from every town */
+    for (int i = 0; i < g_map.nsites && st.compound; ++i)
+        if (g_map.sites[i].type == MAP_SITE_TOWN) {
+            const double dx = g_map.sites[i].x - st.comp_x, dz = g_map.sites[i].z - st.comp_z;
+            const double d = sqrt(dx * dx + dz * dz);
+            if (d < st.comp_town_m) st.comp_town_m = d;
+        }
+    if (!st.compound) st.comp_town_m = 0.0;
     st.houses = g_map.nhouses;
     for (int i = 0; i < g_map.nsites; ++i) st.farms += g_map.sites[i].type == MAP_SITE_FARM;
     for (int i = 0; i < g_map.nhouses; ++i) {

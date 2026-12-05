@@ -155,6 +155,7 @@ typedef struct MapStats {
     uint32_t chunk_tris_lod0_max, chunk_tris_lod1_max, water_tris, road_tris;
     double   road_m, road_grade_max_pct;
     int      towns, compound;
+    double   comp_x, comp_z, comp_town_m;   /* compound centre, distance to the nearest town */
     int      trees, rocks, trees_chunk_max;
     uint32_t static_tris_lod0, static_tris_lod1;
     /* View audit (stage 16): worst eye-height view */

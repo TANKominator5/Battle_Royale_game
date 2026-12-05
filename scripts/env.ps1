@@ -231,3 +231,26 @@ function Format-Bytes([long]$n) {
     if ($n -ge 1KB) { return ('{0:N1} KB' -f ($n / 1KB)) }
     return "$n B"
 }
+
+# Map lock (M14b): SHA-256 over the generator sources (tools\baker + shared), line
+# endings normalised to LF so a CRLF checkout hashes the same.
+function Get-BakerSourceHash {
+    $files = @(Get-ChildItem (Join-Path $RepoRoot 'tools\baker') -Include *.c, *.h -Recurse) +
+             @(Get-ChildItem (Join-Path $RepoRoot 'shared') -Include *.c, *.h -Recurse)
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($f in ($files | Sort-Object { $_.FullName.Substring($RepoRoot.Length).Replace('\', '/') })) {
+        $rel = $f.FullName.Substring($RepoRoot.Length + 1).Replace('\', '/')
+        [void]$sb.Append("== $rel`n").Append(([IO.File]::ReadAllText($f.FullName)).Replace("`r`n", "`n"))
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($sb.ToString()))
+    return (($bytes | ForEach-Object { $_.ToString('X2') }) -join '')
+}
+
+function Read-MapLock {
+    $p = Join-Path $RepoRoot 'config\map_lock.txt'
+    if (-not (Test-Path $p)) { return $null }
+    $h = @{}
+    foreach ($l in (Get-Content $p)) { if ($l -match '^([a-z0-9_]+)=(.*)$') { $h[$Matches[1]] = $Matches[2].Trim() } }
+    return $h
+}

@@ -24,5 +24,6 @@ $cmd = "$env_setup && cl /nologo /std:c11 /O2 /fp:precise /W4 /WX /D_CRT_SECURE_
 Write-Host '== cl (MSVC x64) baker'
 Invoke-Tool 'cmd.exe' @('/c', $cmd)
 $ver = (Get-ToolOutput 'cmd.exe' @('/c', "$env_setup && cl 2>&1") | Select-Object -First 1)
+Set-Content -Path (Join-Path $out 'cl_version.txt') -Value $ver -Encoding ascii
 Write-Host "BAKER OK $exe"
 Write-Host "  compiler: $ver"

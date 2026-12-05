@@ -26,6 +26,12 @@ New-Item -ItemType Directory -Force $build | Out-Null
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
 
+# Release builds ship only the locked map (PLAN.md 6.5): rebake and compare first.
+if ($Release) {
+    & "$PSScriptRoot\verify_map.ps1"
+    if ($LASTEXITCODE -ne 0) { throw 'verify_map failed: assets\map.bin does not match config\map_lock.txt' }
+}
+
 # ---- 1. Native code (ndk-build) ----
 # Force a full rebuild when switching dev <-> release (make does not track flags).
 $stamp = Join-Path $build 'buildtype.txt'

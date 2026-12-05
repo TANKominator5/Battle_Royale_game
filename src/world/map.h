@@ -75,6 +75,16 @@ typedef struct RayEntry {
     uint16_t idx;                /* collider index, or 0x8000 | group */
     uint16_t flags;              /* collider flags (group: union of its pieces) */
 } RayEntry;
+/* A run of up to WORLD_RBLOCK_PIECES consecutive colliders of one building with
+ * their joint box: a ray inside a building's box skips whole runs it cannot
+ * touch (M14b: town buildings have ~75 pieces each). */
+typedef struct RayBlock {
+    float    box[6];             /* min xyz, max xyz */
+    uint16_t first, count;       /* collider range */
+    uint16_t flags, pad;         /* union of the pieces' flags */
+} RayBlock;
+#define WORLD_RBLOCK_PIECES 8
+#define WORLD_RBLOCK_MAX    (MAP_MAX_COLLIDERS / WORLD_RBLOCK_PIECES + MAP_MAX_HOUSES)
 #define WORLD_RGRID_N    64      /* ray grid cells per side (15.625 m), derived from the colliders at load */
 #define WORLD_RGRID_MAX_IDX 16384u
 
@@ -109,6 +119,8 @@ typedef struct World {
     const RayEntry *rgrid_ent;
     const uint16_t *group_first, *group_count;   /* building group -> contiguous collider range */
     const float    *group_box;                   /* 6 floats per group: min xyz, max xyz */
+    const RayBlock *rblock;                      /* runs of each group's pieces (may be NULL) */
+    const uint16_t *group_blk_first, *group_blk_count;
     /* Geometry, valid only between acquire and release. */
     AAsset         *asset;
     const uint8_t  *vb, *ib;

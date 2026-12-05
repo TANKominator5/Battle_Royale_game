@@ -454,3 +454,25 @@ Polish:
 - Walls and building sides use a much weaker detail grain (the top-down grain smeared into vertical stripes).
 - Hard checks added: `compound`, `worst_view` (> 12k / > 60), `chunk_tris` (> 2,400 / > 450).
 
+## M14b — seed sweep, map lock, verify, re-audit (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Sweep | ranked previews, user picks | seeds 1–200 in 41 s: **169 PASS** (31 FAIL: chunk_tris 22, worst_view 9, compound 1, road_grade 1); `previews/index.html` | ✅ user picked **48** (top score 87.1) |
+| Checksum identical across 2 rebakes | identical | `verify_map.ps1` ×2: map.bin SHA-256 6F9B2914…, props.bin 8D732D1E… match the lock; a flipped byte in assets\map.bin is caught (exit 1) | ✅ |
+| Map load | ≤ 2.5 s | 66–84 ms (mmapped, stored uncompressed) | ✅ |
+| Cold start | ≤ 5 s | 344–456 ms (am TotalTime, 7 runs) | ✅ |
+| PSS | ≤ 60 MB | ≤ 10.3 MB in game (5.6 MB after the lifecycle test) | ✅ |
+| 57 FPS / heavy ≥ 45 | 57.4 | worst view (232, 456) 57.4, 0 missed of 504, 9.1k tris, GPU 4.0 ms; town (789, 722) 0 missed; compound 0 missed; west town (200, 466) 0 missed, 9.7k tris, GPU 4.5 ms | ✅ |
+| Whole-map audit (seed 48) | ≤ 12k / 60 | 11,202 / 28 (altitude 10,290 / 28) | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player/ray 17/17; lifecycle PASS (0 crashes, 0 GL errors); release build runs verify_map first: VERIFY OK | ✅ |
+| Rays, 100 × 30–150 m (M12 budget) | ≤ 0.5 ms | 0.38–0.49 ms at most spots; **0.50–0.51 ms** inside the dense west town (232, 456), was 0.64 before the ray blocks below | ⚠️ at the limit |
+
+Seed 48: 6 towns + 7 farms, 90 buildings (22 two-storey), 73 doors, compound (129, 745) with 6 bunkers, 2 towers, 286 m from the nearest town; lake; water 16.3 %; map.bin 6.17 MB.
+
+Lock: `config/map_lock.txt` (seed, generator source hash over tools/baker + shared with LF line endings, MSVC 19.42.34435, sizes, CRC32, SHA-256). `verify_map.ps1` fails when the rebake or the committed assets differ; a source change that leaves the output identical is only noted. `install_hooks.ps1` installs a pre-commit hook that runs it when tools/baker, shared, assets/*.bin or the lock are staged. `config/dev_seed.txt` removed (bake.ps1 reads the lock).
+
+Baker (before the lock): the `compound` stat counted farms too; now exactly one compound, plus `comp_x/comp_z/comp_town_m` in STATS and the PLAN 6.4 check "≥ 150 m from every town" (by construction 200 m).
+
+Runtime (no map change): seed 48's west town put rays at 0.64 ms per 100. Rays now precompute 1/d once per ray, skip the duplicate stamp inside a building, and test each building's pieces in **runs of 8 with a joint box** (`RayBlock`, built at load): exact tests at the worst spot 416 → 214 per 100 rays. The remaining ~0.23 ms is the grid walk and trees, the same at every spot. 21 × collide_resolve inside that town: 0.13 ms (0.01 elsewhere).
+

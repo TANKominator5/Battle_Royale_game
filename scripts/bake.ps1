@@ -1,5 +1,5 @@
 # Survive Royale - one-command rebake of assets\map.bin (+ preview image).
-#   scripts\bake.ps1               dev seed (config\dev_seed.txt) until the map is locked (M14b)
+#   scripts\bake.ps1               the locked seed (config\map_lock.txt); verify_map.ps1 checks the result
 #   scripts\bake.ps1 -Seed 42      any seed
 #   scripts\bake.ps1 -PreviewOnly  fast stages + preview, no map.bin
 # Preview: previews\seed_<N>.bmp (gitignored). Map: assets\map.bin (committed).
@@ -16,10 +16,8 @@ $exe = Join-Path $RepoRoot 'build\baker\baker.exe'
 
 if ($Seed -eq '') {
     $lock = Join-Path $RepoRoot 'config\map_lock.txt'
-    $dev = Join-Path $RepoRoot 'config\dev_seed.txt'
     if (Test-Path $lock) { $Seed = ((Get-Content $lock | Where-Object { $_ -match '^seed=' }) -replace 'seed=', '').Trim() }
-    elseif (Test-Path $dev) { $Seed = (Get-Content $dev -First 1).Trim() }
-    else { throw 'no seed: pass -Seed or create config\dev_seed.txt' }
+    else { throw 'no seed: pass -Seed or lock the map (scripts\lock_map.ps1)' }
 }
 $prevDir = Join-Path $RepoRoot 'previews'
 New-Item -ItemType Directory -Force $prevDir | Out-Null

@@ -57,6 +57,10 @@ int  collide_build_grid(const Collider *c, uint32_t n, uint16_t *first, uint16_t
  * = building index or -1), a building enters the grid once by its box
  * (entry 0x8000 | group) and a ray tests its pieces only when it enters that
  * box. coll_group may be NULL (every collider listed on its own). */
+/* Splits each building group's colliders into runs with a joint box; returns the
+ * number of blocks, or -1 if cap is too small. */
+int  collide_build_ray_blocks(const Collider *c, const uint16_t *group_first, const uint16_t *group_count, int ngroups,
+                              RayBlock *blk, uint16_t *blk_first, uint16_t *blk_count, uint32_t cap);
 int  collide_build_ray_grid(const Collider *c, uint32_t n, const int16_t *coll_group, const float *group_box,
                             int ngroups, uint16_t *first, uint16_t *count, uint16_t *idx_scratch, RayEntry *ent,
                             uint32_t cap);
