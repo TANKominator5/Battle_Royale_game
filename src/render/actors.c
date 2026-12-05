@@ -160,9 +160,9 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
 void actors_gear_tint(float tint[ACT_PART_COUNT * 4], int helmet, int vest, int pack)
 {
     /* Level 1..3 colours (multiplied into the light-grey baked gear). */
-    static const float k_helmet[3][3] = { { 0.50f, 0.54f, 0.38f }, { 0.60f, 0.54f, 0.40f }, { 0.30f, 0.32f, 0.32f } };
-    static const float k_vest[3][3]   = { { 0.58f, 0.53f, 0.40f }, { 0.38f, 0.44f, 0.30f }, { 0.24f, 0.26f, 0.26f } };
-    static const float k_pack[3][3]   = { { 0.46f, 0.38f, 0.28f }, { 0.40f, 0.44f, 0.32f }, { 0.28f, 0.30f, 0.28f } };
+    static const float k_helmet[3][3] = { { 0.52f, 0.55f, 0.40f }, { 0.62f, 0.56f, 0.42f }, { 0.44f, 0.46f, 0.44f } };
+    static const float k_vest[3][3]   = { { 0.60f, 0.55f, 0.42f }, { 0.42f, 0.48f, 0.34f }, { 0.38f, 0.40f, 0.38f } };
+    static const float k_pack[3][3]   = { { 0.50f, 0.42f, 0.31f }, { 0.42f, 0.46f, 0.34f }, { 0.40f, 0.40f, 0.36f } };
     for (int p = 0; p < ACT_PART_COUNT; ++p) {
         tint[p * 4 + 0] = tint[p * 4 + 1] = tint[p * 4 + 2] = tint[p * 4 + 3] = 1.0f;
     }

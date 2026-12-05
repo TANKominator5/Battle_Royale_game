@@ -122,7 +122,8 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
-    DevProp  prop_dummies, prop_gear;
+    DevProp  prop_dummies, prop_gear, prop_orbit;
+    float    cam_orbit;             /* dev: camera yaw offset around the player (look at the soldier) */
     int      ndummies;              /* dev: animated soldiers around a centre (M15 gate) */
     float    dum_c[3];
     float    dum_pos[DEV_DUMMIES_MAX][3], dum_prev[DEV_DUMMIES_MAX][3];
@@ -441,6 +442,7 @@ static void app_poll_devprops(App *a, int64_t now)
         }
         LOGI("dummies -> %d", n);
     }
+    if (devprop_changed(&a->prop_orbit, v)) a->cam_orbit = v[0] ? strtof(v, NULL) : 0.0f;   /* degrees */
     if (devprop_changed(&a->prop_gear, v) && v[0]) {       /* debug.sr.gear "h v b": levels 0..3 */
         char *q = NULL;
         a->gear[0] = (int)strtol(v, &q, 10);
@@ -970,6 +972,11 @@ static void app_frame(App *a)
         float fov = VIEW_FOV_DEG;
         float feet[3] = { 0.0f, 0.0f, 0.0f };
         const int player_view = scene == SCENE_PLAYER && a->game.player_spawned;
+#if SR_DEV_TOOLS
+        const float cam_orbit = a->cam_orbit;
+#else
+        const float cam_orbit = 0.0f;
+#endif
         if (player_view) {
             /* Third-person camera around the interpolated player (the only gameplay camera). */
             const Player *pl = &a->game.player;
@@ -977,7 +984,7 @@ static void app_frame(App *a)
             feet[1] = pl->py + (pl->y - pl->py) * alpha;
             feet[2] = pl->pz + (pl->z - pl->pz) * alpha;
             CameraView cv;
-            camera_third_person(&cv, &a->world, feet, a->game.yaw_deg, a->game.pitch_deg,
+            camera_third_person(&cv, &a->world, feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg,
                                 controls_held(&a->controls, BTN_ADS));
             tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
             fov = cv.fov_deg;
@@ -990,7 +997,7 @@ static void app_frame(App *a)
             if (controls_held(&a->controls, BTN_ADS)) fov = 40.0f;
         }
         const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height, NEAR_PLANE_M, FAR_PLANE_M);
-        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg, a->game.pitch_deg, NULL);
+        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, a->game.pitch_deg, NULL);
         tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = TERRAIN_VIEW_DIST;
         tv.max_draws = TERRAIN_MAX_DRAWS;
@@ -1203,7 +1210,7 @@ void android_main(struct android_app *android)
     App *a = &g_app;
     memset(a, 0, sizeof *a);
     a->android = android;
-    a->gear[0] = 1; a->gear[1] = 2; a->gear[2] = 1;   /* M15 placeholder kit until loot (M16) */
+    /* gear[] = 0: plain clothes until a helmet / vest / backpack is equipped (user after M15). */
     a->t_start_ns = clock_now_ns();
     /* A player can stand still for long stretches (hiding, aiming): never let the screen time out. */
     ANativeActivity_setWindowFlags(android->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
@@ -1246,6 +1253,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
     devprop_init(&a->prop_dummies, "debug.sr.dummies");
     devprop_init(&a->prop_gear, "debug.sr.gear");
+    devprop_init(&a->prop_orbit, "debug.sr.orbit");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

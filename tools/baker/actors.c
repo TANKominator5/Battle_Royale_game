@@ -113,12 +113,12 @@ static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], 
     double s = 1.0;
     if (part != ACT_SHADOW) {
         /* Fixed light from above, slightly left and behind (the third-person view sees the back). */
-        const double L[3] = { -0.36, 0.80, 0.48 };
+        const double L[3] = { -0.35, 0.88, 0.18 };
         const double ll = sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
         double d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / ll;
         if (d < 0.0) d = 0.0;
         const double fill = -(n[0] * L[0] + n[2] * L[2]) / ll;   /* opposite side, horizontal */
-        s = 0.40 + 0.64 * d + 0.12 * (fill > 0.0 ? fill : 0.0) + 0.08 * n[1];
+        s = 0.46 + 0.56 * d + 0.14 * (fill > 0.0 ? fill : 0.0) + 0.06 * n[1];
         double h = p[1] / 1.2;
         if (h > 1.0) h = 1.0;
         s *= 0.80 + 0.20 * h;
@@ -267,6 +267,16 @@ static void soldier(AMesh *m, const Lod *L)
     if (L->detail) {
         const double nc[3] = { 0.0, 1.622, -0.098 }, nr[3] = { 0.014, 0.026, 0.020 };
         ellipsoid(m, ACT_HEAD, nc, nr, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);           /* nose */
+        /* Face features as geometry (vertex colours alone were too coarse to show them). */
+        static const double C_EYE[3] = { 30, 27, 26 }, C_BROW[3] = { 52, 42, 34 }, C_LIP[3] = { 128, 84, 72 };
+        for (int sd = -1; sd <= 1; sd += 2) {
+            const double ec2[3] = { sd * 0.033, 1.657, -0.086 }, er2[3] = { 0.012, 0.008, 0.007 };
+            ellipsoid(m, ACT_HEAD, ec2, er2, 4, 2, 0.0, 3.14159265358979, C_EYE, 0.0);       /* eye */
+            box(m, ACT_HEAD, sd > 0 ? 0.016 : -0.054, 1.671, -0.094, sd > 0 ? 0.054 : -0.016, 1.680, -0.080, C_BROW);
+            const double ac[3] = { sd * 0.086, 1.640, 0.006 }, ar[3] = { 0.012, 0.026, 0.018 };
+            ellipsoid(m, ACT_HEAD, ac, ar, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);        /* ear */
+        }
+        box(m, ACT_HEAD, -0.021, 1.589, -0.094, 0.021, 1.597, -0.082, C_LIP);                 /* mouth */
     }
     /* Helmet: dome down to the brow, with a rim. */
     const double kc[3] = { 0.0, 1.668, 0.008 }, kr[3] = { 0.112, 0.100, 0.124 };
@@ -278,8 +288,8 @@ static void soldier(AMesh *m, const Lod *L)
     }
     /* Vest over the torso (tinted per level), pouches at the front. */
     const Ring vest[] = {
-        { 1.08, 0, 0.0, 0.172, 0.126, 3.0, C_GEAR }, { 1.32, 0, -0.005, 0.198, 0.137, 3.0, C_GEAR },
-        { 1.43, 0, 0.0, 0.180, 0.124, 2.6, C_GEAR },
+        { 1.08, 0, 0.0, 0.170, 0.124, 2.5, C_GEAR }, { 1.32, 0, -0.005, 0.194, 0.134, 2.5, C_GEAR },
+        { 1.43, 0, 0.0, 0.178, 0.122, 2.3, C_GEAR },
     };
     if (!L->far) tube(m, ACT_VEST, vest, 3, L->torso, 1, 1, co);
     if (L->detail)
@@ -300,8 +310,6 @@ static void soldier(AMesh *m, const Lod *L)
         const Ring col[] = { { 1.465, 0, 0.004, 0.078, 0.070, 2.0, C_JACKET }, { 1.515, 0, 0.004, 0.064, 0.060, 2.0, C_JACKET } };
         tube(m, ACT_CHEST, col, 2, 8, 0, 0, 0);
         for (int sd = -1; sd <= 1; sd += 2) {
-            box(m, ACT_PACK, sd * 0.105 - 0.020, 1.16, -0.152, sd * 0.105 + 0.020, 1.45, -0.138, C_GEAR);   /* front */
-            box(m, ACT_PACK, sd * 0.105 - 0.020, 1.45, -0.140, sd * 0.105 + 0.020, 1.485, 0.175, C_GEAR);   /* over */
             box(m, ACT_PELVIS, sd * 0.150 - 0.030, 0.96, 0.020, sd * 0.150 + 0.030, 1.06, 0.095, C_BELT);    /* pouch */
         }
         box(m, ACT_VEST, -0.150, 1.27, -0.160, -0.085, 1.38, -0.130, C_GEAR);                              /* radio */
@@ -312,9 +320,16 @@ static void soldier(AMesh *m, const Lod *L)
         const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
         const Ring up[] = {
             { 1.15, sd * 0.215, 0.0, 0.043, 0.045, 2.0, C_JACKET }, { 1.30, sd * 0.207, 0.0, 0.051, 0.052, 2.0, C_JACKET },
-            { 1.42, sd * 0.196, 0.0, 0.060, 0.058, 2.0, C_JACKET }, { 1.48, sd * 0.180, 0.0, 0.048, 0.050, 2.0, C_JACKET },
+            { 1.40, sd * 0.197, 0.0, 0.058, 0.057, 2.0, C_JACKET }, { 1.45, sd * 0.190, 0.0, 0.052, 0.052, 2.0, C_JACKET },
         };
-        tube(m, ua, up, 4, L->limb, 0, !L->far, co);
+        tube(m, ua, up, 4, L->limb, 0, 0, co);
+        if (!L->far) {
+            /* Rounded shoulder and elbow: they rotate with the arm and close the joint gaps. */
+            const double shc[3] = { sd * 0.190, 1.425, 0.0 }, shr[3] = { 0.064, 0.066, 0.064 };
+            ellipsoid(m, ua, shc, shr, L->detail ? 6 : 5, 3, 0.0, 3.14159265358979, C_JACKET, 0.0);
+            const double ec[3] = { sd * 0.215, 1.17, 0.0 }, er[3] = { 0.045, 0.047, 0.045 };
+            ellipsoid(m, fa, ec, er, 5, 2, 0.0, 3.14159265358979, C_JACKET, 0.0);
+        }
         const Ring lo[] = {
             { 0.92, sd * 0.224, 0.0, 0.032, 0.030, 2.0, C_GLOVE }, { 0.95, sd * 0.224, 0.0, 0.036, 0.033, 2.0, C_JACKET },
             { 1.19, sd * 0.216, 0.0, 0.045, 0.045, 2.0, C_JACKET },
@@ -338,6 +353,10 @@ static void soldier(AMesh *m, const Lod *L)
         };
         tube(m, sh, shin, 3, L->limb, 0, 0, co);
         if (L->far) continue;
+        {
+            const double kc2[3] = { sd * 0.100, 0.505, 0.0 }, kr2[3] = { 0.060, 0.058, 0.062 };
+            ellipsoid(m, sh, kc2, kr2, 5, 2, 0.0, 3.14159265358979, C_TROUSER, 0.0);   /* knee joint */
+        }
         const Ring boot[] = {
             { 0.00, sd * 0.100, -0.035, 0.056, 0.128, 3.0, C_BOOT }, { 0.07, sd * 0.100, -0.030, 0.055, 0.120, 3.0, C_BOOT },
             { 0.18, sd * 0.100, 0.0, 0.052, 0.056, 2.2, C_BOOT },
