@@ -94,10 +94,10 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     s->speed += (sp - s->speed) * clamp01(dt * 12.0f);
     s->run = approach(s->run, clamp01((s->speed - ANIM_WALK_MAX_MPS) / (ANIM_RUN_MIN_MPS - ANIM_WALK_MAX_MPS)), 4.0f, dt);
 
-    /* Facing: the camera while aiming, else the direction of travel. */
+    /* Facing: the camera (player, or anyone aiming), else the direction of travel. */
     const float move_yaw = atan2f(in->vx, -in->vz) / DEG;
     float target = s->body_yaw;
-    if (in->aim) target = in->view_yaw;
+    if (in->aim || in->face_view) target = in->view_yaw;
     else if (sp > 0.3f) target = move_yaw;
     const float turn = wrap180(target - s->body_yaw);
     const float step = ANIM_TURN_DEG_S * dt;

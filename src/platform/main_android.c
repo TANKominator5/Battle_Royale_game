@@ -913,6 +913,7 @@ static void app_frame(App *a)
             ain.view_yaw = a->game.yaw_deg;
             ain.on_ground = pl->on_ground;
             ain.aim = (uint8_t)(controls_held(&a->controls, BTN_ADS) || controls_held(&a->controls, BTN_FIRE));
+            ain.face_view = 1;                 /* PUBG-style: the body turns with the camera */
             anim_step(&a->panim, &ain, sdt);
         }
 #if SR_DEV_TOOLS

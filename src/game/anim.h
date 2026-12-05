@@ -34,7 +34,8 @@ typedef struct AnimInput {
     float   view_yaw;       /* camera yaw, degrees */
     uint8_t on_ground;
     uint8_t crouch;
-    uint8_t aim;            /* ADS / firing: face the camera, rifle up */
+    uint8_t aim;            /* ADS / firing: rifle up */
+    uint8_t face_view;      /* body always faces view_yaw (player, PUBG-style); else the travel direction */
 } AnimInput;
 
 /* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */

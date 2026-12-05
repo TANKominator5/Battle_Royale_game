@@ -92,6 +92,8 @@
 /* ---- Player + third-person camera (M9) ----------------------------------- */
 #define PLAYER_RUN_SPEED         5.5f   /* m/s at full stick */
 #define PLAYER_SPRINT_SPEED      6.6f   /* m/s while sprint-locked */
+#define PLAYER_SIDE_FACTOR       0.80f  /* strafing speed / forward speed (user: PUBG-style movement) */
+#define PLAYER_BACK_FACTOR       0.55f  /* backpedalling speed / forward speed */
 
 /* ---- Soldier (M15) ---- */
 #define ACTOR_LOD0_M             15.0f  /* near model below this camera distance */
@@ -102,7 +104,7 @@
 #define ANIM_WALK_CYCLE_M        1.5f   /* metres per gait cycle (two steps): stride matches speed */
 #define ANIM_RUN_CYCLE_M         2.6f
 #define ANIM_CROUCH_CYCLE_M      1.1f
-#define ANIM_TURN_DEG_S          600.0f /* body turn rate */
+#define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
@@ -111,8 +113,8 @@
 #define PLAYER_SPAWN_X           500.0f /* searched outward for dry land */
 #define PLAYER_SPAWN_Z           520.0f
 #define CAM_PIVOT_Y              1.50f  /* pivot height above the feet */
-#define CAM_BACK_M               2.0f   /* user after M15: closer (was 3.6, 2.9, 2.4) */
-#define CAM_RIGHT_M              0.35f  /* shoulder offset (0 = centred camera); user after M15: was 0.6 */
+#define CAM_BACK_M               1.8f   /* user after M15: closer (was 3.6, 2.9, 2.4, 2.0) */
+#define CAM_RIGHT_M              0.30f  /* shoulder offset (0 = centred camera); user after M15: was 0.6 */
 #define CAM_UP_M                 0.30f
 #define CAM_ADS_BACK_M           1.3f
 #define CAM_ADS_RIGHT_M          0.45f

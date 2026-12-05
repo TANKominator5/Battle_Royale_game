@@ -43,6 +43,7 @@ static const uint8_t k_parent[ACT_PART_COUNT] = {
 static const double C_JACKET[3] = { 96, 101, 74 }, C_TROUSER[3] = { 104, 98, 78 }, C_BOOT[3] = { 52, 44, 38 };
 static const double C_SKIN[3] = { 178, 136, 110 }, C_HAIR[3] = { 48, 40, 34 }, C_GLOVE[3] = { 58, 58, 52 };
 static const double C_BELT[3] = { 60, 54, 44 }, C_GEAR[3] = { 222, 222, 222 }, C_GUN[3] = { 46, 47, 48 };
+static const double C_PAD[3] = { 64, 66, 62 }, C_POCKET[3] = { 92, 87, 70 };
 
 static int16_t qa(double v)
 {
@@ -116,7 +117,8 @@ static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], 
         const double ll = sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
         double d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / ll;
         if (d < 0.0) d = 0.0;
-        s = 0.50 + 0.52 * d + 0.10 * n[1];
+        const double fill = -(n[0] * L[0] + n[2] * L[2]) / ll;   /* opposite side, horizontal */
+        s = 0.40 + 0.64 * d + 0.12 * (fill > 0.0 ? fill : 0.0) + 0.08 * n[1];
         double h = p[1] / 1.2;
         if (h > 1.0) h = 1.0;
         s *= 0.80 + 0.20 * h;
@@ -293,6 +295,18 @@ static void soldier(AMesh *m, const Lod *L)
         const Ring roll[] = { { 1.40, 0, 0.215, 0.135, 0.06, 2.0, C_GEAR }, { 1.46, 0, 0.215, 0.12, 0.05, 2.0, C_GEAR } };
         tube(m, ACT_PACK, roll, 2, 6, 0, 1, 0);
     }
+    if (L->detail) {
+        /* Collar, backpack straps over the shoulders, belt pouches, radio pouch. */
+        const Ring col[] = { { 1.465, 0, 0.004, 0.078, 0.070, 2.0, C_JACKET }, { 1.515, 0, 0.004, 0.064, 0.060, 2.0, C_JACKET } };
+        tube(m, ACT_CHEST, col, 2, 8, 0, 0, 0);
+        for (int sd = -1; sd <= 1; sd += 2) {
+            box(m, ACT_PACK, sd * 0.105 - 0.020, 1.16, -0.152, sd * 0.105 + 0.020, 1.45, -0.138, C_GEAR);   /* front */
+            box(m, ACT_PACK, sd * 0.105 - 0.020, 1.45, -0.140, sd * 0.105 + 0.020, 1.485, 0.175, C_GEAR);   /* over */
+            box(m, ACT_PELVIS, sd * 0.150 - 0.030, 0.96, 0.020, sd * 0.150 + 0.030, 1.06, 0.095, C_BELT);    /* pouch */
+        }
+        box(m, ACT_VEST, -0.150, 1.27, -0.160, -0.085, 1.38, -0.130, C_GEAR);                              /* radio */
+        box(m, ACT_VEST, 0.015, 1.10, -0.162, 0.070, 1.20, -0.130, C_GEAR);                                /* middle */
+    }
     /* Arms (left = -X) and hands. */
     for (int sd = -1; sd <= 1; sd += 2) {
         const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
@@ -329,7 +343,13 @@ static void soldier(AMesh *m, const Lod *L)
             { 0.18, sd * 0.100, 0.0, 0.052, 0.056, 2.2, C_BOOT },
         };
         tube(m, sh, boot, 3, L->limb > 4 ? L->limb : 4, 1, 0, co);
+        if (L->detail) {
+            const double pc[3] = { sd * 0.100, 0.535, -0.052 }, pr[3] = { 0.048, 0.058, 0.026 };
+            ellipsoid(m, sh, pc, pr, 5, 2, 0.0, 3.14159265358979, C_PAD, 0.0);                          /* knee pad */
+            box(m, th, sd * 0.170, 0.64, -0.050, sd * 0.188, 0.76, 0.040, C_POCKET);                      /* cargo pocket */
+        }
     }
+    if (L->detail) box(m, ACT_THIGH_R, 0.150, 0.76, 0.030, 0.205, 0.90, 0.090, C_BELT);              /* holster */
     /* Rifle in the right hand, modelled pointing down (forward once the arm aims). */
     if (L->coarse) {
         box(m, ACT_RIFLE, 0.214, 0.40, -0.02, 0.236, 1.10, 0.03, C_GUN);
@@ -358,7 +378,7 @@ static AMesh s_mesh;
 int actors_write(const char *path)
 {
     static const Lod lods[3] = {
-        { 6, 8, 10, 6, 0, 1, 0 },   /* near: ~850 tris */
+        { 6, 8, 12, 6, 0, 1, 0 },   /* near: ~1000 tris */
         { 5, 6, 6, 3, 1, 0, 0 },    /* mid:  ~300 */
         { 4, 4, 4, 2, 1, 0, 1 },    /* far:  ~100 */
     };

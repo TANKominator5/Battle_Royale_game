@@ -148,7 +148,15 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     p->px = p->x; p->py = p->y; p->pz = p->z;
     const float yaw = yaw_deg * 3.14159265f / 180.0f;
     const float f = -in->move_y, s = in->move_x;                  /* stick up = forward */
-    const float speed = in->sprint ? PLAYER_SPRINT_SPEED : PLAYER_RUN_SPEED;
+    /* PUBG-style: the body faces the camera; strafing is a little slower and
+     * backpedalling slower still (sprint is forward only). */
+    float speed = in->sprint ? PLAYER_SPRINT_SPEED : PLAYER_RUN_SPEED;
+    const float len = sqrtf(f * f + s * s);
+    if (len > 1e-4f) {
+        const float fw = f / len;                                 /* 1 forward, 0 sideways, -1 back */
+        speed *= fw >= 0.0f ? PLAYER_SIDE_FACTOR + (1.0f - PLAYER_SIDE_FACTOR) * fw
+                            : PLAYER_SIDE_FACTOR + (PLAYER_BACK_FACTOR - PLAYER_SIDE_FACTOR) * -fw;
+    }
     const float vx = (sinf(yaw) * f + cosf(yaw) * s) * speed;
     const float vz = (-cosf(yaw) * f + sinf(yaw) * s) * speed;
 
