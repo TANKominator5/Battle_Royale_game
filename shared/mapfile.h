@@ -182,7 +182,8 @@ enum MapSectionId {
  * door (for AI and loot later). Walls, roof and floor are in the chunk meshes,
  * their colliders in COLLIDERS (owner = house index). */
 #define MAP_MAX_HOUSES        160u
-#define MAP_HOUSE_TYPES       6u   /* 0 cottage, 1 family house, 2 two-storey, 3 flat-roof block, 4 barn, 5 shed */
+#define MAP_HOUSE_TYPES       8u   /* 0 cottage, 1 family house, 2 two-storey, 3 flat-roof block, 4 barn, 5 shed,
+                                    * 6 bunker, 7 watchtower (compound, M14) */
 #define MAP_HOUSE_SIZE        16u
 #define MHO_X        0   /* u16, 1/16 m */
 #define MHO_Z        2

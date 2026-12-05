@@ -672,4 +672,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M12 | **done** (user walk test pending) | collision 0.016 ms for 21 characters; 100 rays 0.41–0.45 ms (30–150 m profile), 0.53–0.64 ms all-150 m; map.bin v4 with 3,009 colliders | `M12: colliders, player collision, raycast API` |
 | M13 | **done** (house look awaits the user) | town audit 10.5k / 27 draws; 0 missed presents in town / indoors; load 69 ms; map.bin v5 6.22 MB; 30 houses, all doors reachable; seeds 1–12 PASS | `M13: houses, settlements, reachability (map v5)` |
 | M13b | **done** (doors/stairs/towns await the user) | 80 buildings / 6 types, 6 farms, 71 openable doors, two-storey with stairs; town audit 11.1k / 27 draws; 0–1 missed presents; rays 0.42–0.49 ms | `M13b: building types, town clusters, farms, doors, upper floors (map v6)` |
-| M14–M32 | pending | | |
+| M14 | **done; VC2 awaits the user** | whole-map audit 11.2k / 28 (≤ 12k / 60, now a hard check); worst view 57.4 FPS, 0 missed; compound 6 bunkers + 2 towers + walls with gates; island edges | `M14: compound, island edge, polish, whole-map audit (VC2)` |
+| M14b–M32 | pending | | |

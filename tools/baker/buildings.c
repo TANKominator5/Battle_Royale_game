@@ -27,6 +27,7 @@
 #define D_(f)       { f, 1.1, 0.0, 2.1, OPEN_DOOR }
 #define DS_(f)      { f, 1.0, 0.0, 2.0, OPEN_DOOR }
 #define G_(f, w, h) { f, w, 0.0, h, OPEN_GAP }
+#define SL_(f)      { f, 1.2, 1.3, 1.6, OPEN_WINDOW }          /* bunker firing slit */
 #define NONE_       { 0, 0, 0, 0, 0 }
 
 const BType k_btypes[MAP_HOUSE_TYPES] = {
@@ -52,16 +53,25 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "shed", 4.0, 5.0, 2.6, 1, ROOF_GABLE_X, MAT_METAL, 0, 0.0,
       { { 1, 0, 0, 0 }, { 0, 0, 0, 0 } },
       { { { DS_(0.5) }, { NONE_ }, { NONE_ }, { NONE_ } }, { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
+    { "bunker", 8.0, 6.0, 2.6, 1, ROOF_FLAT, MAT_BUNKER, 0, 0.0,
+      { { 1, 2, 1, 1 }, { 0, 0, 0, 0 } },
+      { { { G_(0.5, 1.2, 2.0) }, { SL_(0.3), SL_(0.7) }, { SL_(0.5) }, { SL_(0.5) } },
+        { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
+    { "watchtower", 4.0, 5.0, 3.0, 2, ROOF_FLAT, MAT_BUNKER, 1, 0.0,
+      { { 1, 0, 0, 0 }, { 1, 1, 1, 1 } },
+      { { { D_(0.6) }, { NONE_ }, { NONE_ }, { NONE_ } },
+        { { W_(0.5) }, { W_(0.5) }, { W_(0.75) }, { W_(0.5) } } } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
-static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86, 1.00 };
+static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86, 1.00, 1.00, 1.00 };   /* no bunkers in towns */
 
-static const double k_wall_rgb[4][4][3] = {     /* [material][style] */
+static const double k_wall_rgb[5][4][3] = {     /* [material][style] */
     { { 0xB7, 0xAE, 0x98 }, { 0xCB, 0xC4, 0xB2 }, { 0xC2, 0xAC, 0x7E }, { 0xA9, 0xAD, 0xA7 } },   /* plaster */
     { { 0x6B, 0x4E, 0x32 }, { 0x7A, 0x3B, 0x2C }, { 0x5E, 0x5A, 0x52 }, { 0x73, 0x55, 0x38 } },   /* wood */
     { { 0x8A, 0x8E, 0x8C }, { 0x7D, 0x8A, 0x80 }, { 0x9A, 0x8F, 0x80 }, { 0x84, 0x88, 0x90 } },   /* metal */
     { { 0xA5, 0xA2, 0x9A }, { 0xB4, 0xB0, 0xA6 }, { 0x9C, 0x9A, 0x94 }, { 0xAD, 0xA4, 0x96 } },   /* concrete */
+    { { 0x8E, 0x8B, 0x84 }, { 0x85, 0x82, 0x78 }, { 0x7E, 0x7C, 0x76 }, { 0x8A, 0x87, 0x7E } },   /* bunker */
 };
 static const double k_roof_rgb[4][3] = { { 0xA5, 0x53, 0x2F }, { 0x5C, 0x58, 0x52 }, { 0x7E, 0x4B, 0x33 }, { 0x8A, 0x3F, 0x2A } };
 
@@ -203,6 +213,8 @@ static void set_waypoint(House *h)
     house_to_world(h, -h->w / 2 + f * h->w, -h->d / 2 - 1.5, &h->door_x, &h->door_z);
 }
 
+static void compound_walls(Map *m, const Site *st);
+
 /* Accepts the building if it fits the pad and clears others and the roads. */
 static int try_add(Map *m, House *h, const Site *st, double pad_margin)
 {
@@ -210,7 +222,11 @@ static int try_add(Map *m, House *h, const Site *st, double pad_margin)
     double hx, hz;
     house_half(h, 1, &hx, &hz);
     const double cx = fabs(h->x - st->x) + hx, cz = fabs(h->z - st->z) + hz;
-    if (cx * cx + cz * cz > (st->r - pad_margin) * (st->r - pad_margin)) return 0;
+    if (st->type == MAP_SITE_COMPOUND) {                     /* inside the perimeter walls */
+        if (cx > COMP_WALL_HALF - pad_margin || cz > COMP_WALL_HALF - pad_margin) return 0;
+    } else if (cx * cx + cz * cz > (st->r - pad_margin) * (st->r - pad_margin)) {
+        return 0;
+    }
     set_waypoint(h);
     for (int i = 0; i < m->nhouses; ++i) {
         const House *o = &m->houses[i];
@@ -287,6 +303,41 @@ void settlements_place(Map *m)
                 init_house(&h, type, s, x, z, rot_facing(fx, fz), st->y, us);
                 placed += try_add(m, &h, st, 2.0);
             }
+        } else if (st->type == MAP_SITE_COMPOUND) {
+            compound_walls(m, st);
+            /* Packed-earth yard inside the walls (dirt tint; also keeps trees out). */
+            for (int zi = (int)((st->z - COMP_WALL_HALF) / HM_STEP_M); zi <= (int)((st->z + COMP_WALL_HALF) / HM_STEP_M); ++zi)
+                for (int xi = (int)((st->x - COMP_WALL_HALF) / HM_STEP_M); xi <= (int)((st->x + COMP_WALL_HALF) / HM_STEP_M); ++xi) {
+                    if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N) continue;
+                    uint8_t *rm = &m->roadmask[zi * HM_N + xi];
+                    if (*rm < 190) *rm = 190;
+                }
+            /* Bunkers on 8 slots around the yard (shuffled), doors to the centre; towers on a diagonal. */
+            static const double slot[8][2] = { { -22, -22 }, { 0, -24 }, { 22, -22 }, { -24, 0 },
+                                               { 24, 0 }, { -22, 22 }, { 0, 24 }, { 22, 22 } };
+            double key[8];
+            int order[8];
+            for (int k = 0; k < 8; ++k) { key[k] = rng_unit(&rs); order[k] = k; }
+            for (int a = 0; a < 8; ++a)
+                for (int b = a + 1; b < 8; ++b)
+                    if (key[order[b]] < key[order[a]]) { const int t = order[a]; order[a] = order[b]; order[b] = t; }
+            const int want = 4 + (int)(rng_next(&rs) % 3u);
+            const double us[8] = { rng_unit(&rs), rng_unit(&rs), rng_unit(&rs), rng_unit(&rs),
+                                   rng_unit(&rs), rng_unit(&rs), rng_unit(&rs), rng_unit(&rs) };
+            const int diag = (int)(rng_next(&rs) & 1u);
+            int placed = 0;
+            for (int k = 0; k < 8 && placed < want; ++k) {
+                const double x = st->x + slot[order[k]][0], z = st->z + slot[order[k]][1];
+                House b;
+                init_house(&b, 6, s, x, z, rot_facing(st->x - x, st->z - z), st->y, us[k]);
+                placed += try_add(m, &b, st, 1.5);
+            }
+            for (int t = 0; t < 2; ++t) {
+                const double sx = (t == 0 ? -33.0 : 33.0), sz = (diag ? -sx : sx);
+                House tw;
+                init_house(&tw, 7, s, st->x + sx, st->z + sz, rot_facing(-sx, -sz), st->y, us[t]);
+                try_add(m, &tw, st, 1.0);
+            }
         } else if (st->type == MAP_SITE_FARM) {
             /* Farmhouse at the centre facing the nearest road, barn to its right, shed behind. */
             const double us0 = rng_unit(&rs), us1 = rng_unit(&rs), us2 = rng_unit(&rs), ut = rng_unit(&rs);
@@ -311,6 +362,154 @@ void settlements_place(Map *m)
             try_add(m, &sh, st, 1.0);
         }
     }
+}
+
+/* ---- Compound perimeter (stage 7) --------------------------------------------- */
+
+static int16_t q16(double v);
+static uint8_t c8(double v);
+static int16_t cq(double v);
+
+#define COMP_WALL_H     2.5
+#define COMP_WALL_T     0.3
+#define COMP_GATE_W     6.0
+#define COMP_PIECE_MAX  16.0
+
+/* Square wall at COMP_WALL_HALF around the compound with gates where roads cross
+ * it (and opposite the first one if only one road enters). No RNG: follows the roads. */
+static void compound_walls(Map *m, const Site *st)
+{
+    double gate_u[4][8];                                       /* per side: gate centres along the side */
+    int ngate[4] = { 0, 0, 0, 0 };                             /* sides: 0 -z, 1 +x, 2 +z, 3 -x */
+    const double H = COMP_WALL_HALF;
+    for (int r = 0; r < m->nroads; ++r) {
+        const Road *rd = &m->roads[r];
+        for (int k = 0; k + 1 < rd->n; ++k) {
+            const double ax = rd->x[k] - st->x, az = rd->z[k] - st->z, bx = rd->x[k + 1] - st->x, bz = rd->z[k + 1] - st->z;
+            const int ain = fabs(ax) < H && fabs(az) < H, bin = fabs(bx) < H && fabs(bz) < H;
+            if (ain == bin) continue;
+            const double ox = ain ? bx : ax, oz = ain ? bz : az;       /* the outside point */
+            int side;
+            double u;
+            if (fabs(ox) >= fabs(oz)) { side = ox > 0 ? 1 : 3; u = (az + bz) * 0.5; }
+            else                      { side = oz > 0 ? 2 : 0; u = (ax + bx) * 0.5; }
+            if (u < -H + COMP_GATE_W) u = -H + COMP_GATE_W;
+            if (u > H - COMP_GATE_W) u = H - COMP_GATE_W;
+            int dup = 0;
+            for (int g = 0; g < ngate[side]; ++g) if (fabs(gate_u[side][g] - u) < COMP_GATE_W) dup = 1;
+            if (!dup && ngate[side] < 8) gate_u[side][ngate[side]++] = u;
+        }
+    }
+    int total = ngate[0] + ngate[1] + ngate[2] + ngate[3];
+    if (total == 0) { gate_u[0][ngate[0]++] = 0.0; total = 1; }
+    if (total == 1) {                                          /* second gate opposite the first */
+        for (int sd = 0; sd < 4; ++sd)
+            if (ngate[sd]) { const int op = (sd + 2) % 4; gate_u[op][ngate[op]++] = -gate_u[sd][0]; break; }
+        total = 2;
+    }
+    m->ngates = total;
+    m->wall_y = st->y;
+    m->nwalls = 0;
+    for (int sd = 0; sd < 4; ++sd) {
+        /* sort gates along the side, then emit the wall between them in pieces */
+        for (int a = 0; a < ngate[sd]; ++a)
+            for (int b = a + 1; b < ngate[sd]; ++b)
+                if (gate_u[sd][b] < gate_u[sd][a]) { const double t = gate_u[sd][a]; gate_u[sd][a] = gate_u[sd][b]; gate_u[sd][b] = t; }
+        double cur = -H - COMP_WALL_T * 0.5;
+        for (int g = 0; g <= ngate[sd]; ++g) {
+            const double end = g < ngate[sd] ? gate_u[sd][g] - COMP_GATE_W * 0.5 : H + COMP_WALL_T * 0.5;
+            for (double u0 = cur; u0 < end - 0.01 && m->nwalls < 96; ) {
+                double u1 = u0 + COMP_PIECE_MAX;
+                if (u1 > end) u1 = end;
+                double *w = m->walls[m->nwalls++];
+                const double t = COMP_WALL_T * 0.5;
+                switch (sd) {
+                case 0:  w[0] = st->x + u0; w[2] = st->x + u1; w[1] = st->z - H - t; w[3] = st->z - H + t; break;
+                case 2:  w[0] = st->x + u0; w[2] = st->x + u1; w[1] = st->z + H - t; w[3] = st->z + H + t; break;
+                case 1:  w[1] = st->z + u0; w[3] = st->z + u1; w[0] = st->x + H - t; w[2] = st->x + H + t; break;
+                default: w[1] = st->z + u0; w[3] = st->z + u1; w[0] = st->x - H - t; w[2] = st->x - H + t; break;
+                }
+                u0 = u1;
+            }
+            if (g < ngate[sd]) cur = gate_u[sd][g] + COMP_GATE_W * 0.5;
+        }
+    }
+}
+
+static void wall_quad(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const double p[4][3], double nx, double ny,
+                      double nz, double sun, double *ymin, double *ymax, uint32_t *tris)
+{
+    static const double alb[3] = { 0xA5, 0xA2, 0x9A }, sun_c[3] = { 1.00, 0.91, 0.78 }, amb_c[3] = { 0.663, 0.714, 0.753 };
+    static const double bounce[3] = { 0.12, 0.10, 0.07 };
+    double ndl = nx * MAP_SUN_X + ny * MAP_SUN_Y + nz * MAP_SUN_Z;
+    if (ndl < 0.0) ndl = 0.0;
+    const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
+    for (int k = 0; k < 4; ++k) {
+        const double ao = 0.62 + 0.38 * clampd((p[k][1] - (*ymin < 1e8 ? 0.0 : 0.0)) / 1.0, 0.0, 1.0);
+        double o[3];
+        for (int c = 0; c < 3; ++c) o[c] = alb[c] * (amb_c[c] * 0.85 * ao + bounce[c] + sun_c[c] * 1.05 * ndl * sun);
+        const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
+        uint8_t *v = bytes_grow(vb, MAP_VERTEX_STRIDE);
+        le_wr16(v + 0, (uint16_t)q16((p[k][0] - ox) * MAP_POS_UNITS));
+        le_wr16(v + 2, (uint16_t)q16(p[k][1] * MAP_POS_UNITS));
+        le_wr16(v + 4, (uint16_t)q16((p[k][2] - oz) * MAP_POS_UNITS));
+        le_wr16(v + 6, 0);
+        v[8] = c8(lum + (o[0] - lum) * 0.85); v[9] = c8(lum + (o[1] - lum) * 0.85); v[10] = c8(lum + (o[2] - lum) * 0.85);
+        v[11] = (uint8_t)(ny > 0.5 ? 80 : 25);        /* xz-projected grain smears into stripes on vertical faces */
+        if (p[k][1] < *ymin) *ymin = p[k][1];
+        if (p[k][1] > *ymax) *ymax = p[k][1];
+    }
+    uint8_t *ix = bytes_grow(ib, 12);
+    const uint16_t idx[6] = { (uint16_t)base, (uint16_t)(base + 1), (uint16_t)(base + 2),
+                              (uint16_t)base, (uint16_t)(base + 2), (uint16_t)(base + 3) };
+    for (int k = 0; k < 6; ++k) le_wr16(ix + k * 2, idx[k]);
+    *tris += 2;
+}
+
+uint32_t compound_walls_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0,
+                             double *ymin, double *ymax)
+{
+    uint32_t tris = 0;
+    const double ox = cx * MAP_CHUNK_M, oz = cz * MAP_CHUNK_M;
+    for (int i = 0; i < m->nwalls; ++i) {
+        const double *w = m->walls[i];
+        const double mx = 0.5 * (w[0] + w[2]), mz = 0.5 * (w[1] + w[3]);
+        if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
+        int xi = (int)(mx / HM_STEP_M + 0.5), zi = (int)(mz / HM_STEP_M + 0.5);
+        xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
+        zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
+        const double sun = m->shadow[zi * HM_N + xi] > 0.0f ? m->shadow[zi * HM_N + xi] : 0.35;
+        const double y0 = m->wall_y - 0.3, y1 = m->wall_y + COMP_WALL_H;
+        const double x0 = w[0], x1 = w[2], z0 = w[1], z1 = w[3];
+        const int along_x = (x1 - x0) > (z1 - z0);
+        if (along_x) {
+            const double a[4][3] = { { x0, y0, z0 }, { x1, y0, z0 }, { x1, y1, z0 }, { x0, y1, z0 } };
+            const double b[4][3] = { { x1, y0, z1 }, { x0, y0, z1 }, { x0, y1, z1 }, { x1, y1, z1 } };
+            wall_quad(vb, ib, v0, ox, oz, a, 0, 0, -1, sun, ymin, ymax, &tris);
+            wall_quad(vb, ib, v0, ox, oz, b, 0, 0, 1, sun, ymin, ymax, &tris);
+        } else {
+            const double a[4][3] = { { x0, y0, z1 }, { x0, y0, z0 }, { x0, y1, z0 }, { x0, y1, z1 } };
+            const double b[4][3] = { { x1, y0, z0 }, { x1, y0, z1 }, { x1, y1, z1 }, { x1, y1, z0 } };
+            wall_quad(vb, ib, v0, ox, oz, a, -1, 0, 0, sun, ymin, ymax, &tris);
+            wall_quad(vb, ib, v0, ox, oz, b, 1, 0, 0, sun, ymin, ymax, &tris);
+        }
+        const double top[4][3] = { { x0, y1, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x0, y1, z1 } };
+        wall_quad(vb, ib, v0, ox, oz, top, 0, 1, 0, sun, ymin, ymax, &tris);
+        if (lod == 0) {                                        /* end caps */
+            if (along_x) {
+                const double e0[4][3] = { { x0, y0, z1 }, { x0, y0, z0 }, { x0, y1, z0 }, { x0, y1, z1 } };
+                const double e1[4][3] = { { x1, y0, z0 }, { x1, y0, z1 }, { x1, y1, z1 }, { x1, y1, z0 } };
+                wall_quad(vb, ib, v0, ox, oz, e0, -1, 0, 0, sun, ymin, ymax, &tris);
+                wall_quad(vb, ib, v0, ox, oz, e1, 1, 0, 0, sun, ymin, ymax, &tris);
+            } else {
+                const double e0[4][3] = { { x0, y0, z0 }, { x1, y0, z0 }, { x1, y1, z0 }, { x0, y1, z0 } };
+                const double e1[4][3] = { { x1, y0, z1 }, { x0, y0, z1 }, { x0, y1, z1 }, { x1, y1, z1 } };
+                wall_quad(vb, ib, v0, ox, oz, e0, 0, 0, -1, sun, ymin, ymax, &tris);
+                wall_quad(vb, ib, v0, ox, oz, e1, 0, 0, 1, sun, ymin, ymax, &tris);
+            }
+        }
+    }
+    return tris;
 }
 
 /* ---- Farms (after roads; own stream FEAT_FARMS) ------------------------------ */
@@ -425,6 +624,15 @@ void reach_check(const Map *m, MapStats *s)
                     fabs(xi * HM_STEP_M - h->x) <= hx + 0.35 && fabs(zi * HM_STEP_M - h->z) <= hz + 0.35)
                     blocked[zi * HM_N + xi] = 1;
     }
+    for (int i = 0; i < m->nwalls; ++i) {                      /* compound perimeter */
+        const double *w = m->walls[i];
+        for (int zi = (int)((w[1] - 0.4) / HM_STEP_M); zi <= (int)((w[3] + 0.4) / HM_STEP_M) + 1; ++zi)
+            for (int xi = (int)((w[0] - 0.4) / HM_STEP_M); xi <= (int)((w[2] + 0.4) / HM_STEP_M) + 1; ++xi) {
+                if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N) continue;
+                const double x = xi * HM_STEP_M, z = zi * HM_STEP_M;
+                if (x >= w[0] - 0.4 && x <= w[2] + 0.4 && z >= w[1] - 0.4 && z <= w[3] + 0.4) blocked[zi * HM_N + xi] = 1;
+            }
+    }
     s->unreachable_sites = s->unreachable_doors = 0;
     if (m->nsites == 0) return;
     int start = -1;
@@ -523,7 +731,7 @@ static void poly(HEmit *e, const double p[4][3], int npts, double nx, double ny,
         le_wr16(v + 4, (uint16_t)q16((wz - e->oz) * MAP_POS_UNITS));
         le_wr16(v + 6, 0);
         v[8] = c8(lum + (o[0] - lum) * 0.85); v[9] = c8(lum + (o[1] - lum) * 0.85); v[10] = c8(lum + (o[2] - lum) * 0.85);
-        v[11] = detail;
+        v[11] = (uint8_t)(ny > 0.5 || ny < -0.5 ? detail : detail * 2 / 5);   /* vertical faces: less xz-projected grain */
         if (wy < *e->ymin) *e->ymin = wy;
         if (wy > *e->ymax) *e->ymax = wy;
     }
@@ -707,6 +915,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                 WallSpec ws;
                 wall_spec(h, s, k, &ws);
                 for (int i = 0; i < ws.n; ++i) {
+                    if (ws.kind[i] == OPEN_WINDOW) continue;         /* far away: doorways only (chunk LOD1 cap) */
                     double p[4][3];
                     wall_pt(&ws, ws.u0[i], ws.v0[i], -0.03, p[0]); wall_pt(&ws, ws.u1[i], ws.v0[i], -0.03, p[1]);
                     wall_pt(&ws, ws.u1[i], ws.v1[i], -0.03, p[2]); wall_pt(&ws, ws.u0[i], ws.v1[i], -0.03, p[3]);
@@ -801,6 +1010,18 @@ static void wall_colliders(Bytes *coll, const House *h, int hi, const WallSpec *
 void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors)
 {
     *ndoors = 0;
+    /* Compound perimeter pieces (owner none: walls belong to no building). */
+    for (int i = 0; i < m->nwalls; ++i) {
+        const double *w = m->walls[i];
+        uint8_t *e = bytes_grow(coll, MAP_COLLIDER_SIZE);
+        le_wr16(e + MCL_MINX, (uint16_t)cq(w[0])); le_wr16(e + MCL_MINY, (uint16_t)cq(m->wall_y - 0.3));
+        le_wr16(e + MCL_MINZ, (uint16_t)cq(w[1]));
+        le_wr16(e + MCL_MAXX, (uint16_t)cq(w[2])); le_wr16(e + MCL_MAXY, (uint16_t)cq(m->wall_y + COMP_WALL_H));
+        le_wr16(e + MCL_MAXZ, (uint16_t)cq(w[3]));
+        e[MCL_TYPE] = MAP_COLL_BOX;
+        e[MCL_FLAGS] = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA;
+        le_wr16(e + MCL_OWNER, MAP_COLL_OWNER_NONE);
+    }
     for (int hi = 0; hi < m->nhouses; ++hi) {
         const House *h = &m->houses[hi];
         const BType *bt = &k_btypes[h->type];

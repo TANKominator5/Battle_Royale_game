@@ -22,4 +22,4 @@
 | 2026-11-29 | After M13: towns need variety and density like the genre. **M13b** reworks settlements: 6 original building types with colour variants, towns of 10–16 buildings in clusters along the roads + lone farms, ~90 buildings total | user |
 | 2026-11-29 | **Openable doors**: hinged door leaves, OPEN button near a door, closed doors block movement and shots; bots will open them (AI milestones) | user (M13b) |
 | 2026-11-29 | **Two-storey buildings with stairs**: walkable upper floors (standing on floor colliders, step-up stairs, falling off edges) | user (M13b) |
-
+| 2026-12-05 | M14 polish: the map is an island (every edge slopes to a beach and the sea); proposed by the assistant to fix the land edge ending in a cut, open for veto at VC2 | assistant (pending user VC2) |

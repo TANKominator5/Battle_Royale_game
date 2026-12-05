@@ -433,3 +433,24 @@ Ray speed (buildings put 2,400 extra pieces in range):
 - Each building enters the fine ray grid once by its bounding box; a ray tests its pieces only inside that box.
 - Ray grid entries pack the quick-rejection data (centre, radius, flags; 16 B) per cell, so a ray reads contiguous memory instead of 48-byte collider records. Collider part −35 %.
 
+## M14 — compound, island edge, polish, whole-map audit — VISUAL CHECKPOINT 2 (2026-12-05)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Whole-map audit, every view (16 m × 8 directions) | ≤ 12,000 tris / ≤ 60 draws | **11,180 / 28** (seed 1); seeds 1–12: 10,880–11,622 / 28. Now a hard check | ✅ |
+| Worst view on device | ≥ 50 FPS | **57.4 FPS, 0 missed presents of 504** at 11.4k tris (504, 824); GPU 5.1 ms | ✅ |
+| Chunk caps (new hard check) | LOD0 ≤ 2,400, LOD1 ≤ 450 | 2,224 / 382 (seed 1); LOD1 316–384 over all seeds | ✅ |
+| Compound present, reachable (new hard check) | ≥ 4 bunkers, reachable | 6 bunkers + 2 watchtowers, 2 gates; every site and door reachable | ✅ |
+| Sweep seeds 1–12 | | 10 PASS; seed 6 FAIL `compound` (5 roads cross it, only 3 bunkers fit); seed 8 FAIL `chunk_tris` (2,412 LOD0) | ✅ (checks working) |
+| Map / load / PSS | ≤ 25 MB / ≤ 3 s / ≤ 55 MB | 6.54 MB / 69–85 ms / 6.2 MB | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player/ray 17/17, PASS, clean, bake reproducible | ✅ |
+| VC2 screenshots | user | `docs/shots/M14_*.png`, map `M14_map_seed1.png` | ⏳ user |
+
+Compound (stage 7, `buildings.c`): concrete perimeter wall (2.5 m, 0.3 m thick, square of half-side 40 m) in pieces of ≤ 16 m, with **gates where roads cross the wall** (and one opposite if only one road enters); 4–6 **bunkers** (8×6 m, flat thick roof, open doorway, firing slits) on 8 shuffled yard slots, doors facing the centre; 2 **watchtowers** (4×5 m, two storeys, stairs, windows on all sides upstairs) on a diagonal; packed-earth yard tint. New building types 6 (bunker) and 7 (watchtower); MAP_HOUSE_TYPES 8. Wall pieces are MOVE/SHOT/CAMERA colliders and block the reachability flood fill (gates must work).
+
+Polish:
+- **Island:** every map edge now slopes to a beach and a 6 m-deep seabed at the border (60 m band). The main coast keeps its wide sea, the sea apron rings the whole map, and the land edge never ends in a cut. Water 14–18 % (limit 25 %).
+- Distant buildings (LOD1) draw only doorways, not every window: LOD1 chunk max 468 → 382.
+- Walls and building sides use a much weaker detail grain (the top-down grain smeared into vertical stripes).
+- Hard checks added: `compound`, `worst_view` (> 12k / > 60), `chunk_tris` (> 2,400 / > 450).
+

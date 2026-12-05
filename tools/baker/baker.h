@@ -61,12 +61,13 @@ typedef struct Rock {
 #define HOUSE_GABLE_OVER 0.3       /* roof overhang over the gable walls */
 #define HOUSE_RISE      0.45       /* roof rise per metre of half span */
 #define HOUSE_PARAPET   0.6        /* flat roofs */
+#define COMP_WALL_HALF  40.0       /* compound perimeter: half side of the walled square */
 #define STAIR_STEPS     12
 #define STAIR_RUN       0.28
 #define STAIR_W         1.0
 
 enum { ROOF_GABLE_X = 0, ROOF_GABLE_Z = 1, ROOF_FLAT = 2 };     /* ridge along local x / z */
-enum { MAT_PLASTER = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_CONCRETE = 3 };
+enum { MAT_PLASTER = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_CONCRETE = 3, MAT_BUNKER = 4 };
 enum { OPEN_WINDOW = 0, OPEN_DOOR = 1, OPEN_GAP = 2 };            /* door = hinged leaf; gap = no leaf */
 
 typedef struct OpenDef { double f, width, v0, v1; int kind; } OpenDef;   /* centre at f * wall length */
@@ -140,6 +141,10 @@ typedef struct Map {
     /* Settlements (stage 6) */
     int      nhouses;
     House    houses[MAP_MAX_HOUSES];
+    /* Compound perimeter (stage 7): wall pieces as world AABBs {x0, z0, x1, z1}, base height */
+    int      nwalls, ngates;
+    double   walls[96][4];
+    double   wall_y;
 } Map;
 
 typedef struct MapStats {
@@ -157,7 +162,7 @@ typedef struct MapStats {
     double   audit_x, audit_z, audit_yaw;
     uint32_t audit_alt_tris, audit_alt_draws;   /* at helicopter altitude (M20 budget) */
     uint32_t colliders, grid_indices, grid_cell_max;
-    int      houses, houses_town_min, houses_town_max, farms, doors, two_storey;
+    int      houses, houses_town_min, houses_town_max, farms, doors, two_storey, bunkers, towers, gates;
     double   pad_slope_max_pct;
     int      unreachable_sites, unreachable_doors;
     uint32_t house_tris_lod0, house_tris_lod1;
@@ -208,6 +213,9 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
 /* Appends the colliders of every building (walls, partitions, floors, stairs,
  * roofs, door blockers) and fills the door records. */
 void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors);
+/* Compound wall pieces whose centre lies in chunk (cx, cz): appended to its mesh. */
+uint32_t compound_walls_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0,
+                             double *ymin, double *ymax);
 void statics_place(Map *m);                          /* stage 8: pines + rocks (after quantize) */
 void statics_contact(Map *m);                        /* contact patches -> m->contact */
 /* Appends the statics of chunk (cx, cz) at one LOD to a chunk mesh being built

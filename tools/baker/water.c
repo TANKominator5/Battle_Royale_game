@@ -9,6 +9,7 @@
 
 #define SEABED_M   (MAP_SEA_LEVEL_M - 5.5)
 #define LAKEBED_M  (MAP_SEA_LEVEL_M - 3.5)
+#define ISLAND_BAND_M 60.0
 
 static double edge_dist(int edge, double x, double z, double *along)
 {
@@ -38,6 +39,23 @@ void water_apply(Map *m)
             const double w = smooth01((d - (c - 45.0)) / 125.0);
             double *h = &m->h[zi * HM_N + xi];
             *h = SEABED_M + (*h - SEABED_M) * w;
+        }
+
+    /* Island (M14 polish): every other edge also slopes down to a beach and a deep
+     * seabed at the border, so the map ends in water on all sides (no cliff over
+     * nothing from the helicopter) and the sea apron rings the whole map. */
+    for (int zi = 0; zi < HM_N; ++zi)
+        for (int xi = 0; xi < HM_N; ++xi) {
+            const double x = xi * HM_STEP_M, z = zi * HM_STEP_M;
+            double d = x;
+            if (z < d) d = z;
+            if (1000.0 - x < d) d = 1000.0 - x;
+            if (1000.0 - z < d) d = 1000.0 - z;
+            if (d >= ISLAND_BAND_M) continue;
+            const double w = smooth01(d / ISLAND_BAND_M);
+            double *h = &m->h[zi * HM_N + xi];
+            const double target = SEABED_M + (*h - SEABED_M) * w;
+            if (target < *h) *h = target;
         }
 
     /* Lake: lowest of 64 candidates far from the coast and the other edges. */

@@ -34,6 +34,9 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->pad_slope_max_pct > 17.63) REJECT("pad_slope");             /* tan(10 deg) */
     if (s->unreachable_sites > 0) REJECT("site_unreachable");
     if (s->unreachable_doors > 0) REJECT("door_unreachable");
+    if (s->compound < 1 || s->bunkers < 4) REJECT("compound");                     /* M14 */
+    if (s->audit_tris > 12000 || s->audit_draws > 60) REJECT("worst_view");        /* M14 */
+    if (s->chunk_tris_lod0_max > 2400 || s->chunk_tris_lod1_max > 450) REJECT("chunk_tris");
 #undef REJECT
     if (ok) strncat(reasons, "-", (size_t)cap - 1);
     return ok;
@@ -85,7 +88,12 @@ int main(int argc, char **argv)
     }
     st.houses = g_map.nhouses;
     for (int i = 0; i < g_map.nsites; ++i) st.farms += g_map.sites[i].type == MAP_SITE_FARM;
-    for (int i = 0; i < g_map.nhouses; ++i) st.two_storey += k_btypes[g_map.houses[i].type].storeys > 1;
+    for (int i = 0; i < g_map.nhouses; ++i) {
+        st.two_storey += k_btypes[g_map.houses[i].type].storeys > 1;
+        st.bunkers += g_map.houses[i].type == 6;
+        st.towers += g_map.houses[i].type == 7;
+    }
+    st.gates = g_map.ngates;
     st.houses_town_min = 999;
     for (int i = 0; i < g_map.nsites; ++i) {
         if (g_map.sites[i].type != MAP_SITE_TOWN) continue;

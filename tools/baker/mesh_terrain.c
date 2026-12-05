@@ -246,6 +246,12 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             if (lod == 0) st->road_tris += 2;
         }
     }
+    /* Compound perimeter walls (stage 7). */
+    {
+        const uint32_t wt = compound_walls_emit(m, cx, cz, lod, vb, ib, v0, ymin, ymax);
+        if (lod == 0) st->house_tris_lod0 += wt; else st->house_tris_lod1 += wt;
+        t += wt;
+    }
     /* Houses (stage 6), switching LOD with their chunk. */
     for (int hi = 0; hi < m->nhouses; ++hi) {
         const House *hh = &m->houses[hi];
