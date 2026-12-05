@@ -355,7 +355,7 @@ int m4_scene_gl_init(M4Scene *s, const GlCaps *caps)
     memset(s, 0, sizeof *s);
     s_rng = 0x2545F491u;
     s->prog_world = gl_build_program("m4_world", k_world_vs, k_world_fs);
-    s->prog_char = gl_build_program("m4_char", k_char_vs, k_char_fs);
+    s->prog_char = gl_build_program("m4_char", k_m4_char_vs, k_m4_char_fs);
     s->prog_unlit = gl_build_program("m4_unlit", k_unlit_vs, k_unlit_fs);
     if (!s->prog_world || !s->prog_char || !s->prog_unlit) return 0;
 

@@ -61,7 +61,7 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
 int renderer_terrain_init(Renderer *r, World *w, AAssetManager *am, const GlCaps *caps, int force_565)
 {
     if (!r->detail.tex) detail_tex_load(&r->detail, am, caps, force_565);   /* failure: flat colours */
-    if (!r->player_mesh.ready) props_mesh_load(&r->player_mesh, am, PROPSEC_MESH_PLAYER);
+    if (!r->actors.ready) actors_gl_init(&r->actors, am);              /* failure: no soldiers drawn */
     if (r->terrain.ready) return 1;
     return terrain_gl_init(&r->terrain, w, am);
 }
@@ -72,7 +72,7 @@ void renderer_gl_lost(Renderer *r)
     sky_gl_lost(&r->sky);
     doors_gl_lost(&r->doors);
     detail_tex_lost(&r->detail);
-    props_mesh_lost(&r->player_mesh);
+    actors_gl_lost(&r->actors);
     r->prog_ui = 0;
     r->tex_ui = 0;
     batch_gl_lost(&r->batch);
@@ -87,6 +87,7 @@ void renderer_gl_shutdown(Renderer *r)
     if (r->ready) {
         batch_gl_shutdown(&r->batch);
         doors_gl_shutdown(&r->doors);
+        actors_gl_shutdown(&r->actors);
         glDeleteTextures(1, &r->tex_ui);
         glDeleteProgram(r->prog_ui);
     }

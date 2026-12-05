@@ -1,0 +1,64 @@
+/*
+ * Survive Royale - soldier animation (M15, PLAN.md 4.6).
+ *
+ * Rigid parts on the actors.bin skeleton. Keyframed half-cycles for walk and
+ * run (the second half mirrors left/right), blended by ground speed; the gait
+ * phase advances with the distance travelled, so the stride matches the speed
+ * (no foot sliding). Idle breathing, jump/fall, landing, crouch and aim are
+ * poses layered on top. Pure maths: no allocation, no GL.
+ */
+#ifndef SR_ANIM_H
+#define SR_ANIM_H
+
+#include <stdint.h>
+
+#include "actorsfile.h"
+
+typedef struct AnimState {
+    float   phase;          /* gait cycle 0..1 (0 = left foot forward) */
+    float   run;            /* 0 walk .. 1 run */
+    float   speed;          /* smoothed ground speed, m/s */
+    float   t;              /* time, s (breathing) */
+    float   air;            /* 0..1 in-air weight */
+    float   land;           /* 0..1 landing recovery weight */
+    float   crouch;         /* 0..1 */
+    float   aim;            /* 0..1 */
+    float   body_yaw;       /* facing, degrees (0 = -Z) */
+    float   leg_yaw;        /* legs relative to the body, degrees (strafing) */
+    float   dir;            /* +1 forwards, -1 backwards gait */
+    uint8_t on_ground;
+} AnimState;
+
+typedef struct AnimInput {
+    float   vx, vz;         /* ground velocity, m/s */
+    float   view_yaw;       /* camera yaw, degrees */
+    uint8_t on_ground;
+    uint8_t crouch;
+    uint8_t aim;            /* ADS / firing: face the camera, rifle up */
+} AnimInput;
+
+/* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */
+typedef struct AnimPose {
+    float    rot[ACT_PART_COUNT][3];
+    float    root_y;        /* metres (bob, crouch, landing) */
+    float    shadow_y;      /* metres: the shadow disc stays on the ground */
+    uint32_t hidden;        /* bit per part */
+} AnimPose;
+
+typedef struct AnimSkeleton {
+    float   pivot[ACT_PART_COUNT][3];   /* model units */
+    uint8_t parent[ACT_PART_COUNT];
+    int     ready;
+} AnimSkeleton;
+
+void anim_init(AnimState *s, float yaw_deg);
+void anim_step(AnimState *s, const AnimInput *in, float dt);
+
+/* aim_pitch: camera pitch in degrees (arms and head follow it while aiming).
+ * ground_dy: ground height minus feet height, metres (<= 0 in the air). */
+void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, AnimPose *out);
+
+/* 3x4 row-major matrix per part (12 floats), model units, for the P1 shader. */
+void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12]);
+
+#endif /* SR_ANIM_H */

@@ -26,3 +26,5 @@
 | 2026-12-06 | VC2 approved. **Map locked to seed 48** (top of the 1–200 sweep, 169 PASS); `config/map_lock.txt`. The user plans minor map adjustments later: each generator change that alters the output is approved by the user first, then `scripts\lock_map.ps1 -Seed 48` re-locks | user (M14b) |
 | 2026-12-06 | After M14b: **fixed joystick** (no longer floats to the touch point) and **sprint lock** (drag the stick forward onto a LOCK target and release: hands-free sprint at 6.6 m/s, run stays 5.5 m/s; touching the stick ends it) | user |
 | 2026-12-06 | After M14b: **open door leaves are solid** for movement (the leaf at its current angle pushes characters off, also while swinging); shots and the camera still pass an open leaf | user |
+| 2026-12-06 | **No live sun lighting on characters and no sun disc in the sky** for now (soldier lighting stays baked into vertex colours) | user (M15) |
+| 2026-12-06 | M15: the soldier lives in a new `assets/actors.bin` (baker `--actors-out`), not props.bin, so the locked map.bin/props.bin stay byte-identical (verify_map OK); the rifle and the contact shadow are parts of the soldier mesh (one draw per soldier) | assistant |

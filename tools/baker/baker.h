@@ -235,6 +235,7 @@ void apron_mesh_build(const Map *m, Bytes *out, uint32_t *vcount);
 void water_colour(const Map *m, double x, double z, double rgb[3]);
 void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels);
 void mesh_player_build(Bytes *out, uint32_t *vcount);
+int  actors_write(const char *path);                  /* M15 soldier -> actors.bin; 0 = ok */
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);

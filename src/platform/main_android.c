@@ -31,6 +31,7 @@
 #include "core/mat4.h"
 #include "core/pacer.h"
 #include "core/strbuf.h"
+#include "game/anim.h"
 #include "game/camera.h"
 #include "game/game.h"
 #include "platform/clock.h"
@@ -75,6 +76,8 @@ typedef struct App {
     int        force_565;           /* dev: RGB565 detail texture even with ETC1 */
     InputState input;
     Controls   controls;
+    AnimState  panim;               /* player soldier animation (M15) */
+    int        gear[3];             /* player helmet / vest / backpack level 0..3 */
     int        viz;                 /* touch debug view */
     int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
     int64_t    sim_cpu_acc_ns;      /* fixed-step simulation, per overlay window */
@@ -119,6 +122,15 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
+    DevProp  prop_dummies, prop_gear;
+    int      ndummies;              /* dev: animated soldiers around a centre (M15 gate) */
+    float    dum_c[3];
+    float    dum_pos[DEV_DUMMIES_MAX][3], dum_prev[DEV_DUMMIES_MAX][3];
+    float    dum_vy[DEV_DUMMIES_MAX], dum_ang[DEV_DUMMIES_MAX], dum_timer[DEV_DUMMIES_MAX];
+    AnimState dum_anim[DEV_DUMMIES_MAX];
+    int64_t  act_cpu_acc_ns;        /* soldier pose + bones + draw submission, per log window */
+    uint32_t act_n, act_frames;
+    int      act_count, act_tris;
     int      gpu_time;              /* fence-timed GPU work per frame (serialises CPU/GPU) */
     int64_t  gpu_acc_ns, gpu_max_ns;  /* per PERF window */
     uint32_t gpu_n;
@@ -291,6 +303,53 @@ static void app_handle_swap_error(App *a, EGLint err)
 #if SR_DEV_TOOLS
 static void app_raybench(App *a);   /* defined with the overlay helpers */
 
+#if SR_DEV_TOOLS
+/* Dev dummies (M15 gate: 7 soldiers): 0 idle, 1 walk circle, 2 run circle,
+ * 3 crouch-walk circle, 4 aiming in place, 5 jumping in place. */
+static void dummy_place(App *a, int i, float dt)
+{
+    static const float k_r[DEV_DUMMIES_MAX] = { 0.0f, 4.0f, 8.0f, 3.0f, 0.0f, 0.0f };
+    static const float k_v[DEV_DUMMIES_MAX] = { 0.0f, 1.4f, 5.5f, 1.0f, 0.0f, 0.0f };
+    static const float k_off[DEV_DUMMIES_MAX][2] = { { -3, -6 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 3, -6 }, { 0, -9 } };
+    float *p = a->dum_pos[i];
+    if (k_r[i] > 0.0f) {
+        a->dum_ang[i] += k_v[i] / k_r[i] * dt;
+        p[0] = a->dum_c[0] + cosf(a->dum_ang[i]) * k_r[i];
+        p[2] = a->dum_c[2] + sinf(a->dum_ang[i]) * k_r[i];
+    } else {
+        p[0] = a->dum_c[0] + k_off[i][0];
+        p[2] = a->dum_c[2] + k_off[i][1];
+    }
+    const float g = world_height(&a->world, p[0], p[2]);
+    if (i == 5) {                                          /* hop every 1.5 s */
+        a->dum_timer[i] += dt;
+        if (a->dum_timer[i] > 1.5f && p[1] <= g + 0.001f) { a->dum_timer[i] = 0.0f; a->dum_vy[i] = PLAYER_JUMP_V; }
+        a->dum_vy[i] -= GRAVITY * dt;
+        p[1] += a->dum_vy[i] * dt;
+        if (p[1] <= g) { p[1] = g; a->dum_vy[i] = 0.0f; }
+    } else {
+        p[1] = g;
+    }
+}
+
+static void dummies_step(App *a, float dt)
+{
+    for (int i = 0; i < a->ndummies; ++i) {
+        memcpy(a->dum_prev[i], a->dum_pos[i], sizeof a->dum_pos[i]);
+        dummy_place(a, i, dt);
+        AnimInput in;
+        memset(&in, 0, sizeof in);
+        in.vx = (a->dum_pos[i][0] - a->dum_prev[i][0]) / dt;
+        in.vz = (a->dum_pos[i][2] - a->dum_prev[i][2]) / dt;
+        in.on_ground = a->dum_pos[i][1] <= world_height(&a->world, a->dum_pos[i][0], a->dum_pos[i][2]) + 0.001f;
+        in.crouch = i == 3;
+        in.aim = i == 4;
+        in.view_yaw = 180.0f;                               /* aiming dummy faces the camera at spawn */
+        anim_step(&a->dum_anim[i], &in, dt);
+    }
+}
+#endif
+
 static void app_poll_devprops(App *a, int64_t now)
 {
     if (now < a->devprop_next_ns) return;
@@ -366,6 +425,29 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
     if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) player_selftest();
     if (devprop_changed(&a->prop_raybench, v) && v[0] && atoi(v)) app_raybench(a);
+    if (devprop_changed(&a->prop_dummies, v)) {           /* debug.sr.dummies N: animated soldiers (M15) */
+        int n = v[0] ? atoi(v) : 0;
+        if (n < 0) n = 0;
+        if (n > DEV_DUMMIES_MAX) n = DEV_DUMMIES_MAX;
+        a->ndummies = n;
+        a->dum_c[0] = a->game.player.x; a->dum_c[1] = a->game.player.y; a->dum_c[2] = a->game.player.z;
+        for (int i = 0; i < n; ++i) {
+            a->dum_ang[i] = (float)i * 1.047f;
+            a->dum_vy[i] = 0.0f;
+            a->dum_timer[i] = 0.3f * (float)i;
+            anim_init(&a->dum_anim[i], i == 0 ? 180.0f : (float)(i * 60));
+            dummy_place(a, i, 0.0f);
+            memcpy(a->dum_prev[i], a->dum_pos[i], sizeof a->dum_pos[i]);
+        }
+        LOGI("dummies -> %d", n);
+    }
+    if (devprop_changed(&a->prop_gear, v) && v[0]) {       /* debug.sr.gear "h v b": levels 0..3 */
+        char *q = NULL;
+        a->gear[0] = (int)strtol(v, &q, 10);
+        a->gear[1] = (int)strtol(q, &q, 10);
+        a->gear[2] = (int)strtol(q, &q, 10);
+        LOGI("gear -> helmet %d vest %d backpack %d", a->gear[0], a->gear[1], a->gear[2]);
+    }
     if (devprop_changed(&a->prop_tp, v) && v[0] && a->world.info.ok) {   /* debug.sr.tp "x z": teleport the player */
         char *q = NULL;                                   /* "x z [yaw]", decimals allowed */
         const float x = strtof(v, &q);
@@ -381,6 +463,7 @@ static void app_poll_devprops(App *a, int64_t now)
             pl->vy = 0.0f;
             pl->on_ground = 1;
             a->game.player_spawned = 1;
+            anim_init(&a->panim, a->game.yaw_deg);
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
         }
     }
@@ -567,6 +650,74 @@ static void app_log_perf(App *a, int64_t now)
     frame_stats_new_window(&a->stats, now);
 }
 
+/* M15: pose, bones and one draw per soldier (player + dev dummies). */
+static float ground_below(const World *w, float x, float y, float z)
+{
+    float g = world_height(w, x, z);
+    const float f = collide_floor_top(w, x, z, y + COLL_STEP_M);
+    return f > g ? f : g;
+}
+
+static void app_draw_soldiers(App *a, int draw_player, const float feet[3], float alpha, const TerrainView *tv)
+{
+    static float bones[1 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 12];
+    static float tint[1 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 4];
+    ActorDraw list[1 + DEV_DUMMIES_MAX];
+    int n = 0;
+    const int64_t c0 = clock_thread_cpu_ns();
+    const AnimSkeleton *sk = &a->rend.actors.skel;
+    if (!sk->ready) return;
+    if (draw_player) {
+        AnimPose pose;
+        anim_pose(&a->panim, a->game.pitch_deg, ground_below(&a->world, feet[0], feet[1], feet[2]) - feet[1], &pose);
+        for (int k = 0; k < 3; ++k)
+            if (a->gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
+        anim_bones(&pose, sk, bones[n]);
+        actors_gear_tint(tint[n], a->gear[0], a->gear[1], a->gear[2]);
+        memcpy(list[n].pos, feet, sizeof list[n].pos);
+        list[n].yaw_deg = a->panim.body_yaw;
+        list[n].bones = bones[n];
+        list[n].tint = tint[n];
+        ++n;
+    }
+#if SR_DEV_TOOLS
+    for (int i = 0; i < a->ndummies; ++i) {
+        float p[3];
+        for (int k = 0; k < 3; ++k) p[k] = a->dum_prev[i][k] + (a->dum_pos[i][k] - a->dum_prev[i][k]) * alpha;
+        AnimPose pose;
+        anim_pose(&a->dum_anim[i], 0.0f, world_height(&a->world, p[0], p[2]) - p[1], &pose);
+        const int h = i % 4, v = (i + 1) % 4, b = (i + 2) % 4;
+        if (h == 0) pose.hidden |= 1u << ACT_HELMET;
+        if (v == 0) pose.hidden |= 1u << ACT_VEST;
+        if (b == 0) pose.hidden |= 1u << ACT_PACK;
+        anim_bones(&pose, sk, bones[n]);
+        actors_gear_tint(tint[n], h, v, b);
+        memcpy(list[n].pos, p, sizeof p);
+        list[n].yaw_deg = a->dum_anim[i].body_yaw;
+        list[n].bones = bones[n];
+        list[n].tint = tint[n];
+        ++n;
+    }
+#else
+    (void)alpha;
+#endif
+    const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, &a->rend.counters);
+#if SR_DEV_TOOLS
+    a->act_cpu_acc_ns += clock_thread_cpu_ns() - c0;
+    a->act_frames++;
+    a->act_count = n;
+    a->act_tris = tris;
+    if (a->act_frames >= 300) {
+        LOGI("actors: %d soldiers, %d tris, pose+bones+draw %.3f ms/frame (300-frame mean)", a->act_count, a->act_tris,
+             ns_to_ms(a->act_cpu_acc_ns) / (float)a->act_frames);
+        a->act_cpu_acc_ns = 0;
+        a->act_frames = 0;
+    }
+#else
+    (void)c0; (void)tris;
+#endif
+}
+
 #if FEATURE_PERF_OVERLAY
 /* Overlay + memory sampling; its own thread-CPU cost is measured and shown. */
 #if SR_DEV_TOOLS
@@ -740,15 +891,33 @@ static void app_frame(App *a)
     if (dt > DT_CLAMP_NS) dt = DT_CLAMP_NS;
     a->sim_acc_ns += dt;
     int steps = 0;
-    if (!a->game.player_spawned && a->world.info.ok) { player_spawn(&a->game.player, &a->world); a->game.player_spawned = 1; }
+    if (!a->game.player_spawned && a->world.info.ok) {
+        player_spawn(&a->game.player, &a->world);
+        a->game.player_spawned = 1;
+        anim_init(&a->panim, a->game.yaw_deg);
+    }
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
         game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
         a->world.coll_off = a->game.coll_off;
         a->world.door_angle = a->game.door_angle;
         doors_step(&a->game, &a->world, (float)SIM_DT_NS / 1.0e9f);
-        if (a->game.player_spawned)
-            player_step(&a->game.player, &a->world, &a->gin, (float)SIM_DT_NS / 1.0e9f, a->game.yaw_deg);
+        if (a->game.player_spawned) {
+            const float sdt = (float)SIM_DT_NS / 1.0e9f;
+            Player *pl = &a->game.player;
+            player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+            AnimInput ain;                     /* M15: the soldier follows the simulated motion */
+            memset(&ain, 0, sizeof ain);
+            ain.vx = (pl->x - pl->px) / sdt;
+            ain.vz = (pl->z - pl->pz) / sdt;
+            ain.view_yaw = a->game.yaw_deg;
+            ain.on_ground = pl->on_ground;
+            ain.aim = (uint8_t)(controls_held(&a->controls, BTN_ADS) || controls_held(&a->controls, BTN_FIRE));
+            anim_step(&a->panim, &ain, sdt);
+        }
+#if SR_DEV_TOOLS
+        dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
+#endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
@@ -835,9 +1004,7 @@ static void app_frame(App *a)
             const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
             if (hx * hx + hy * hy + hz * hz < CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M) draw_player = 0;
         }
-        if (draw_player)
-            terrain_draw_mesh(&a->rend.terrain, &a->rend.player_mesh, &tv.vp, tv.cam, feet, a->game.yaw_deg,
-                              &a->rend.counters);
+        app_draw_soldiers(a, draw_player, feet, alpha, &tv);
         doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
@@ -1035,6 +1202,7 @@ void android_main(struct android_app *android)
     App *a = &g_app;
     memset(a, 0, sizeof *a);
     a->android = android;
+    a->gear[0] = 1; a->gear[1] = 2; a->gear[2] = 1;   /* M15 placeholder kit until loot (M16) */
     a->t_start_ns = clock_now_ns();
     /* A player can stand still for long stretches (hiding, aiming): never let the screen time out. */
     ANativeActivity_setWindowFlags(android->activity, AWINDOW_FLAG_KEEP_SCREEN_ON, 0);
@@ -1075,6 +1243,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_tp, "debug.sr.tp");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
+    devprop_init(&a->prop_dummies, "debug.sr.dummies");
+    devprop_init(&a->prop_gear, "debug.sr.gear");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

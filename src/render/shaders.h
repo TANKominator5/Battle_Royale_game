@@ -69,10 +69,40 @@ static const char k_world_fs[] =
     "    gl_FragColor = vec4(mix(c, u_fog_col, v_fog), 1.0);\n"
     "}\n";
 
-/* P1 CHAR: rigid parts rotated about X at a per-part pivot (limb swing),
- * per-part tint (gear level colours). a_pos.w = part id (0..15).
- * u_part[i] = (cos, sin, pivot y, pivot z) in model units. */
+/* P1 CHAR (M15): the soldier. a_pos.w = part id (0..15); u_bone holds one
+ * row-major 3x4 matrix per part (3 vec4, model units: rest pose -> posed),
+ * u_tint a colour per part (gear levels; hidden parts get a zero matrix).
+ * Lighting is baked in a_col (no live sun). Fog is one value per soldier. */
 static const char k_char_vs[] =
+    "attribute vec4 a_pos;\n"
+    "attribute vec4 a_col;\n"
+    "uniform mat4 u_mvp;\n"
+    "uniform vec4 u_bone[48];\n"
+    "uniform vec4 u_tint[16];\n"
+    "uniform float u_fog_amt;\n"
+    "varying lowp vec3 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    int i = int(a_pos.w);\n"
+    "    vec4 p = vec4(a_pos.xyz, 1.0);\n"
+    "    vec3 q = vec3(dot(u_bone[i * 3], p), dot(u_bone[i * 3 + 1], p), dot(u_bone[i * 3 + 2], p));\n"
+    "    gl_Position = u_mvp * vec4(q, 1.0);\n"
+    "    v_fog = u_fog_amt;\n"
+    "    v_col = a_col.rgb * u_tint[i].rgb;\n"
+    "}\n";
+
+static const char k_char_fs[] =
+    "precision mediump float;\n"
+    "uniform lowp vec3 u_fog_col;\n"
+    "varying lowp vec3 v_col;\n"
+    "varying lowp float v_fog;\n"
+    "void main() {\n"
+    "    gl_FragColor = vec4(mix(v_col, u_fog_col, v_fog), 1.0);\n"
+    "}\n";
+
+/* M4 calibration scene's character shader (dev builds): rigid parts rotated
+ * about X at a per-part pivot. u_part[i] = (cos, sin, pivot y, pivot z). */
+static const char k_m4_char_vs[] =
     "attribute vec4 a_pos;\n"
     "attribute vec4 a_col;\n"
     "uniform mat4 u_mvp;\n"
@@ -97,7 +127,7 @@ static const char k_char_vs[] =
     "    v_col = a_col.rgb * u_tint[p].rgb;\n"
     "}\n";
 
-static const char k_char_fs[] =
+static const char k_m4_char_fs[] =
     "precision mediump float;\n"
     "uniform lowp vec3 u_fog_col;\n"
     "varying lowp vec3 v_col;\n"

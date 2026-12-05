@@ -283,9 +283,9 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
   - Real proportions with a modelled head/face shape, shoulders, tapered limbs, hands, boots, clothing folds as vertex colour, helmet/vest/backpack as parts.
   - Detail levels: near (≤ 15 m, the player and 1–2 close bots) ≈ 700–900 tris; mid ≈ 300; far ≈ 80. Stays inside the 12k / 18k frame caps by reallocating, not raising them.
   - Hierarchical rigid parts (pelvis, chest, head, upper/lower arm ×2, thigh/shin ×2, weapon) driven by keyframed poses: idle (breathing), walk, run, jump/fall, land, crouch, aim. Blended by speed, so the stride matches ground speed (no foot sliding).
-  - Sun lighting computed per vertex in the P1 shader from baked normals (one dot product), so shading stays correct as the soldier turns. Placeholder lighting is baked and turns with the mesh. **Needs your OK at M15** (rule 4 "no dynamic lights" was written for point lights; this is the fixed sun only).
-- The weapon is a second draw. Contingency: merge all 5 weapons into the soldier as hidden parts.
-- Blob shadow: an opaque disc in the dynamic P0 batch.
+  - Lighting is baked per vertex from a fixed model-space light (above, slightly left and behind) plus height occlusion; it turns with the soldier. **User 2026-12-06: no live sun lighting and no sun disc for now.**
+- The weapon is part 14 of the soldier mesh (the contingency, M15): one draw per soldier including the rifle; other weapons become further hidden parts when weapons arrive.
+- Blob shadow: an opaque dark disc, part 15 of the soldier mesh, kept on the ground below a jumping soldier (no blending).
 
 ### 4.7 Adaptive quality
 
@@ -674,4 +674,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M13b | **done** (doors/stairs/towns await the user) | 80 buildings / 6 types, 6 farms, 71 openable doors, two-storey with stairs; town audit 11.1k / 27 draws; 0–1 missed presents; rays 0.42–0.49 ms | `M13b: building types, town clusters, farms, doors, upper floors (map v6)` |
 | M14 | **done; VC2 approved (island kept)** | whole-map audit 11.2k / 28 (≤ 12k / 60, now a hard check); worst view 57.4 FPS, 0 missed; compound 6 bunkers + 2 towers + walls with gates; island edges | `M14: compound, island edge, polish, whole-map audit (VC2)` |
 | M14b | **done; map locked to seed 48** | sweep 1–200: 169 PASS; user picked 48; verify_map identical over 2 rebakes; load 68–84 ms, cold start 344–431 ms, PSS ≤ 10.3 MB; 57.4 FPS, 0 missed at 4 heavy spots | `M14b: seed sweep, map lock (seed 48), verify, re-audit` |
-| M15–M32 | pending | | |
+| M15 | **done; VC3 awaits the user** | soldier 852 / 268 / 114 tris (3 LODs, 16 rigid parts) in actors.bin; keyframed walk/run + idle, jump/fall, land, crouch, aim; 7 soldiers 57.4 FPS, 0 missed, pose+bones+draw 0.18–0.30 ms (≤ 0.8) | `M15: soldier model, 3 LODs, keyframed animation, gear (VC3)` |
+| M16–M32 | pending | | |

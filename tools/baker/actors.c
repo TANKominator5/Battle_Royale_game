@@ -1,0 +1,412 @@
+/* Survive Royale baker - the soldier for actors.bin (M15, PLAN.md 4.6).
+ * Smooth lofted shapes (superellipse rings) and ellipsoids per rigid part,
+ * three detail levels sharing one skeleton. Lighting is baked per vertex from
+ * a fixed model-space light (no live sun, user 2026-12-06), plus a height
+ * occlusion term; clothing gets a three-tone camouflage from integer noise.
+ * Gear parts (helmet, vest, backpack) are baked light grey: the game tints
+ * them per level. Triangle winding is fixed per triangle against the shape
+ * normal, so every primitive can be written in any order. */
+#include <math.h>
+#include <string.h>
+
+#include "actorsfile.h"
+#include "baker.h"
+
+#define MAXV 4096
+
+typedef struct AMesh {
+    Bytes    vb, ib;
+    uint32_t nv, ntri;
+    double   p[MAXV][3], n[MAXV][3];
+} AMesh;
+
+typedef struct Lod {
+    int limb, torso, head_seg, head_rings, coarse, detail, far;
+} Lod;
+
+/* Rest-pose pivots (metres) and parents: the skeleton every LOD shares. */
+static const double k_pivot[ACT_PART_COUNT][3] = {
+    { 0.0, 0.98, 0.0 },   { 0.0, 1.05, 0.0 },   { 0.0, 1.52, 0.0 },   { 0.0, 1.52, 0.0 },
+    { 0.0, 1.05, 0.0 },   { 0.0, 1.05, 0.0 },
+    { -0.19, 1.44, 0.0 }, { -0.215, 1.17, 0.0 }, { 0.19, 1.44, 0.0 },  { 0.215, 1.17, 0.0 },
+    { -0.10, 0.93, 0.0 }, { -0.10, 0.50, 0.0 },  { 0.10, 0.93, 0.0 },  { 0.10, 0.50, 0.0 },
+    { 0.225, 0.88, 0.0 }, { 0.0, 0.0, 0.0 },
+};
+static const uint8_t k_parent[ACT_PART_COUNT] = {
+    0xFF, ACT_PELVIS, ACT_CHEST, ACT_HEAD, ACT_CHEST, ACT_CHEST,
+    ACT_CHEST, ACT_UARM_L, ACT_CHEST, ACT_UARM_R,
+    ACT_PELVIS, ACT_THIGH_L, ACT_PELVIS, ACT_THIGH_R,
+    ACT_FARM_R, 0xFF,
+};
+
+/* ---- palette (sRGB 0..255) ---- */
+static const double C_JACKET[3] = { 96, 101, 74 }, C_TROUSER[3] = { 104, 98, 78 }, C_BOOT[3] = { 52, 44, 38 };
+static const double C_SKIN[3] = { 178, 136, 110 }, C_HAIR[3] = { 48, 40, 34 }, C_GLOVE[3] = { 58, 58, 52 };
+static const double C_BELT[3] = { 60, 54, 44 }, C_GEAR[3] = { 222, 222, 222 }, C_GUN[3] = { 46, 47, 48 };
+static const double C_SHADOW[3] = { 34, 36, 28 };
+
+static int16_t qa(double v)
+{
+    v *= ACTORS_MESH_UNITS;
+    v = v < 0.0 ? v - 0.5 : v + 0.5;
+    return (int16_t)v;
+}
+
+static uint8_t c8a(double v) { return (uint8_t)(v < 0.0 ? 0 : (v > 255.0 ? 255 : v + 0.5)); }
+
+/* Integer value noise in [0, 1) on a 3D lattice (exact, no CRT calls). */
+static double hash3(int x, int y, int z)
+{
+    uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u;
+    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+    return (double)(h & 0xFFFFu) / 65536.0;
+}
+
+static double vnoise(double x, double y, double z)
+{
+    const int ix = (int)floor(x), iy = (int)floor(y), iz = (int)floor(z);
+    const double fx = x - ix, fy = y - iy, fz = z - iz;
+    const double ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy), uz = fz * fz * (3 - 2 * fz);
+    double r = 0.0;
+    for (int k = 0; k < 8; ++k) {
+        const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+        r += hash3(ix + dx, iy + dy, iz + dz) * (dx ? ux : 1 - ux) * (dy ? uy : 1 - uy) * (dz ? uz : 1 - uz);
+    }
+    return r;
+}
+
+/* Three-tone camouflage blotches for cloth. */
+static double camo(const double p[3])
+{
+    const double a = vnoise(p[0] * 9.0 + 3.1, p[1] * 7.0, p[2] * 9.0 - 1.7);
+    const double b = vnoise(p[0] * 17.0 - 5.0, p[1] * 13.0 + 2.0, p[2] * 17.0);
+    if (a > 0.62) return 0.78;
+    if (b > 0.66) return 1.10;
+    return 0.95 + 0.06 * (a - 0.5);
+}
+
+static int is_cloth(const double rgb[3])
+{
+    return (rgb[0] == C_JACKET[0] && rgb[1] == C_JACKET[1]) || (rgb[0] == C_TROUSER[0] && rgb[1] == C_TROUSER[1]);
+}
+
+/* Face details painted on the head (eyes, brows, mouth, hair at the back). */
+static void head_colour(const double p[3], double rgb[3])
+{
+    const double y = p[1], z = p[2], ax = fabs(p[0]);
+    if (y > 1.705 || (z > 0.0 && y > 1.585 && ax < 0.074)) { memcpy(rgb, C_HAIR, sizeof C_HAIR); return; }
+    memcpy(rgb, C_SKIN, sizeof C_SKIN);
+    if (z < -0.06) {
+        if (y > 1.648 && y < 1.664 && ax > 0.018 && ax < 0.052) { rgb[0] = 40; rgb[1] = 34; rgb[2] = 30; }       /* eyes */
+        else if (y > 1.672 && y < 1.684 && ax > 0.014 && ax < 0.058) { rgb[0] = 70; rgb[1] = 54; rgb[2] = 42; } /* brows */
+        else if (y > 1.584 && y < 1.594 && ax < 0.026) { rgb[0] = 128; rgb[1] = 84; rgb[2] = 72; }              /* mouth */
+    }
+}
+
+static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], const double base[3])
+{
+    double n[3] = { nin[0], nin[1], nin[2] };
+    const double nl = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nl > 1e-12) { n[0] /= nl; n[1] /= nl; n[2] /= nl; } else { n[1] = 1.0; }
+    double rgb[3] = { base[0], base[1], base[2] };
+    if (part == ACT_HEAD && base == C_SKIN) head_colour(p, rgb);
+    double s = 1.0;
+    if (part != ACT_SHADOW) {
+        /* Fixed light from above, slightly left and behind (the third-person view sees the back). */
+        const double L[3] = { -0.36, 0.80, 0.48 };
+        const double ll = sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
+        double d = (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / ll;
+        if (d < 0.0) d = 0.0;
+        s = 0.50 + 0.52 * d + 0.10 * n[1];
+        double h = p[1] / 1.2;
+        if (h > 1.0) h = 1.0;
+        s *= 0.80 + 0.20 * h;
+        if (is_cloth(base)) s *= camo(p);
+    }
+    uint8_t *v = bytes_grow(&m->vb, MAP_VERTEX_STRIDE);
+    le_wr16(v + 0, (uint16_t)qa(p[0]));
+    le_wr16(v + 2, (uint16_t)qa(p[1]));
+    le_wr16(v + 4, (uint16_t)qa(p[2]));
+    le_wr16(v + 6, (uint16_t)part);
+    v[8] = c8a(rgb[0] * s); v[9] = c8a(rgb[1] * s); v[10] = c8a(rgb[2] * s); v[11] = 0;
+    memcpy(m->p[m->nv], p, sizeof m->p[0]);
+    memcpy(m->n[m->nv], n, sizeof m->n[0]);
+    return m->nv++;
+}
+
+/* Triangle wound counter-clockwise when seen from the side its vertex normals face. */
+static void tri(AMesh *m, uint32_t a, uint32_t b, uint32_t c)
+{
+    const double *pa = m->p[a], *pb = m->p[b], *pc = m->p[c];
+    const double u[3] = { pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2] };
+    const double w[3] = { pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2] };
+    const double g[3] = { u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0] };
+    const double s = g[0] * (m->n[a][0] + m->n[b][0] + m->n[c][0]) + g[1] * (m->n[a][1] + m->n[b][1] + m->n[c][1]) +
+                     g[2] * (m->n[a][2] + m->n[b][2] + m->n[c][2]);
+    if (s < 0.0) { const uint32_t t = b; b = c; c = t; }
+    le_wr16(bytes_grow(&m->ib, 2), (uint16_t)a);
+    le_wr16(bytes_grow(&m->ib, 2), (uint16_t)b);
+    le_wr16(bytes_grow(&m->ib, 2), (uint16_t)c);
+    m->ntri++;
+}
+
+/* ---- lofted tube of superellipse rings (horizontal rings, ascending or descending y) ---- */
+typedef struct Ring { double y, cx, cz, rx, rz, e; const double *rgb; } Ring;
+
+static double spow(double v, double e) { return v < 0.0 ? -pow(-v, e) : pow(v, e); }
+
+static void tube(AMesh *m, int part, const Ring *rin, int nr, int sides, int cap0, int cap1, int coarse)
+{
+    Ring r[16];
+    int n = 0;
+    if (coarse && nr > 2) { r[0] = rin[0]; r[1] = rin[nr - 1]; n = 2; }
+    else { for (int i = 0; i < nr; ++i) r[i] = rin[i]; n = nr; }
+    uint32_t first[16];
+    for (int k = 0; k < n; ++k) {
+        const int kp = k > 0 ? k - 1 : k, kn = k < n - 1 ? k + 1 : k;
+        const double dy = r[kn].y - r[kp].y;
+        const double dr = dy != 0.0 ? ((r[kn].rx + r[kn].rz) - (r[kp].rx + r[kp].rz)) * 0.5 / dy : 0.0;
+        first[k] = m->nv;
+        for (int s = 0; s < sides; ++s) {
+            const double t = 2.0 * 3.14159265358979 * ((double)s + 0.5) / (double)sides;
+            const double c = cos(t), sn = sin(t), ex = 2.0 / r[k].e;
+            const double p[3] = { r[k].cx + r[k].rx * spow(c, ex), r[k].y, r[k].cz + r[k].rz * spow(sn, ex) };
+            double nx = spow(c, 2.0 - ex) / r[k].rx, nz = spow(sn, 2.0 - ex) / r[k].rz;
+            const double l = sqrt(nx * nx + nz * nz);
+            nx /= l; nz /= l;
+            const double nn[3] = { nx, -dr, nz };
+            vtx(m, part, p, nn, r[k].rgb);
+        }
+    }
+    for (int k = 0; k + 1 < n; ++k)
+        for (int s = 0; s < sides; ++s) {
+            const uint32_t a = first[k] + (uint32_t)s, b = first[k] + (uint32_t)((s + 1) % sides);
+            const uint32_t c = first[k + 1] + (uint32_t)s, d = first[k + 1] + (uint32_t)((s + 1) % sides);
+            tri(m, a, b, d);
+            tri(m, a, d, c);
+        }
+    for (int end = 0; end < 2; ++end) {
+        if (!(end ? cap1 : cap0)) continue;
+        const Ring *e = &r[end ? n - 1 : 0];
+        const double up = ((end ? 1 : -1) * (r[n - 1].y - r[0].y) >= 0.0) ? 1.0 : -1.0;
+        const double c[3] = { e->cx, e->y, e->cz }, nn[3] = { 0.0, up, 0.0 };
+        const uint32_t ci = vtx(m, part, c, nn, e->rgb);
+        const uint32_t f0 = m->nv;
+        for (int s = 0; s < sides; ++s) {                   /* cap rim: own vertices with the cap normal */
+            const uint32_t src = first[end ? n - 1 : 0] + (uint32_t)s;
+            vtx(m, part, m->p[src], nn, e->rgb);
+        }
+        for (int s = 0; s < sides; ++s) tri(m, ci, f0 + (uint32_t)s, f0 + (uint32_t)((s + 1) % sides));
+    }
+}
+
+/* ---- ellipsoid band between latitudes lat0..lat1 (0 = top, pi = bottom) ---- */
+static void ellipsoid(AMesh *m, int part, const double c[3], const double rr[3], int seg, int rings,
+                      double lat0, double lat1, const double *rgb, double jaw)
+{
+    const uint32_t base = m->nv;
+    for (int i = 0; i <= rings; ++i) {
+        const double la = lat0 + (lat1 - lat0) * (double)i / (double)rings;
+        const double sy = cos(la), sr = sin(la);
+        for (int s = 0; s < seg; ++s) {
+            const double t = 2.0 * 3.14159265358979 * (double)s / (double)seg;
+            double k = 1.0;
+            if (jaw > 0.0 && sy < 0.0) k = 1.0 - jaw * (-sy);   /* narrower chin */
+            const double p[3] = { c[0] + rr[0] * sr * cos(t) * k, c[1] + rr[1] * sy, c[2] + rr[2] * sr * sin(t) * k };
+            const double nn[3] = { sr * cos(t) / rr[0], sy / rr[1], sr * sin(t) / rr[2] };
+            vtx(m, part, p, nn, rgb);
+        }
+    }
+    for (int i = 0; i < rings; ++i)
+        for (int s = 0; s < seg; ++s) {
+            const uint32_t a = base + (uint32_t)(i * seg + s), b = base + (uint32_t)(i * seg + (s + 1) % seg);
+            const uint32_t cc = a + (uint32_t)seg, d = b + (uint32_t)seg;
+            if (i > 0 || lat0 > 0.01) tri(m, a, b, d);
+            if (i < rings - 1 || lat1 < 3.13) tri(m, a, d, cc);
+        }
+}
+
+static void box(AMesh *m, int part, double x0, double y0, double z0, double x1, double y1, double z1, const double *rgb)
+{
+    const double f[6][4][3] = {
+        { {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1} }, { {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0} },
+        { {x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1} }, { {x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0} },
+        { {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0} }, { {x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1} },
+    };
+    const double nn[6][3] = { {0, 0, 1}, {0, 0, -1}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0} };
+    for (int k = 0; k < 6; ++k) {
+        uint32_t v[4];
+        for (int j = 0; j < 4; ++j) v[j] = vtx(m, part, f[k][j], nn[k], rgb);
+        tri(m, v[0], v[1], v[2]);
+        tri(m, v[0], v[2], v[3]);
+    }
+}
+
+static void disc(AMesh *m, int part, double y, double rx, double rz, int seg, const double *rgb)
+{
+    const double c[3] = { 0.0, y, 0.0 }, up[3] = { 0.0, 1.0, 0.0 };
+    const uint32_t ci = vtx(m, part, c, up, rgb), f0 = m->nv;
+    for (int s = 0; s < seg; ++s) {
+        const double t = 2.0 * 3.14159265358979 * (double)s / (double)seg;
+        const double p[3] = { rx * cos(t), y, rz * sin(t) };
+        vtx(m, part, p, up, rgb);
+    }
+    for (int s = 0; s < seg; ++s) tri(m, ci, f0 + (uint32_t)s, f0 + (uint32_t)((s + 1) % seg));
+}
+
+/* ---- the soldier ---- */
+static void soldier(AMesh *m, const Lod *L)
+{
+    const int co = L->coarse;
+    /* Pelvis + hips (belt at the top). */
+    const Ring pel[] = {
+        { 0.84, 0, 0.0, 0.120, 0.095, 2.4, C_TROUSER }, { 0.92, 0, 0.0, 0.158, 0.108, 2.4, C_TROUSER },
+        { 1.02, 0, 0.0, 0.156, 0.106, 2.4, C_BELT }, { 1.07, 0, 0.0, 0.152, 0.104, 2.4, C_BELT },
+    };
+    tube(m, ACT_PELVIS, pel, 4, L->torso, !L->far, 0, co);
+    /* Torso: waist to shoulders, closed at the neck. */
+    const Ring tor[] = {
+        { 1.05, 0, 0.0, 0.150, 0.102, 2.6, C_JACKET }, { 1.28, 0, -0.005, 0.176, 0.120, 2.6, C_JACKET }, { 1.38, 0, -0.005, 0.190, 0.122, 2.6, C_JACKET },
+        { 1.45, 0, 0.0, 0.186, 0.112, 2.4, C_JACKET }, { 1.50, 0, 0.005, 0.110, 0.078, 2.2, C_JACKET },
+    };
+    tube(m, ACT_CHEST, tor, 5, L->torso, 0, 1, co);
+    /* Neck + head (face painted in head_colour). */
+    const Ring neck[] = { { 1.47, 0, 0.005, 0.050, 0.050, 2.0, C_SKIN }, { 1.57, 0, 0.0, 0.046, 0.048, 2.0, C_SKIN } };
+    if (!L->far) tube(m, ACT_HEAD, neck, 2, L->limb > 4 ? 6 : 4, 0, 0, 0);
+    const double hc[3] = { 0.0, 1.640, 0.0 }, hr[3] = { 0.084, 0.112, 0.100 };
+    ellipsoid(m, ACT_HEAD, hc, hr, L->head_seg, L->head_rings, 0.0, 3.14159265358979, C_SKIN, L->detail ? 0.22 : 0.0);
+    if (L->detail) {
+        const double nc[3] = { 0.0, 1.622, -0.098 }, nr[3] = { 0.014, 0.026, 0.020 };
+        ellipsoid(m, ACT_HEAD, nc, nr, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);           /* nose */
+    }
+    /* Helmet: dome down to the brow, with a rim. */
+    const double kc[3] = { 0.0, 1.668, 0.008 }, kr[3] = { 0.112, 0.100, 0.124 };
+    ellipsoid(m, ACT_HELMET, kc, kr, L->head_seg > 8 ? 8 : L->head_seg, L->head_rings > 4 ? 3 : (L->far ? 1 : 2), 0.0, 1.66,
+              C_GEAR, 0.0);
+    if (L->detail) {
+        const Ring rim[] = { { 1.655, 0, 0.012, 0.120, 0.134, 2.0, C_GEAR }, { 1.672, 0, 0.010, 0.116, 0.130, 2.0, C_GEAR } };
+        tube(m, ACT_HELMET, rim, 2, 8, 0, 0, 0);
+    }
+    /* Vest over the torso (tinted per level), pouches at the front. */
+    const Ring vest[] = {
+        { 1.08, 0, 0.0, 0.172, 0.126, 3.0, C_GEAR }, { 1.32, 0, -0.005, 0.198, 0.137, 3.0, C_GEAR },
+        { 1.43, 0, 0.0, 0.180, 0.124, 2.6, C_GEAR },
+    };
+    if (!L->far) tube(m, ACT_VEST, vest, 3, L->torso, 1, 1, co);
+    if (L->detail)
+        for (int i = -1; i <= 1; i += 2)
+            box(m, ACT_VEST, i * 0.06 - 0.035, 1.10, -0.158, i * 0.06 + 0.035, 1.21, -0.128, C_GEAR);
+    /* Backpack: rounded block on the back, darker flap. */
+    const Ring pack[] = {
+        { 1.04, 0, 0.215, 0.140, 0.080, 4.0, C_GEAR }, { 1.30, 0, 0.222, 0.148, 0.086, 4.0, C_GEAR },
+        { 1.40, 0, 0.218, 0.140, 0.082, 4.0, C_GEAR },
+    };
+    if (!L->far) tube(m, ACT_PACK, pack, 3, L->torso > 6 ? 8 : 4, 1, 1, co);
+    if (L->detail) {
+        const Ring roll[] = { { 1.40, 0, 0.215, 0.135, 0.06, 2.0, C_GEAR }, { 1.46, 0, 0.215, 0.12, 0.05, 2.0, C_GEAR } };
+        tube(m, ACT_PACK, roll, 2, 6, 0, 1, 0);
+    }
+    /* Arms (left = -X) and hands. */
+    for (int sd = -1; sd <= 1; sd += 2) {
+        const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
+        const Ring up[] = {
+            { 1.15, sd * 0.215, 0.0, 0.043, 0.045, 2.0, C_JACKET }, { 1.30, sd * 0.207, 0.0, 0.051, 0.052, 2.0, C_JACKET },
+            { 1.42, sd * 0.196, 0.0, 0.060, 0.058, 2.0, C_JACKET }, { 1.48, sd * 0.180, 0.0, 0.048, 0.050, 2.0, C_JACKET },
+        };
+        tube(m, ua, up, 4, L->limb, 0, !L->far, co);
+        const Ring lo[] = {
+            { 0.92, sd * 0.224, 0.0, 0.032, 0.030, 2.0, C_GLOVE }, { 0.95, sd * 0.224, 0.0, 0.036, 0.033, 2.0, C_JACKET },
+            { 1.19, sd * 0.216, 0.0, 0.045, 0.045, 2.0, C_JACKET },
+        };
+        tube(m, fa, lo, 3, L->limb, 0, 0, co);
+        if (L->coarse) continue;
+        const double hc2[3] = { sd * 0.226, 0.865, -0.006 }, hr2[3] = { 0.026, 0.056, 0.040 };
+        ellipsoid(m, fa, hc2, hr2, L->detail ? 5 : 4, L->detail ? 3 : 2, 0.0, 3.14159265358979, C_GLOVE, 0.0);
+    }
+    /* Legs and boots. */
+    for (int sd = -1; sd <= 1; sd += 2) {
+        const int th = sd < 0 ? ACT_THIGH_L : ACT_THIGH_R, sh = sd < 0 ? ACT_SHIN_L : ACT_SHIN_R;
+        const Ring thigh[] = {
+            { 0.50, sd * 0.100, 0.0, 0.058, 0.060, 2.0, C_TROUSER }, { 0.64, sd * 0.100, -0.004, 0.068, 0.070, 2.0, C_TROUSER },
+            { 0.80, sd * 0.098, -0.002, 0.080, 0.084, 2.0, C_TROUSER }, { 0.95, sd * 0.094, 0.0, 0.088, 0.092, 2.0, C_TROUSER },
+        };
+        tube(m, th, thigh, 4, L->limb, 0, 0, co);
+        const Ring shin[] = {
+            { L->far ? 0.0 : 0.15, sd * 0.100, 0.002, 0.048, 0.050, 2.0, L->far ? C_BOOT : C_TROUSER },
+            { 0.32, sd * 0.100, 0.008, 0.057, 0.061, 2.0, C_TROUSER }, { 0.54, sd * 0.100, -0.004, 0.060, 0.062, 2.0, C_TROUSER },
+        };
+        tube(m, sh, shin, 3, L->limb, 0, 0, co);
+        if (L->far) continue;
+        const Ring boot[] = {
+            { 0.00, sd * 0.100, -0.035, 0.056, 0.128, 3.0, C_BOOT }, { 0.07, sd * 0.100, -0.030, 0.055, 0.120, 3.0, C_BOOT },
+            { 0.18, sd * 0.100, 0.0, 0.052, 0.056, 2.2, C_BOOT },
+        };
+        tube(m, sh, boot, 3, L->limb > 4 ? L->limb : 4, 1, 0, co);
+    }
+    /* Rifle in the right hand, modelled pointing down (forward once the arm aims). */
+    if (L->coarse) {
+        box(m, ACT_RIFLE, 0.214, 0.40, -0.02, 0.236, 1.10, 0.03, C_GUN);
+    } else {
+        box(m, ACT_RIFLE, 0.214, 0.70, -0.025, 0.236, 1.04, 0.035, C_GUN);   /* receiver */
+        box(m, ACT_RIFLE, 0.219, 0.30, -0.010, 0.231, 0.70, 0.010, C_GUN);   /* barrel */
+        box(m, ACT_RIFLE, 0.216, 1.04, -0.020, 0.234, 1.20, 0.050, C_GUN);   /* stock */
+        if (L->detail) {
+            box(m, ACT_RIFLE, 0.217, 0.78, 0.035, 0.233, 0.86, 0.110, C_GUN); /* magazine */
+        }
+    }
+    /* Contact shadow: an opaque dark disc at the feet (PLAN 4.6, no blending). */
+    disc(m, ACT_SHADOW, 0.02, 0.34, 0.28, L->detail ? 10 : 6, C_SHADOW);
+}
+
+static void mesh_out(Bytes *out, AMesh *m, uint32_t *nv)
+{
+    le_wr32(bytes_grow(out, 4), m->nv);
+    le_wr32(bytes_grow(out, 4), m->ib.size / 2u);
+    bytes_put(out, m->vb.p, m->vb.size);
+    bytes_put(out, m->ib.p, m->ib.size);
+    *nv = m->nv;
+}
+
+static AMesh s_mesh;
+
+int actors_write(const char *path)
+{
+    static const Lod lods[3] = {
+        { 6, 8, 10, 6, 0, 1, 0 },   /* near: ~850 tris */
+        { 5, 6, 6, 3, 1, 0, 0 },    /* mid:  ~300 */
+        { 4, 4, 4, 2, 1, 0, 1 },    /* far:  ~100 */
+    };
+    static Bytes skel, mesh[3];
+    memset(&skel, 0, sizeof skel);
+    for (int p = 0; p < ACT_PART_COUNT; ++p) {
+        uint8_t *e = bytes_grow(&skel, ACT_BONE_SIZE);
+        le_wr16(e + ABN_PIVOT_X, (uint16_t)qa(k_pivot[p][0]));
+        le_wr16(e + ABN_PIVOT_Y, (uint16_t)qa(k_pivot[p][1]));
+        le_wr16(e + ABN_PIVOT_Z, (uint16_t)qa(k_pivot[p][2]));
+        e[ABN_PARENT] = k_parent[p];
+        e[ABN_FLAGS] = 0;
+    }
+    uint32_t nv[3], tris[3];
+    for (int l = 0; l < 3; ++l) {
+        memset(&s_mesh.vb, 0, sizeof s_mesh.vb);
+        memset(&s_mesh.ib, 0, sizeof s_mesh.ib);
+        s_mesh.nv = s_mesh.ntri = 0;
+        memset(&mesh[l], 0, sizeof mesh[l]);
+        soldier(&s_mesh, &lods[l]);
+        if (s_mesh.nv > MAXV) { fprintf(stderr, "actors: LOD%d has too many vertices\n", l); return 1; }
+        tris[l] = s_mesh.ntri;
+        mesh_out(&mesh[l], &s_mesh, &nv[l]);
+    }
+    const OutSection sec[4] = {
+        { ACTSEC_SKELETON, ACT_PART_COUNT, ACT_BONE_SIZE, skel.size, skel.p },
+        { ACTSEC_SOLDIER_L0, nv[0], MAP_VERTEX_STRIDE, mesh[0].size, mesh[0].p },
+        { ACTSEC_SOLDIER_L1, nv[1], MAP_VERTEX_STRIDE, mesh[1].size, mesh[1].p },
+        { ACTSEC_SOLDIER_L2, nv[2], MAP_VERTEX_STRIDE, mesh[2].size, mesh[2].p },
+    };
+    uint32_t crc = 0, size = 0;
+    const int r = mapfile_write(ACTORSFILE_MAGIC, ACTORSFILE_VERSION, 0, sec, 4, path, &crc, &size);
+    if (r) { fprintf(stderr, "actors write failed (%d): %s\n", r, path); return 1; }
+    printf("ACTORS %s size=%u crc32=%08X soldier_tris=%u/%u/%u verts=%u/%u/%u\n", path, size, crc, tris[0], tris[1],
+           tris[2], nv[0], nv[1], nv[2]);
+    return 0;
+}

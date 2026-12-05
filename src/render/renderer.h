@@ -14,6 +14,7 @@
 #include "config.h"
 #include "platform/gl_info.h"
 #include "render/gl_util.h"
+#include "render/actors.h"
 #include "render/detail_tex.h"
 #include "render/doors.h"
 #include "render/sky.h"
@@ -31,7 +32,7 @@ typedef struct Renderer {
     TerrainGL      terrain;         /* baked map terrain (M6) */
     SkyGL          sky;             /* sky dome (M7) */
     DetailTex      detail;          /* terrain detail texture from props.bin (M8) */
-    PropsMesh      player_mesh;     /* placeholder player from props.bin (M9) */
+    ActorsGL       actors;          /* the soldier from actors.bin (M15) */
     DoorsGL        doors;           /* dynamic door leaves (M13b) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */

@@ -476,3 +476,20 @@ Baker (before the lock): the `compound` stat counted farms too; now exactly one 
 
 Runtime (no map change): seed 48's west town put rays at 0.64 ms per 100. Rays now precompute 1/d once per ray, skip the duplicate stamp inside a building, and test each building's pieces in **runs of 8 with a joint box** (`RayBlock`, built at load): exact tests at the worst spot 416 → 214 per 100 rays. The remaining ~0.23 ms is the grid walk and trees, the same at every spot. 21 × collide_resolve inside that town: 0.13 ms (0.01 elsewhere).
 
+## M15 — soldier model, 3 LODs, keyframed animation, gear — VISUAL CHECKPOINT 3 (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 7 soldiers on screen | 57 FPS | field: 57.4 FPS, **0 missed of 504**, 12.4k tris, GPU 4.3 ms; densest town (232, 462): 57.4, 0 missed of 504, 13.0k tris, GPU 4.4 ms | ✅ |
+| Soldier CPU (pose + bones + draw submission) | ≤ 0.8 ms | 7 soldiers: **0.18–0.30 ms/frame** (300-frame means); 1 soldier 0.09 ms | ✅ |
+| Detail levels | ≈ 700–900 / 300 / 80 | **852 / 268 / 114** tris (LOD by camera distance: < 15 m, < 60 m, beyond) | ✅ (far ≈ 114) |
+| Draws per soldier | 1 | 1 (rifle and contact shadow are parts of the mesh) | ✅ |
+| Shader programs | ≤ 4 | UI, world, unlit, char = 4 | ✅ |
+| Locked map unchanged | identical | verify_map OK (map.bin 6F9B2914…, props.bin 8D732D1E…); soldier in new actors.bin (22 KB) | ✅ |
+| Self-tests, lifecycle, release build | pass | map 9/9, player 19/19, lifecycle PASS, release build with VERIFY OK | ✅ |
+| VC3 screenshots | user | `docs/shots/M15_*.png` | ⏳ user |
+
+Soldier (baker `actors.c`): superellipse lofts and ellipsoids per rigid part — pelvis, chest, head (face painted: eyes, brows, mouth, hair), helmet, vest with pouches, backpack with bedroll, upper/lower arms with gloved hands, thighs, shins with boots, rifle, contact-shadow disc. Clothing gets a three-tone camouflage from integer noise; lighting is baked from a fixed model-space light (no live sun, user). Gear parts are baked light grey and tinted per level (1–3), level 0 hides the part.
+
+Animation (`game/anim.c`): keyframed half-cycles for walk and run (4 keys, cosine ease, second half mirrored), blended by speed (walk ≤ 2 m/s, run ≥ 4 m/s); the gait phase advances with distance (1.5 m / 2.6 m / 1.1 m per cycle walk / run / crouch), so the stride matches the speed. Idle breathing, jump/fall, landing absorb, crouch and aim are layers; arm angles for the low-ready carry and the aim were fitted numerically so the rifle crosses the body / points straight ahead. The body faces the travel direction, or the camera while aiming or firing (legs strafe up to ±70°, backpedal runs the cycle backwards). P1 shader: one 3×4 matrix per part (48 vec4) + per-part tint, one fog value per soldier.
+

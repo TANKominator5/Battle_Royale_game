@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m14b"
+#define GAME_VERSION  "0.0.1-m15"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -92,6 +92,18 @@
 /* ---- Player + third-person camera (M9) ----------------------------------- */
 #define PLAYER_RUN_SPEED         5.5f   /* m/s at full stick */
 #define PLAYER_SPRINT_SPEED      6.6f   /* m/s while sprint-locked */
+
+/* ---- Soldier (M15) ---- */
+#define ACTOR_LOD0_M             15.0f  /* near model below this camera distance */
+#define ACTOR_LOD1_M             60.0f  /* mid model below this, far model beyond */
+#define ACTOR_DRAW_DIST_M        250.0f
+#define ANIM_WALK_MAX_MPS        2.0f   /* pure walk cycle up to this speed */
+#define ANIM_RUN_MIN_MPS         4.0f   /* pure run cycle from this speed */
+#define ANIM_WALK_CYCLE_M        1.5f   /* metres per gait cycle (two steps): stride matches speed */
+#define ANIM_RUN_CYCLE_M         2.6f
+#define ANIM_CROUCH_CYCLE_M      1.1f
+#define ANIM_TURN_DEG_S          600.0f /* body turn rate */
+#define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
 #define PLAYER_SLOPE_MAX_TAN     0.8391f /* tan(40 deg): steeper uphill steps are refused */

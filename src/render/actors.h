@@ -1,0 +1,49 @@
+/*
+ * Survive Royale - soldier renderer (M15). Loads actors.bin (skeleton + three
+ * detail levels) into static buffers and draws each soldier in ONE draw with
+ * the P1 program: per-part 3x4 matrices from game/anim, gear tints, one fog
+ * value per soldier. Program budget: UI, world, unlit, char = 4.
+ */
+#ifndef SR_ACTORS_H
+#define SR_ACTORS_H
+
+#include <GLES2/gl2.h>
+#include <android/asset_manager.h>
+
+#include "core/mat4.h"
+#include "game/anim.h"
+#include "render/gl_util.h"
+
+typedef struct ActorLod {
+    GLuint   vbo, ibo;
+    GLsizei  icount;
+} ActorLod;
+
+typedef struct ActorsGL {
+    int          ready;
+    GLuint       prog;
+    GLint        u_mvp, u_bone, u_tint, u_fog_amt, u_fog_col;
+    ActorLod     lod[3];
+    AnimSkeleton skel;       /* survives context loss (copied from the file) */
+    int          lod_tris[3];
+} ActorsGL;
+
+/* One soldier to draw. */
+typedef struct ActorDraw {
+    float pos[3];            /* feet, world metres */
+    float yaw_deg;           /* facing (game convention: 0 = -Z, clockwise) */
+    const float *bones;      /* ACT_PART_COUNT * 12 */
+    const float *tint;       /* ACT_PART_COUNT * 4 */
+} ActorDraw;
+
+int  actors_gl_init(ActorsGL *a, AAssetManager *am);
+void actors_gl_lost(ActorsGL *a);
+void actors_gl_shutdown(ActorsGL *a);
+
+/* Picks the detail level by distance; returns the triangles drawn. */
+int  actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], RenderCounters *rc);
+
+/* Gear tint table: level 0..3 of helmet / vest / backpack (0 = not worn). */
+void actors_gear_tint(float tint[ACT_PART_COUNT * 4], int helmet, int vest, int pack);
+
+#endif /* SR_ACTORS_H */
