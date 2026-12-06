@@ -46,6 +46,9 @@ typedef struct HudState {
     float       hurt_rel[4];       /* damage directions relative to the view (deg, clockwise) */
     float       hurt_a[4];         /* their strength 0..1 */
     int         dead;              /* the death screen */
+    int         result;            /* end screen: 1 WINNER, 2 YOU SURVIVED */
+    int         kills;             /* bots the player killed */
+    float       time_left;         /* seconds to the 10:00 end */
     int         helmet, vest, pack;   /* levels 0..3 */
 } HudState;
 

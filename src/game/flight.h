@@ -12,7 +12,7 @@
 
 #include "world/map.h"
 
-enum { MATCH_MENU = 0, MATCH_FLIGHT, MATCH_DROP, MATCH_GROUND, MATCH_DEAD };
+enum { MATCH_MENU = 0, MATCH_FLIGHT, MATCH_DROP, MATCH_GROUND, MATCH_DEAD, MATCH_OVER };
 
 typedef struct Flight {
     int   path;                 /* index into World.flight */

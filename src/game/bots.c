@@ -90,22 +90,41 @@ static void target(const Bots *bs, const Bot *b, float *x, float *z)
     }
 }
 
+/* How much a bot wants an item (0 = not at all): a gun first, then its ammo, armour, meds. */
+static float loot_want(const Bot *b, int item)
+{
+    const ItemDef *d = &k_items[item];
+    const Inventory *v = &b->inv;
+    switch (d->kind) {
+    case IK_WEAPON: return !v->weapon[0] && !v->weapon[1] ? 6.0f : (v->weapon[0] && v->weapon[1] ? 0.0f : 2.0f);
+    case IK_AMMO:
+        for (int s = 0; s < 2; ++s)
+            if (v->weapon[s] && k_items[v->weapon[s]].ammo == item) return v->count[item] < 60 ? 5.0f : 0.5f;
+        return 0.0f;
+    case IK_HELMET: return item > v->helmet ? 2.5f : 0.0f;
+    case IK_VEST:   return item > v->vest ? 2.5f : 0.0f;
+    case IK_PACK:   return item > v->pack ? 1.5f : 0.0f;
+    case IK_MED:    return v->count[ITEM_BANDAGE] + v->count[ITEM_FIRSTAID] + v->count[ITEM_HEALTHSHOT] < 4 ? 1.2f : 0.0f;
+    default:        return 0.0f;                         /* sights: not yet */
+    }
+}
+
 static int pick_loot(Bots *bs, Bot *b, const GameState *g, const World *w)
 {
     const LootState *l = &g->loot;
     int best = -1;
-    float bd = BOT_LOOT_RADIUS_M * BOT_LOOT_RADIUS_M;
+    float bd = 1e30f;
     for (int i = 0; i < l->n; ++i) {
         const LootItem *it = &l->items[i];
         if ((it->flags & LOOT_TAKEN) || bs->claimed[i]) continue;
         if (it->y - world_height(w, it->x, it->z) > 1.5f) continue;     /* upstairs: not yet */
         if (inv_room_for(&b->inv, it->item, 1) < 1) continue;
-        const ItemDef *d = &k_items[it->item];
-        if (d->kind == IK_WEAPON && b->inv.weapon[0] && b->inv.weapon[1]) continue;
-        if ((d->kind == IK_HELMET && b->inv.helmet >= it->item) || (d->kind == IK_VEST && b->inv.vest >= it->item) ||
-            (d->kind == IK_PACK && b->inv.pack >= it->item)) continue;
+        const float want = loot_want(b, it->item);
+        if (want <= 0.0f) continue;
         const float dx = it->x - b->p.x, dz = it->z - b->p.z, dd = dx * dx + dz * dz;
-        if (dd < bd) { bd = dd; best = i; }
+        if (dd > BOT_LOOT_RADIUS_M * BOT_LOOT_RADIUS_M) continue;
+        const float score = sqrtf(dd) / want;                  /* nearer and more wanted first */
+        if (score < bd) { bd = score; best = i; }
     }
     release_claim(bs, b);
     if (best < 0) return 0;
@@ -403,6 +422,7 @@ void bots_noise(Bots *bs, const float pos[3], int source)
     for (int i = 0; i < bs->n; ++i) {
         Bot *b = &bs->b[i];
         if (i == source || !bot_active(b) || b->state == BS_ATTACK || b->state == BS_FLEE) continue;
+        if (!has_gun(b)) continue;                         /* unarmed: keep looting, do not walk into a fight */
         const float dx = pos[0] - b->p.x, dz = pos[2] - b->p.z;
         if (dx * dx + dz * dz > BOT_HEAR_M * BOT_HEAR_M || dx * dx + dz * dz < 1.0f) continue;
         if (b->state == BS_INVEST && b->state_t < 3.0f) continue;   /* already on its way */
@@ -456,6 +476,10 @@ static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx 
         enter(bs, b, low ? BS_FLEE : BS_CHASE, g, w);
         return;
     }
+    if (b->state == BS_ATTACK && !armed) {                 /* out of ammo: break off */
+        enter(bs, b, b->sees ? BS_FLEE : BS_LOOT, g, w);
+        return;
+    }
     if (b->state == BS_ATTACK) return;
     if (b->state == BS_FLEE) {
         const float fx = b->goal[0] - b->p.x, fz = b->goal[2] - b->p.z;
@@ -489,8 +513,10 @@ static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx 
             return;
         }
         if (b->state_t > b->state_len) { enter(bs, b, BS_ROAM, g, w); return; }
-    } else if (b->state == BS_ROAM && dist < 6.0f) {
-        pick_site(bs, b, w);
+    } else if (b->state == BS_ROAM && (dist < 6.0f || (b->state_t > BOT_RELOOT_S && b->path_i >= b->path_len))) {
+        /* PLAN 7.3: under-equipped (no gun, no ammo for it, no armour) -> loot again where it is */
+        if (!armed || (!b->inv.vest && b->state_t > BOT_RELOOT_S)) { enter(bs, b, BS_LOOT, g, w); return; }
+        if (dist < 6.0f) pick_site(bs, b, w);
     }
     if (dist < 4.0f) open_doors(g, w, b);
     /* Stuck: side-step -> new goal -> hidden teleport (one step each). */
@@ -648,6 +674,12 @@ int bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone, int attacker, c
     if (b->health.hp > 0.0f) {                             /* turn on the attacker */
         b->hurt_t = BOT_HURT_ALERT_S;
         memcpy(b->alert, from, sizeof b->alert);
+        if (!has_gun(b) && b->state != BS_FLEE) {           /* nothing to fight with: run */
+            b->target = attacker;
+            memcpy(b->last_seen, from, sizeof b->last_seen);
+            enter(bs, b, BS_FLEE, g, NULL);
+            return 0;
+        }
         if (b->state != BS_ATTACK && b->state != BS_FLEE) {
             b->target = attacker;
             memcpy(b->last_seen, from, sizeof b->last_seen);

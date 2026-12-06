@@ -701,4 +701,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M23 | **done** | damage (falloff, zones, armour + wear), hit marker, damage arcs, meds (bandage / first aid / health shot), fall damage, death screen | `M23: damage, armour, meds, death` |
 | M24 | **done** | 20 bots: baked landing points (map v9), LAND 5–60 s, LOOT (door waypoints, opens doors), ROAM along roads (nav graph from baked roads), feelers + stuck escalation, render with looted gear, shootable; 20 near: 57.4 FPS, AI ≤ 0.6 ms | `M24: bots land, loot and roam` |
 | M25 | **done** | perception (150 m, 110° cone, line of sight), INVESTIGATE / CHASE / ATTACK (react, bursts, strafe, reload) / FLEE (heal), bots shoot the player and each other; 4 fighting 57.4 FPS, AI ≤ 0.36 ms | `M25: bot perception and combat` |
+| M25b | **done** | playtest fixes: loot clusters (~550 items), bots loot by need and fight back, 10:00 SURVIVED / WINNER screens + countdown, KILLS counter | `M25b: loot, bots fight back, match end` |
 | M26–M32 | pending | | |

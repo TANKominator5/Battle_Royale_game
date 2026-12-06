@@ -117,7 +117,8 @@ typedef struct App {
     int        bot_cpu_steps;
     float      hitmark_t;           /* hit marker on screen */
     uint8_t    hitmark_kill, hitmark_head;
-    float      dead_t;              /* seconds since death (MATCH_DEAD) */
+    float      dead_t;              /* seconds since death (MATCH_DEAD) or the end (MATCH_OVER) */
+    int        result;              /* MATCH_OVER: 1 WINNER (last bot down), 2 YOU SURVIVED (10:00) */
     uint8_t    w_med;               /* latched MED press */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
@@ -166,6 +167,8 @@ typedef struct App {
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
     DevProp  prop_botdump;        /* debug.sr.botdump <new value>: log every bot (M24) */
+    DevProp  prop_matchtime;      /* debug.sr.matchtime S: set the match clock (end-screen tests) */
+    DevProp  prop_botkill;        /* debug.sr.botkill N: the player kills N bots (end-screen tests) */
     DevProp  prop_god;            /* debug.sr.god 1: bots cannot hurt the player (M25) */
     DevProp  prop_botfight;       /* debug.sr.botfight N: N armed bots land round the player and fight (M25 gate) */
     DevProp  prop_botsnear;       /* debug.sr.botsnear N: N bots land now in a ring round the player (M24 gate) */
@@ -379,6 +382,7 @@ static void app_new_match(App *a, uint32_t seed)
     health_reset(&a->health);
     a->hitmark_t = 0.0f;
     a->dead_t = 0.0f;
+    a->result = 0;
     a->heli_jump = 0;
 }
 
@@ -422,7 +426,7 @@ static void app_phase_buttons(App *a)
                                        BTN_BAG, BTN_PAUSE, BTN_CROUCH };
     const int ground = a->match == MATCH_GROUND;
     for (size_t i = 0; i < sizeof k_game / sizeof k_game[0]; ++i) a->controls.btn[k_game[i]].visible = (uint8_t)ground;
-    a->controls.btn[BTN_PLAY].visible = (uint8_t)((a->match == MATCH_MENU && a->world.info.ok) || (a->match == MATCH_DEAD && a->dead_t > 1.5f));
+    a->controls.btn[BTN_PLAY].visible = (uint8_t)((a->match == MATCH_MENU && a->world.info.ok) || ((a->match == MATCH_DEAD || a->match == MATCH_OVER) && a->dead_t > 1.5f));
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
@@ -436,7 +440,8 @@ static void app_phase_buttons(App *a)
         memcpy(a->controls.btn[BTN_JUMP].label, lab, strlen(lab) + 1);
         a->controls.btn[BTN_JUMP].active = (uint8_t)v;
     }
-    a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD);
+    a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD ||
+                                       a->match == MATCH_OVER);
     a->controls.btn[BTN_MED].active = (uint8_t)(a->health.med != 0);
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
@@ -659,15 +664,28 @@ static void app_poll_devprops(App *a, int64_t now)
         for (int i = 0; i < a->bots.n; ++i) {
             const Bot *b = &a->bots.b[i];
             const float dx = b->goal[0] - b->p.x, dz = b->goal[2] - b->p.z;
-            LOGI("bot %2d %s pos %.0f %.1f %.0f goal %.0fm pickups %d hp %.0f wpn %s pack %d stuck %.0f", i, k_st[b->state],
-                 b->p.x, b->p.y, b->p.z, sqrtf(dx * dx + dz * dz), b->pickups, b->health.hp,
-                 b->inv.active != INV_NO_SLOT ? item_label(b->inv.weapon[b->inv.active]) : "-", inv_level(b->inv.pack), b->stuck_t);
+            const int wa = b->inv.active != INV_NO_SLOT ? b->inv.weapon[b->inv.active] : 0;
+            LOGI("bot %2d %s pos %.0f %.1f %.0f goal %.0fm pickups %d hp %.0f wpn %s %d+%d vest %d pack %d stuck %.0f", i,
+                 k_st[b->state], b->p.x, b->p.y, b->p.z, sqrtf(dx * dx + dz * dz), b->pickups, b->health.hp,
+                 wa ? item_label(wa) : "-", wa ? b->inv.mag[b->inv.active] : 0, wa ? b->inv.count[k_items[wa].ammo] : 0,
+                 inv_level(b->inv.vest), inv_level(b->inv.pack), b->stuck_t);
         }
         LOGI("bots %s: alive %d, stuck events %d, teleports %d, t %.0f s, kills by player %d by bots %d, rays %d, shots %u, hp %.0f",
              v, bots_alive(&a->bots), a->bots.stuck_events, a->bots.teleports, a->match_t, a->bots.kills_by_player,
              a->bots.kills_by_bots, a->bots.rays, a->bots.shot_count, a->health.hp);
     }
     if (devprop_changed(&a->prop_god, v)) a->god = v[0] ? atoi(v) != 0 : 0;
+    if (devprop_changed(&a->prop_matchtime, v) && v[0] && a->match != MATCH_MENU) a->match_t = strtof(v, NULL);
+    if (devprop_changed(&a->prop_botkill, v) && v[0] && atoi(v) > 0) {
+        int left = atoi(v);
+        const float me[3] = { a->game.player.x, a->game.player.y, a->game.player.z };
+        for (int i = 0; i < a->bots.n && left > 0; ++i) {
+            Bot *b = &a->bots.b[i];
+            if (b->state == BS_WAIT) { b->state = BS_GONE; a->bots.kills_by_player++; --left; continue; }
+            if (bots_hit(&a->bots, i, &a->game, 1000.0f, ZONE_HEAD, BOT_PLAYER, me)) --left;
+        }
+        LOGI("botkill -> %d alive", bots_alive(&a->bots));
+    }
     if (devprop_changed(&a->prop_botfight, v) && v[0] && atoi(v) > 0 && a->match == MATCH_GROUND) {
         static const uint8_t k_guns[4] = { ITEM_RIFLE, ITEM_SMG, ITEM_BULLPUP, ITEM_SHOTGUN };
         const int want = atoi(v) < a->bots.n ? atoi(v) : a->bots.n;
@@ -972,7 +990,7 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
     if (controls_pressed(c, BTN_MED)) a->w_med = 1;
-    if (a->match == MATCH_DEAD && controls_pressed(c, BTN_PLAY)) {    /* M23: back to the start screen */
+    if ((a->match == MATCH_DEAD || a->match == MATCH_OVER) && controls_pressed(c, BTN_PLAY)) {   /* back to the start screen */
         a->match = MATCH_MENU;
         a->game.player_spawned = 0;
     }
@@ -1156,6 +1174,15 @@ static void app_health_step(App *a, float sdt)
         a->inv_open = 0;
         a->controls.stick.sprint_lock = 0;
         LOGI("match: died after %.1f s", a->match_t);
+    } else if (a->match == MATCH_GROUND && (a->match_t >= MATCH_LEN_S ||
+                                            (bots_alive(&a->bots) == 0 && a->bots.n > 0))) {
+        a->result = a->match_t >= MATCH_LEN_S ? 2 : 1;   /* WINNER: every bot down; SURVIVED: alive at 10:00 */
+        a->match = MATCH_OVER;
+        a->dead_t = 0.0f;
+        a->wctl.scoped = 0;
+        a->inv_open = 0;
+        a->controls.stick.sprint_lock = 0;
+        LOGI("match: %s after %.1f s, %d kills", a->result == 1 ? "WINNER" : "SURVIVED", a->match_t, a->bots.kills_by_player);
     }
 }
 
@@ -1581,7 +1608,8 @@ static void app_frame(App *a)
             const int eject = flight_step(&a->flight, (float)SIM_DT_NS / 1.0e9f);   /* flies on after the jump */
             if (a->match == MATCH_FLIGHT && (eject || a->heli_jump)) app_eject(a);
         }
-        if (a->game.player_spawned && (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD)) {
+        if (a->game.player_spawned && (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD ||
+                                       a->match == MATCH_OVER)) {
             const float sdt = (float)SIM_DT_NS / 1.0e9f;
             Player *pl = &a->game.player;
             if (a->match == MATCH_DROP) {
@@ -1592,7 +1620,7 @@ static void app_frame(App *a)
                     a->land_yaw = a->panim.body_yaw;
                     LOGI("match: landed at %.0f %.1f %.0f after %.1f s", pl->x, pl->y, pl->z, a->match_t);
                 }
-            } else if (a->match == MATCH_DEAD) {
+            } else if (a->match == MATCH_DEAD || a->match == MATCH_OVER) {
                 pl->px = pl->x; pl->py = pl->y; pl->pz = pl->z;
             } else {
                 a->gin.healing = (uint8_t)(a->health.med != 0);
@@ -1605,7 +1633,7 @@ static void app_frame(App *a)
                 }
                 if (a->land_t < 100.0f) a->land_t += sdt;
             }
-            if (a->match == MATCH_DEAD) a->dead_t += sdt;
+            if (a->match == MATCH_DEAD || a->match == MATCH_OVER) a->dead_t += sdt;
             if (a->match != MATCH_GROUND) {       /* the sight eases out while not on the ground */
                 WeaponInput wi;
                 ShotOut so;
@@ -1697,7 +1725,8 @@ static void app_frame(App *a)
         float fov = VIEW_FOV_DEG;
         float feet[3] = { 0.0f, 0.0f, 0.0f };
         const int player_view = scene == SCENE_PLAYER && a->game.player_spawned &&
-                                (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD);
+                                (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD ||
+                                 a->match == MATCH_OVER);
         const int air_view = scene == SCENE_PLAYER && (a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
         float far_m = FAR_PLANE_M;
         int max_draws = TERRAIN_MAX_DRAWS;
@@ -1870,7 +1899,7 @@ static void app_frame(App *a)
         const int wpn = v->active != INV_NO_SLOT ? v->weapon[v->active] : 0;
         hs.hp = a->hp;
         hs.yaw_deg = a->game.yaw_deg;
-        hs.alive = (a->match == MATCH_DEAD ? 0 : 1) + bots_alive(&a->bots);
+        hs.alive = (a->match == MATCH_DEAD ? 0 : 1) + bots_alive(&a->bots);   /* you + the bots (PUBG counts the same) */
         hs.time_s = a->match_t;
         hs.weapon = wpn ? item_label(wpn) : NULL;
         hs.weapon_icon = wpn ? item_weapon_index(wpn) : -1;
@@ -1896,6 +1925,9 @@ static void app_frame(App *a)
             hs.hurt_a[i] = a->health.hurt_t[i] > 0.0f ? a->health.hurt_t[i] / HURT_SHOW_S : 0.0f;
         }
         hs.dead = a->match == MATCH_DEAD;
+        hs.result = a->match == MATCH_OVER ? a->result : 0;
+        hs.kills = a->bots.kills_by_player;
+        hs.time_left = MATCH_LEN_S - a->match_t;
         if (wpn) {                                          /* gap = the spread cone at the screen */
             WeaponInput ci;
             memset(&ci, 0, sizeof ci);
@@ -2161,6 +2193,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_hurt, "debug.sr.hurt");
     devprop_init(&a->prop_botsnear, "debug.sr.botsnear");
     devprop_init(&a->prop_god, "debug.sr.god");
+    devprop_init(&a->prop_matchtime, "debug.sr.matchtime");
+    devprop_init(&a->prop_botkill, "debug.sr.botkill");
     devprop_init(&a->prop_botfight, "debug.sr.botfight");
     devprop_init(&a->prop_botdump, "debug.sr.botdump");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");

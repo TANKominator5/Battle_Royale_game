@@ -719,3 +719,14 @@ User feedback: the vector sights still looked cartoonish; make them more realist
 - Bots' shots show as tracers / impact puffs within 250 m of the camera; hits on the player show the damage direction; bot kills drop all their gear (M24).
 - Dev: `debug.sr.god 1` (bots cannot hurt the player), `debug.sr.botfight N` (N armed bots in a ring round the player), `botdump` shows the new states, kills, rays, shots.
 
+### M25b — playtest fixes: loot, bots fighting back, match end, kills (2026-12-06)
+
+User feedback: (1) loot very scarce; (2) bots not shooting back even after being shot; (3) the match kept going after 10 min; (4) killed a bot, still 20 alive.
+
+1. **Loot**: each of the 150 baked points now holds a small cluster - 2 items (3 at tier 2-3, 40% one more, at most 4) at fixed spots round the point (the point first; an offset inside a wall falls back to the point); guns still bring their ammo. **~190 -> ~550 items per match** (e.g. 106 weapons, 215 ammo, 33 vests, 95 meds). The baked points are unchanged (map lock intact). `GAME_MAX_LOOT` 640.
+2. **Bots fight back**: most bots had no gun with ammo (they picked whatever was nearest), so a hit only sent them to investigate. Bots now loot by need (a gun first, then its ammo, armour, meds; useless items skipped), go back to looting when under-equipped, ignore gunfire while unarmed, run when shot unarmed, and break off an attack when out of ammo. A 2-minute match: 19 of 20 bots armed, 442 shots, bots killing bots.
+3. **Match end** (PLAN 7.4, brought forward from M27): alive at 10:00 -> **YOU SURVIVED**; every bot down -> **WINNER**; screen shows time and kills, PLAY -> start screen. The HUD clock now counts down (red in the last minute).
+4. **Alive count**: it counts you plus the bots (21 at the start, as in PUBG). A **KILLS** counter now sits under it.
+- Dev: `debug.sr.matchtime S`, `debug.sr.botkill N`; `botdump` shows magazine + reserve and vest.
+- Self-tests, 2-touch, lifecycle, release: pass.
+

@@ -205,6 +205,24 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     }
 
     compass(b, &p, st->yaw_deg);
+    if (st->result) {                                     /* end screen: WINNER / YOU SURVIVED */
+        rect(b, &p, 0.0f, 150.0f, 854.0f, 130.0f, 0x0C100EB0u);
+        text_centre(b, &p, 427.0f, 170.0f, 34.0f, 0xF2C14EFFu, st->result == 1 ? "WINNER" : "YOU SURVIVED");
+        char line[48], clk[12], kn[12];
+        StrBuf sb;
+        clock_text(clk, (int)sizeof clk, st->time_s);
+        sb_init(&sb, line, (int)sizeof line);
+        sb_str(&sb, clk);
+        sb_str(&sb, "  -  ");
+        StrBuf sk;
+        sb_init(&sk, kn, (int)sizeof kn);
+        sb_u32(&sk, (uint32_t)st->kills);
+        sb_str(&sb, kn);
+        sb_str(&sb, st->kills == 1 ? " KILL" : " KILLS");
+        text_centre(b, &p, 427.0f, 222.0f, 14.0f, COL_TEXT, line);
+        text_centre(b, &p, 427.0f, 250.0f, 11.0f, COL_DIM, "TAP PLAY FOR A NEW MATCH");
+        return;
+    }
     if (st->dead) {                                       /* M23: death screen */
         rect(b, &p, 0.0f, 150.0f, 854.0f, 130.0f, 0x0C100EB0u);
         text_centre(b, &p, 427.0f, 170.0f, 34.0f, 0xE8402EFFu, "YOU DIED");
@@ -220,17 +238,24 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     }
     if (st->mode == HUD_GROUND) combat_marks(b, &p, st);
 
-    /* Alive / timer, top right. */
+    /* Alive, kills, time left (top right). */
     {
         char line[24];
-        StrBuf s;
-        sb_init(&s, line, (int)sizeof line);
-        sb_u32(&s, (uint32_t)(st->alive < 0 ? 0 : st->alive));
-        sb_str(&s, " ALIVE");
+        StrBuf sb;
+        sb_init(&sb, line, (int)sizeof line);
+        sb_u32(&sb, (uint32_t)(st->alive < 0 ? 0 : st->alive));
+        sb_str(&sb, " ALIVE");
         text_right(b, &p, 838.0f, 10.0f, 15.0f, COL_TEXT, line);
+        char kl[16];
+        StrBuf sk;
+        sb_init(&sk, kl, (int)sizeof kl);
+        sb_u32(&sk, (uint32_t)(st->kills < 0 ? 0 : st->kills));
+        sb_str(&sk, " KILLS");
+        text_right(b, &p, 838.0f, 30.0f, 12.0f, 0xF2C14EFFu, kl);
         char clk[12];
-        clock_text(clk, (int)sizeof clk, st->time_s);
-        text_right(b, &p, 838.0f, 32.0f, 13.0f, COL_DIM, clk);
+        const float left = st->time_left < 0.0f ? 0.0f : st->time_left;
+        clock_text(clk, (int)sizeof clk, left);
+        text_right(b, &p, 838.0f, 47.0f, 12.0f, left < 60.0f ? COL_HP_LOW : COL_DIM, clk);
     }
 
     /* Helicopter: one hint. Descent: altitude meter at the right side (user references, M21). */

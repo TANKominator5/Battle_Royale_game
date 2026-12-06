@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m25"
+#define GAME_VERSION  "0.0.1-m25b"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -168,6 +168,9 @@
 #define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
 #define PLAYER_HEIGHT_M          1.80f
 #define LOOT_SCOPE_PCT           18     /* M22: share of weapon spots that hold a sight instead */
+#define LOOT_PER_POINT           2      /* items per baked loot point (user after M25: loot was scarce) */
+#define LOOT_PER_POINT_MAX       4
+#define LOOT_EXTRA_PCT           40     /* chance of one more */
 /* Damage and healing (M23, PLAN.md 7.1-7.2). */
 #define SOLDIER_HIT_R            0.32f  /* hit cylinder */
 #define SOLDIER_HIT_H            1.80f
@@ -185,6 +188,7 @@
 #define FALL_DMG_PER_MPS         9.0f
 #define HITMARK_S                0.22f
 #define DUMMY_RESPAWN_S          4.0f   /* dev targets */
+#define MATCH_LEN_S              600.0f /* alive at 10:00 = YOU SURVIVED (PLAN 7.4) */
 /* Bots (M24, PLAN.md 7.3). */
 #define BOT_LAND_MIN_S           5.0f   /* land between these match times */
 #define BOT_LAND_MAX_S           60.0f
@@ -229,6 +233,7 @@
 #define BOT_INVEST_S             5.0f   /* looking round at the point */
 #define BOT_SCAN_DPS             90.0f
 #define BOT_HURT_ALERT_S         2.0f   /* all-round view after a hit */
+#define BOT_RELOOT_S             20.0f  /* roaming under-equipped: look for loot again after this */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */
 #define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */
