@@ -300,7 +300,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 - **Down:** step down when the 2 s average is above 20 ms (above 36 ms in half mode).
 - **Up:** step up after 10 s with no misses and CPU < 60%. A failed step-up blocks that level for 60 s.
 - **Resolution change:** keep the context, recreate the surface. If the stall exceeds 50 ms (M1 measures it), only change at quiet moments.
-- **M28 (user):** a SETTINGS page (start screen + pause menu) sets the top of the ladder: auto quality on/off, FPS cap 57 / 28, resolution 720×405 … 427×240, view distance 250 / 200 / 170 m, look sensitivity, FPS counter; saved in the app's data folder. With auto quality on, the ladder runs from the chosen settings down (resolution → view distance → half rate); off = the settings are kept exactly. Down uses a rolling 2 s mean; up allows ≤ 2 % missed frames in the 10 s. **Q7–Q8 (fewer bots) are not implemented** pending the user's call.
+- **M28 (user):** a SETTINGS page (start screen + pause menu) sets the top of the ladder: auto quality on/off, FPS cap 57 / 28, resolution 854×480 (added by the user in M28c) / 720×405 … 427×240, view distance 250 / 200 / 170 m, look sensitivity, FPS counter; saved in the app's data folder. With auto quality on, the ladder runs from the chosen settings down (resolution → view distance → half rate); off = the settings are kept exactly. Down uses a rolling 2 s mean; up allows ≤ 2 % missed frames in the 10 s. **Q7–Q8 (fewer bots) are not implemented** pending the user's call.
 
 ---
 

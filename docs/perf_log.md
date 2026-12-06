@@ -781,3 +781,13 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 - The red dot was a flat grey ring with a bar. It is now baked like the iron sights (sights.bin v2, 13 pictures): a reflex sight on a rail for rifles, SMGs, shotguns and the LMG (square black hood, rounded window, sunshade lip, LED emitter, side buttons, clamp, rail and receiver below) and a mini red dot cut into the slide for VIPER 9 and COBRA. The lens has a faint blue-violet coating, brighter at the top; the dot is a soft red glow with a bright core, drawn by the HUD at the aim point.
 - sights.bin 6.8 MB (was 5.8 MB; outside the map lock). Same texture slot, no extra draws. 57.4 FPS while aiming. Shots `docs/shots/RD_raptor.png`, `RD_viper.png`.
 
+### M28c — 854×480 in Settings (user) (2026-12-06)
+
+| View | Resolution | FPS | Missed / frames | p99 | CPU |
+|---|---|---|---|---|---|
+| heaviest town (232 456) | 720×405 | 57.4 | 2 / 288 | 24.9 ms | 2.34 ms |
+| heaviest town | 854×480 | 56.4 | 5 / 283 | 27.4 ms | 2.56 ms |
+| heaviest town + 8 bots fighting | 854×480 | 56.4 | 5 / 283 | 28.1 ms | 2.76 ms |
+
+- The settings' resolution button now starts the cycle at 854×480; 720×405 stays the default. Shot `docs/shots/RES_854.png`.
+

@@ -7,7 +7,7 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 - ABI `armeabi-v7a` only. minSdk 21, targetSdk 23. No permissions. Fully offline.
 - FPS targets: full = 57.4, locked fallback = 28.7. Never below 28 FPS (1% lows) in heavy scenes.
 - PSS ≤ 100 MB hard (target 60–80). **map.bin ≤ 25 MB** (user, 2026-11-29). APK ≤ 150 MB (target ≤ 30, follows the map budget; map.bin is stored uncompressed). Cold start ≤ 8 s. Map load ≤ 3 s. Map geometry lives in GL buffers, which use system RAM on Mali-400: report graphics memory alongside PSS.
-- Per frame (budgets approved after M4, measured at 640×360; still hold at 720×405): typical scenes ≤ 12k tris / ≤ 60 draws; **heavy scenes (towns + combat) hard cap ≤ 18k tris / ≤ 90 draws**; our GPU work ≤ 8 ms (fence-timed); ≤ 4 shader programs; ≤ 3 textures (POT, ≤ 512²). Render at **720×405** (user choice at VC1); native 854×480 is rejected. Any further change needs user approval.
+- Per frame (budgets approved after M4, measured at 640×360; still hold at 720×405): typical scenes ≤ 12k tris / ≤ 60 draws; **heavy scenes (towns + combat) hard cap ≤ 18k tris / ≤ 90 draws**; our GPU work ≤ 8 ms (fence-timed); ≤ 4 shader programs; ≤ 3 textures (POT, ≤ 512²). Render at **720×405** by default (user choice at VC1); since M28c the player may pick native 854×480 in Settings (user, 56.4 FPS in the heaviest view). Any further change needs user approval.
 
 ## Non-negotiable rules
 1. **C only, no engines, no third-party libraries**, no STL in hot paths, no Java/Kotlin (`hasCode="false"`).

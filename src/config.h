@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m28b"
+#define GAME_VERSION  "0.0.1-m28c"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -344,7 +344,7 @@
 #define QUALITY_BLOCK_NS         60000000000LL  /* ... blocks that level for 60 s */
 #define QUALITY_SKIP_FRAMES      3              /* frames ignored after a change (surface recreate) */
 #define QUALITY_INTERVAL_CLAMP_NS 100000000LL
-#define SET_RES_FIRST            1              /* 720x405 is the best offered (854x480 rejected, PLAN 4.1) */
+#define SET_RES_FIRST            0              /* 854x480 offered too (user after M28b); 720x405 stays the default */
 #define VIEW_DIST_COUNT          3
 #define VIEW_DIST_OPTIONS        { 250.0f, 200.0f, 170.0f }
 #define LOOK_SENS_COUNT          6
