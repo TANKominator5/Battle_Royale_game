@@ -1288,6 +1288,10 @@ static void app_update_inventory(App *a, const Controls *c)
         for (int i = 0; i < HUD_MEDS; ++i) { cnt[i] = (int)v->count[ITEM_BANDAGE + i]; total += cnt[i]; }
         if (c->panel_tap && a->panel_kind == PANEL_MED && a->med_open) {
             const int hit = hud_medcol_hit(a->medcol_cnt, c->tap_x, c->tap_y);
+#if SR_DEV_TOOLS
+            LOGI("med column: tap %.0f %.0f -> slot %d (usable %d, hp %.0f)", c->tap_x, c->tap_y, hit,
+                 hit >= 0 ? health_can_use(&a->health, v, ITEM_BANDAGE + hit) : 0, a->health.hp);
+#endif
             if (hit == HUD_MEDCOL_CLOSE) {
                 a->med_open = 0;
             } else if (hit >= 0 && health_can_use(&a->health, v, ITEM_BANDAGE + hit)) {
@@ -1738,7 +1742,14 @@ static void app_health_step(App *a, float sdt)
     }
     pl->impact = 0.0f;
     if (a->w_med && h->med) health_cancel(h);            /* CANCEL */
-    if (a->w_med_item && !h->med) health_use_item(h, &a->inv, a->w_med_item);   /* chosen in the med column */
+    if (a->w_med_item && !h->med) {                      /* chosen in the med column */
+        const int ok = health_use_item(h, &a->inv, a->w_med_item);
+#if SR_DEV_TOOLS
+        LOGI("med: start %s -> %s (hp %.0f)", item_label(a->w_med_item), ok ? "started" : "refused", h->hp);
+#else
+        (void)ok;
+#endif
+    }
     if (h->med && (a->gin.jump_pressed || a->controls.stick.sprint_lock)) health_cancel(h);
     health_step(h, &a->inv, sdt);
     if (h->med && !a->snd_med) sfx(a, h->med == ITEM_HEALTHSHOT ? SND_SYRINGE : SND_BANDAGE, 0.6f, 1.0f);   /* M30 */
