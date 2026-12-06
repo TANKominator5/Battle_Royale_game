@@ -19,6 +19,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/game/anim.c \
                     ../src/game/items.c \
                     ../src/game/loot.c \
+                    ../src/game/inventory.c \
                     ../src/render/frame.c \
                     ../src/render/gl_util.c \
                     ../src/render/renderer.c \

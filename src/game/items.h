@@ -33,6 +33,9 @@ typedef struct ItemDef {
 
 extern const ItemDef k_items[ITEM_COUNT];
 
+/* Upper-case label for buttons (the UI font), at most 13 characters. */
+const char *item_label(int item);
+
 /* Rolls the item for one loot point. rng: per-match state (xorshift32).
  * tier 1..3, cat MAP_LOOT_CAT_*. Returns the item; *count its stack size. */
 int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count);

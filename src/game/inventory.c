@@ -1,0 +1,192 @@
+/* Survive Royale - the player's inventory (see inventory.h). */
+#include "game/inventory.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "config.h"
+
+void inv_reset(Inventory *v)
+{
+    memset(v, 0, sizeof *v);
+    v->active = INV_NO_SLOT;
+}
+
+int inv_level(int item) { return item ? k_items[item].level : 0; }
+
+float inv_weight(const Inventory *v)
+{
+    float w = 0.0f;
+    for (int i = 0; i < ITEM_COUNT; ++i) w += (float)v->count[i] * k_items[i].weight;
+    return w;
+}
+
+float inv_capacity(const Inventory *v)
+{
+    static const float k_cap[4] = { INV_CAP_NONE, INV_CAP_L1, INV_CAP_L2, INV_CAP_L3 };
+    return k_cap[inv_level(v->pack)];
+}
+
+int inv_room_for(const Inventory *v, int item, int count)
+{
+    const ItemDef *d = &k_items[item];
+    if (d->kind != IK_AMMO && d->kind != IK_MED) return count;      /* worn / held: no weight */
+    if (d->weight <= 0.0f) return count;
+    const int fit = (int)floorf((inv_capacity(v) - inv_weight(v)) / d->weight + 1e-4f);
+    return fit < 0 ? 0 : (fit < count ? fit : count);
+}
+
+/* Puts an item on the ground at pos (reuses a picked-up slot when the pool is full). */
+static void drop_item(LootState *l, int item, int count, const float pos[3], float yaw_deg, int k)
+{
+    int slot = -1;
+    if (l->n < GAME_MAX_LOOT) slot = l->n++;
+    else
+        for (int i = 0; i < l->n; ++i) if (l->items[i].flags & LOOT_TAKEN) { slot = i; break; }
+    if (slot < 0) return;                                          /* pool exhausted: item is lost */
+    LootItem *it = &l->items[slot];
+    const float a = (yaw_deg + 90.0f * (float)k) * 0.017453293f;
+    it->x = pos[0] + sinf(a) * 0.45f;                              /* a step in front, fanned out */
+    it->z = pos[2] - cosf(a) * 0.45f;
+    it->y = pos[1];
+    it->yaw_deg = yaw_deg + 30.0f * (float)k;
+    it->item = (uint8_t)item;
+    it->count = (uint8_t)(count > 255 ? 255 : count);
+    it->flags = 0;
+    it->spot = 0xFF;
+    l->version++;                                                  /* renderer rebuilds its buffer */
+}
+
+static void take(LootState *l, int idx)
+{
+    l->items[idx].flags |= LOOT_TAKEN;
+    l->take_q[l->take_seq % LOOT_TAKE_Q] = (uint16_t)idx;         /* renderer hides just this item */
+    l->take_seq++;
+}
+
+PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], float yaw_deg)
+{
+    if (idx < 0 || idx >= l->n || (l->items[idx].flags & LOOT_TAKEN)) return PICK_NONE;
+    LootItem *it = &l->items[idx];
+    const int item = it->item;
+    const ItemDef *d = &k_items[item];
+    switch (d->kind) {
+    case IK_WEAPON: {
+        int s = v->weapon[0] == ITEM_NONE ? 0 : (v->weapon[1] == ITEM_NONE ? 1 : -1);
+        if (s < 0) {                                               /* both full: swap the one in hand */
+            s = v->active != INV_NO_SLOT ? v->active : 0;
+            take(l, idx);
+            drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+        } else {
+            take(l, idx);
+        }
+        v->weapon[s] = (uint8_t)item;
+        if (v->active == INV_NO_SLOT) v->active = (uint8_t)s;     /* empty hands: take it in hand */
+        return PICK_ALL;
+    }
+    case IK_HELMET: case IK_VEST: case IK_PACK: {
+        uint8_t *worn = d->kind == IK_HELMET ? &v->helmet : (d->kind == IK_VEST ? &v->vest : &v->pack);
+        const int old = *worn;
+        take(l, idx);
+        *worn = (uint8_t)item;
+        if (old) drop_item(l, old, 1, pos, yaw_deg, 1);
+        return PICK_ALL;
+    }
+    default: {                                                     /* ammo, meds: as much as fits */
+        const int n = inv_room_for(v, item, it->count);
+        if (n <= 0) return PICK_FULL;
+        v->count[item] = (uint16_t)(v->count[item] + n);
+        if (n >= it->count) { take(l, idx); return PICK_ALL; }
+        it->count = (uint8_t)(it->count - n);
+        return PICK_PART;
+    }
+    }
+}
+
+void inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg)
+{
+    if (s < 0 || s > 1 || v->weapon[s] == ITEM_NONE) return;
+    drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+    v->weapon[s] = ITEM_NONE;
+    if (v->active == s) v->active = v->weapon[s ^ 1] ? (uint8_t)(s ^ 1) : INV_NO_SLOT;
+}
+
+int loot_nearest(const LootState *l, float x, float y, float z, float fx, float fz, float reach)
+{
+    int best = -1;
+    float best_s = 1e9f;
+    for (int i = 0; i < l->n; ++i) {
+        const LootItem *it = &l->items[i];
+        if (it->flags & LOOT_TAKEN) continue;
+        if (it->y < y - 0.6f || it->y > y + 1.2f) continue;        /* same floor */
+        const float dx = it->x - x, dz = it->z - z, d2 = dx * dx + dz * dz;
+        if (d2 > reach * reach) continue;
+        const float d = sqrtf(d2), front = d > 1e-4f ? (dx * fx + dz * fz) / d : 1.0f;
+        const float s = d - 0.6f * front;                          /* in front wins over beside / behind */
+        if (s < best_s) { best_s = s; best = i; }
+    }
+    return best;
+}
+
+#if SR_DEV_TOOLS
+#include "platform/log.h"
+
+static LootState s_test_loot;
+
+static int put(LootState *l, int item, int count)
+{
+    LootItem *it = &l->items[l->n];
+    memset(it, 0, sizeof *it);
+    it->x = 500.0f + (float)l->n * 0.1f; it->z = 500.0f; it->y = 20.0f;
+    it->item = (uint8_t)item; it->count = (uint8_t)count;
+    return l->n++;
+}
+
+static int expect(int ok, const char *what)
+{
+    LOGI("inventory selftest  %-44s -> %s", what, ok ? "PASS" : "FAIL");
+    return !ok;
+}
+
+/* M17: pickup rules on a synthetic loot pool (no world needed). */
+int inventory_selftest(void)
+{
+    LootState *l = &s_test_loot;
+    memset(l, 0, sizeof *l);
+    Inventory v;
+    inv_reset(&v);
+    const float pos[3] = { 500.0f, 20.0f, 500.0f };
+    int f = 0;
+    const int a = put(l, ITEM_PISTOL, 1), b = put(l, ITEM_RIFLE, 1), c = put(l, ITEM_SHOTGUN, 1);
+    inv_pickup(&v, l, a, pos, 0.0f);
+    f += expect(v.weapon[0] == ITEM_PISTOL && v.active == 0, "first weapon goes to slot 1, in hand");
+    inv_pickup(&v, l, b, pos, 0.0f);
+    f += expect(v.weapon[1] == ITEM_RIFLE && v.active == 0, "second weapon fills slot 2");
+    const int n0 = l->n;
+    inv_pickup(&v, l, c, pos, 0.0f);
+    f += expect(v.weapon[0] == ITEM_SHOTGUN && l->n == n0 + 1 && l->items[n0].item == ITEM_PISTOL,
+                "third weapon swaps the one in hand (pistol dropped)");
+    const int h1 = put(l, ITEM_HELMET1, 1), h3 = put(l, ITEM_HELMET3, 1);
+    inv_pickup(&v, l, h1, pos, 0.0f);
+    const int n1 = l->n;
+    inv_pickup(&v, l, h3, pos, 0.0f);
+    f += expect(v.helmet == ITEM_HELMET3 && l->n == n1 + 1 && l->items[n1].item == ITEM_HELMET1,
+                "helmet swap drops the old helmet");
+    /* No backpack: 50 units -> 100 light rounds (0.4 each) = 40; then 30 medium (0.5) = 15 > 10 left. */
+    int am = put(l, ITEM_AMMO_LIGHT, 100);
+    inv_pickup(&v, l, am, pos, 0.0f);
+    f += expect(v.count[ITEM_AMMO_LIGHT] == 100 && (l->items[am].flags & LOOT_TAKEN), "100 light rounds fit (40 of 50)");
+    am = put(l, ITEM_AMMO_MEDIUM, 30);
+    const PickResult r = inv_pickup(&v, l, am, pos, 0.0f);
+    f += expect(r == PICK_PART && v.count[ITEM_AMMO_MEDIUM] == 20 && l->items[am].count == 10,
+                "30 medium rounds: 20 fit, 10 stay on the floor");
+    f += expect(inv_room_for(&v, ITEM_BANDAGE, 1) == 0, "full backpack: no room for a bandage");
+    const int pk = put(l, ITEM_PACK2, 1);
+    inv_pickup(&v, l, pk, pos, 0.0f);
+    f += expect(inv_capacity(&v) == INV_CAP_L2 && inv_room_for(&v, ITEM_BANDAGE, 5) == 5, "backpack L2: capacity 200");
+    inv_drop_weapon(&v, l, 0, pos, 0.0f);
+    f += expect(v.weapon[0] == ITEM_NONE && v.active == 1, "dropping the weapon in hand switches to the other");
+    LOGI("inventory selftest: %d failure(s)", f);
+    return f;
+}
+#endif

@@ -13,6 +13,7 @@
 
 #define GAME_MAX_LOOT   ((int)(MAP_MAX_LOOT * 2u))
 #define LOOT_TAKEN      1u
+#define LOOT_TAKE_Q     16          /* recent pickups the renderer hides without a rebuild */
 
 typedef struct LootItem {
     float   x, y, z;            /* resting point, metres */
@@ -23,7 +24,9 @@ typedef struct LootItem {
 typedef struct LootState {
     int      n;
     uint32_t seed;
-    uint32_t version;           /* bumped on every change (the renderer rebuilds its buffer) */
+    uint32_t version;           /* bumped when items are added (the renderer rebuilds its buffer) */
+    uint32_t take_seq;          /* pickups so far; the last LOOT_TAKE_Q indices are in take_q */
+    uint16_t take_q[LOOT_TAKE_Q];
     int      per_kind[IK_MED + 1];
     LootItem items[GAME_MAX_LOOT];
 } LootState;

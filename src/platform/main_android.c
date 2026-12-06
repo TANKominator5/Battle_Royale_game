@@ -34,6 +34,7 @@
 #include "game/anim.h"
 #include "game/camera.h"
 #include "game/game.h"
+#include "game/inventory.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
 #include "platform/egl.h"
@@ -78,7 +79,12 @@ typedef struct App {
     Controls   controls;
     AnimState  panim;               /* player soldier animation (M15) */
     int        gear[3];             /* player helmet / vest / backpack level 0..3 */
-    int        armed;               /* player holds a weapon (rifle shown, low ready / aim); 0 until weapons exist */
+    int        armed;               /* dev override: rifle shown even with empty hands (debug.sr.armed) */
+    int        gear_override;       /* dev: debug.sr.gear set -> gear[] instead of the inventory */
+    Inventory  inv;                 /* the player's inventory (M17) */
+    float      slot_hold[2];        /* seconds a weapon slot has been held (hold to drop) */
+    uint8_t    slot_dropped[2];
+    int64_t    inv_cpu_acc_ns;      /* pickup search + inventory UI, per log window */
     int        viz;                 /* touch debug view */
     int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
     int64_t    sim_cpu_acc_ns;      /* fixed-step simulation, per overlay window */
@@ -438,7 +444,7 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
-    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) player_selftest();
+    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) { player_selftest(); inventory_selftest(); }
     if (devprop_changed(&a->prop_raybench, v) && v[0] && atoi(v)) app_raybench(a);
     if (devprop_changed(&a->prop_dummies, v)) {           /* debug.sr.dummies N: animated soldiers (M15) */
         int n = v[0] ? atoi(v) : 0;
@@ -479,12 +485,17 @@ static void app_poll_devprops(App *a, int64_t now)
         l->version++;
         LOGI("loot stress: 100 items in front of the player");
     }
-    if (devprop_changed(&a->prop_gear, v) && v[0]) {       /* debug.sr.gear "h v b": levels 0..3 */
-        char *q = NULL;
-        a->gear[0] = (int)strtol(v, &q, 10);
-        a->gear[1] = (int)strtol(q, &q, 10);
-        a->gear[2] = (int)strtol(q, &q, 10);
-        LOGI("gear -> helmet %d vest %d backpack %d", a->gear[0], a->gear[1], a->gear[2]);
+    if (devprop_changed(&a->prop_gear, v)) {             /* debug.sr.gear "h v b": levels 0..3; '' = inventory */
+        if (!v[0]) {
+            a->gear_override = 0;
+        } else {
+            char *q = NULL;
+            a->gear[0] = (int)strtol(v, &q, 10);
+            a->gear[1] = (int)strtol(q, &q, 10);
+            a->gear[2] = (int)strtol(q, &q, 10);
+            a->gear_override = 1;
+            LOGI("gear -> helmet %d vest %d backpack %d", a->gear[0], a->gear[1], a->gear[2]);
+        }
     }
     if (devprop_changed(&a->prop_tp, v) && v[0] && a->world.info.ok) {   /* debug.sr.tp "x z": teleport the player */
         char *q = NULL;                                   /* "x z [yaw]", decimals allowed */
@@ -607,6 +618,71 @@ static void app_fly(App *a, float dts)
 }
 
 /* Touch -> controls -> game input. Runs once per rendered frame. */
+/* M17: PICK UP prompt for the nearest item, weapon slots (tap = take in hand /
+ * put away, hold = drop), backpack weight on BAG. No allocation, no printf. */
+static void app_update_inventory(App *a, const Controls *c)
+{
+    const int64_t c0 = clock_thread_cpu_ns();
+    Inventory *v = &a->inv;
+    const Player *pl = &a->game.player;
+    const float pos[3] = { pl->x, pl->y, pl->z };
+    const float yr = a->game.yaw_deg * 0.017453293f;
+    UiButton *pb = &a->controls.btn[BTN_PICKUP];
+    int li = a->game.player_spawned ? loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M) : -1;
+    if (controls_pressed(c, BTN_PICKUP) && li >= 0) {
+        const int item = a->game.loot.items[li].item;
+        const PickResult r = inv_pickup(v, &a->game.loot, li, pos, a->game.yaw_deg);
+#if SR_DEV_TOOLS
+        LOGI("pickup %s -> %s | slots %s / %s (hand %d) | helmet %d vest %d pack %d | load %.1f / %.0f", item_label(item),
+             r == PICK_ALL ? "all" : (r == PICK_PART ? "part" : (r == PICK_FULL ? "bag full" : "none")),
+             item_label(v->weapon[0]), item_label(v->weapon[1]), v->active == INV_NO_SLOT ? -1 : (int)v->active,
+             inv_level(v->helmet), inv_level(v->vest), inv_level(v->pack), inv_weight(v), inv_capacity(v));
+#else
+        (void)item; (void)r;
+#endif
+        li = loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M);
+    }
+    pb->visible = (uint8_t)(li >= 0);
+    if (li >= 0) {
+        const LootItem *it = &a->game.loot.items[li];
+        StrBuf sb;
+        sb_init(&sb, pb->value, (int)sizeof pb->value);
+        sb_str(&sb, item_label(it->item));
+        if (it->count > 1) { sb_char(&sb, ' '); sb_u32(&sb, it->count); }
+        const int full = inv_room_for(v, it->item, it->count) == 0;
+        strncpy(pb->label, full ? "BAG FULL" : "PICK UP", sizeof pb->label - 1);
+    }
+    /* Weapon slots: release = take in hand / put away; hold SLOT_DROP_HOLD_S = drop. */
+    for (int k = 0; k < 2; ++k) {
+        const ButtonId id = k ? BTN_SLOT2 : BTN_SLOT1;
+        UiButton *sbn = &a->controls.btn[id];
+        if (controls_held(c, id)) {
+            a->slot_hold[k] += 1.0f / 57.4f;
+            if (a->slot_hold[k] >= SLOT_DROP_HOLD_S && !a->slot_dropped[k] && v->weapon[k]) {
+                inv_drop_weapon(v, &a->game.loot, k, pos, a->game.yaw_deg);
+                a->slot_dropped[k] = 1;
+            }
+        }
+        if ((c->released_mask >> id) & 1u) {
+            if (!a->slot_dropped[k] && v->weapon[k]) v->active = v->active == k ? INV_NO_SLOT : (uint8_t)k;
+            a->slot_hold[k] = 0.0f;
+            a->slot_dropped[k] = 0;
+        }
+        strncpy(sbn->value, v->weapon[k] ? item_label(v->weapon[k]) : "", sizeof sbn->value - 1);
+        sbn->active = (uint8_t)(v->active == k);
+    }
+    /* Backpack load on BAG: "62/150". */
+    {
+        UiButton *bb = &a->controls.btn[BTN_BAG];
+        StrBuf sb;
+        sb_init(&sb, bb->value, (int)sizeof bb->value);
+        sb_u32(&sb, (uint32_t)(inv_weight(v) + 0.5f));
+        sb_char(&sb, '/');
+        sb_u32(&sb, (uint32_t)inv_capacity(v));
+    }
+    a->inv_cpu_acc_ns += clock_thread_cpu_ns() - c0;
+}
+
 static void app_update_input(App *a)
 {
     const int64_t c0 = clock_thread_cpu_ns();
@@ -632,6 +708,7 @@ static void app_update_input(App *a)
             ob->label[sizeof ob->label - 1] = '\0';
         }
     }
+    app_update_inventory(a, c);
 #if SR_DEV_TOOLS
     if (controls_pressed(c, BTN_FIRE)) a->fire_ray_pending = 1;    /* dev ray readout (M12) */
 #endif
@@ -707,12 +784,15 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     if (!sk->ready) return;
     if (draw_player) {
         AnimPose pose;
+        const int armed = a->armed || a->inv.active != INV_NO_SLOT;
+        int gear[3] = { inv_level(a->inv.helmet), inv_level(a->inv.vest), inv_level(a->inv.pack) };
+        if (a->gear_override) { gear[0] = a->gear[0]; gear[1] = a->gear[1]; gear[2] = a->gear[2]; }
         anim_pose(&a->panim, a->game.pitch_deg, ground_below(&a->world, feet[0], feet[1], feet[2]) - feet[1],
-                  a->armed, &pose);
+                  armed, &pose);
         for (int k = 0; k < 3; ++k)
-            if (a->gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
+            if (gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
         anim_bones(&pose, sk, bones[n]);
-        actors_gear_tint(tint[n], a->gear[0], a->gear[1], a->gear[2]);
+        actors_gear_tint(tint[n], gear[0], gear[1], gear[2]);
         memcpy(list[n].pos, feet, sizeof list[n].pos);
         list[n].yaw_deg = a->panim.body_yaw;
         list[n].bones = bones[n];
@@ -935,6 +1015,7 @@ static void app_frame(App *a)
         a->game.player_spawned = 1;
         anim_init(&a->panim, a->game.yaw_deg);
         app_spawn_loot(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);   /* new items every match */
+        inv_reset(&a->inv);
     }
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
@@ -1060,8 +1141,10 @@ static void app_frame(App *a)
 #if SR_DEV_TOOLS
             a->loot_cpu_acc_ns += clock_thread_cpu_ns() - l0;
             if (++a->loot_frames >= 300) {
-                LOGI("loot markers: %d boxes in %d draws, cpu %.3f ms/frame (300-frame mean)", a->rend.loot.last_drawn, a->rend.loot.last_ranges,
-                     ns_to_ms(a->loot_cpu_acc_ns) / 300.0f);
+                LOGI("loot markers: %d boxes in %d draws, cpu %.3f ms/frame | pickup+inventory %.3f ms/frame (300-frame means)",
+                     a->rend.loot.last_drawn, a->rend.loot.last_ranges, ns_to_ms(a->loot_cpu_acc_ns) / 300.0f,
+                     ns_to_ms(a->inv_cpu_acc_ns) / 300.0f);
+                a->inv_cpu_acc_ns = 0;
                 a->loot_cpu_acc_ns = 0;
                 a->loot_frames = 0;
             }

@@ -28,6 +28,18 @@ const ItemDef k_items[ITEM_COUNT] = {
     [ITEM_HEALTHSHOT]  = { "Health shot",    IK_MED,    0, 0,                 5,   1,  1,  6.0f },
 };
 
+const char *item_label(int item)
+{
+    static const char *const k_label[ITEM_COUNT] = {
+        "", "PISTOL", "SMG", "RIFLE", "SHOTGUN", "SNIPER",
+        "LIGHT AMMO", "MEDIUM AMMO", "SHELLS",
+        "HELMET L1", "HELMET L2", "HELMET L3", "VEST L1", "VEST L2", "VEST L3",
+        "BACKPACK L1", "BACKPACK L2", "BACKPACK L3",
+        "BANDAGE", "FIRST AID", "HEALTH SHOT",
+    };
+    return item > 0 && item < ITEM_COUNT ? k_label[item] : "";
+}
+
 static uint32_t next(uint32_t *s)
 {
     uint32_t x = *s ? *s : 0x9E3779B9u;

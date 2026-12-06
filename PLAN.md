@@ -676,4 +676,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M14b | **done; map locked to seed 48** | sweep 1–200: 169 PASS; user picked 48; verify_map identical over 2 rebakes; load 68–84 ms, cold start 344–431 ms, PSS ≤ 10.3 MB; 57.4 FPS, 0 missed at 4 heavy spots | `M14b: seed sweep, map lock (seed 48), verify, re-audit` |
 | M15 | **done; VC3 awaits the user** | soldier 852 / 268 / 114 tris (3 LODs, 16 rigid parts) in actors.bin; keyframed walk/run + idle, jump/fall, land, crouch, aim; 7 soldiers 57.4 FPS, 0 missed, pose+bones+draw 0.18–0.30 ms (≤ 0.8) | `M15: soldier model, 3 LODs, keyframed animation, gear (VC3)` |
 | M16 | **done** | 150 baked loot points (116 indoor / 10 compound / 24 outdoor), map v7 re-locked (user approved); 20 item types rolled per match (~190 items with ammo beside weapons); 100 items on screen 57.4 FPS, loot CPU 0.04 ms | `M16: item tables, baked loot points, per-match roll, loot on the ground` |
-| M17–M32 | pending | | |
+| M17 | **done** | PICK UP prompt (nearest item, in front first), 2 weapon slots (tap = in hand / put away, hold = drop), armour and backpack auto-equip with swap-drop, ammo/meds by capacity (partial pickups); 9/9 inventory self-tests; pickup + inventory 0.02 ms, 0 allocations | `M17: pickup, inventory, capacity, equip/drop/swap, prompt` |
+| M18–M32 | pending | | |

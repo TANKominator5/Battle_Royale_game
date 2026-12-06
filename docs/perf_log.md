@@ -508,3 +508,16 @@ Baker `loot.c` (stage 12, stream FEAT_LOOT): one point per building floor (two i
 
 Game: `items.c` (20 items, weights, stacks, per-tier roll tables: sniper rifles only at tier 3, level-3 armour only at tiers 2–3), `loot.c` (per-match roll, independent stream per point, ammo stack beside each weapon). Renderer `loot_markers.c`: 1–2 coloured boxes per item (×1.35 for readability), all items in one static float VBO sorted into 8×8 map cells, rebuilt only when the loot changes; cells within 60 m drawn as merged ranges with the world program.
 
+## M17 — pickup, inventory, capacity, equip/drop/swap, prompt (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Pickup + inventory CPU | ≤ 0.1 ms | **0.021–0.025 ms/frame** (nearest-item search over ~190 items + button labels), 300-frame means | ✅ |
+| Allocations per frame | 0 | none: fixed `Inventory`, drops reuse the loot pool, labels built with `StrBuf` (no printf) | ✅ |
+| Pickup never hitches | — | a pickup only zeroes that item's boxes in the loot VBO (`glBufferSubData`), no rebuild; drops (new items) rebuild once | ✅ |
+| Rules (self-test, 9 cases) | pass | slots fill 1 then 2, third weapon swaps the one in hand (old dropped), helmet swap drops the old one, 100 light rounds fit in 50 units, 30 medium rounds: 20 fit / 10 stay, full bag refuses a bandage, backpack L2 → 200, dropping the weapon in hand switches to the other | ✅ 9/9 |
+| Pickup flow on the phone | works | PICK UP SNIPER → slot 1 SNIPER in hand (rifle shown); helmet L2, vest L3, backpack L3 worn on the soldier; light ammo stacked; hold slot 1 → sniper dropped and pickable again | ✅ |
+| Lifecycle, release build | pass | PASS, VERIFY OK | ✅ |
+
+Rules: the PICK UP button (below-left of the crosshair) names the nearest item within 1.8 m on the player's floor, favouring what lies in front ("BAG FULL" when nothing fits). Weapons: 2 slots, the first one goes in hand; both full → swap the one in hand (dropped at your feet). Helmet / vest / backpack: worn at once, the old one is dropped. Ammo and meds: as many units as the backpack allows (none 50 / L1 150 / L2 200 / L3 250; light 0.4, medium 0.5, shell 1.0, bandage 2, first aid 10, health shot 6). Slots: tap = take in hand / put away, hold 0.8 s = drop. BAG shows load/capacity. The soldier's helmet, vest, backpack and rifle follow the inventory (dev `gear` / `armed` props override; empty = inventory).
+

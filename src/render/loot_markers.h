@@ -26,6 +26,9 @@ typedef struct LootGL {
     int      built;                      /* VBO matches loot version below */
     uint32_t version;
     uint16_t cell_first[LOOT_CELLS * LOOT_CELLS], cell_count[LOOT_CELLS * LOOT_CELLS];   /* in boxes */
+    uint16_t item_box[GAME_MAX_LOOT];    /* first box of each item in the VBO */
+    uint8_t  item_nbox[GAME_MAX_LOOT];
+    uint32_t take_seen;                  /* pickups already hidden */
     int      last_drawn;                 /* boxes drawn last frame */
     int      last_ranges;
 } LootGL;

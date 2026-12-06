@@ -128,6 +128,7 @@ static int cell_of(float x, float z)
 static void build(LootGL *g, const LootState *l)
 {
     memset(g->cell_count, 0, sizeof g->cell_count);
+    memset(g->item_nbox, 0, sizeof g->item_nbox);
     for (int i = 0; i < l->n; ++i)
         if (!(l->items[i].flags & LOOT_TAKEN)) g->cell_count[cell_of(l->items[i].x, l->items[i].z)] += (uint16_t)k_shapes[l->items[i].item].n;
     uint16_t acc = 0;
@@ -139,6 +140,8 @@ static void build(LootGL *g, const LootState *l)
         const LShape *s = &k_shapes[it->item];
         if ((it->flags & LOOT_TAKEN) || !s->n) continue;
         const int c = cell_of(it->x, it->z);
+        g->item_box[i] = fill[c];
+        g->item_nbox[i] = (uint8_t)s->n;
         uint8_t *v = s_vb + (size_t)fill[c] * VERTS_PER_BOX * VSTRIDE;
         const float a = it->yaw_deg * 0.017453293f, ax = cosf(a), az = sinf(a);
         const float o[3] = { it->x, it->y + 0.005f, it->z };
@@ -150,6 +153,22 @@ static void build(LootGL *g, const LootState *l)
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     g->built = 1;
     g->version = l->version;
+    g->take_seen = l->take_seq;
+}
+
+/* A pickup only collapses that item's boxes (no rebuild, no upload of the rest). */
+static void hide_taken(LootGL *g, const LootState *l)
+{
+    static const uint8_t zeros[BOXES_PER_ITEM * VERTS_PER_BOX * VSTRIDE];
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
+    for (; g->take_seen != l->take_seq; ++g->take_seen) {
+        const int idx = l->take_q[g->take_seen % LOOT_TAKE_Q];
+        if (idx < 0 || idx >= GAME_MAX_LOOT || !g->item_nbox[idx]) continue;
+        glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)g->item_box[idx] * VERTS_PER_BOX * VSTRIDE),
+                        (GLsizeiptr)((size_t)g->item_nbox[idx] * VERTS_PER_BOX * VSTRIDE), zeros);
+        g->item_nbox[idx] = 0;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3],
@@ -157,7 +176,8 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
 {
     g->last_drawn = g->last_ranges = 0;
     if (!g->ready || !t->ready || !l->n) return;
-    if (!g->built || g->version != l->version) build(g, l);
+    if (!g->built || g->version != l->version || l->take_seq - g->take_seen > LOOT_TAKE_Q) build(g, l);
+    else if (g->take_seen != l->take_seq) hide_taken(g, l);
     const float cs = 1000.0f / LOOT_CELLS, r2 = LOOT_DRAW_DIST_M * LOOT_DRAW_DIST_M;
     int first = -1, count = 0, ranges = 0, boxes = 0;
     int rf[LOOT_CELLS * LOOT_CELLS], rc_[LOOT_CELLS * LOOT_CELLS];

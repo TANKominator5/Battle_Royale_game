@@ -251,7 +251,8 @@ static void draw_label(Batch *b, const Px *px, float cx, float cy, const char *l
 static void draw_button(Batch *b, const Px *px, const UiButton *u)
 {
     const int held = u->owner != 0;
-    const uint32_t fill = u->dev ? (held ? COL_DEV_HELD : COL_DEV_FILL) : (held ? COL_FILL_HELD : COL_FILL);
+    const uint32_t fill = u->dev ? (held ? COL_DEV_HELD : COL_DEV_FILL)
+                                 : (held ? COL_FILL_HELD : (u->active ? 0xF2C14E70u : COL_FILL));
     const uint32_t edge = u->dev ? COL_DEV_EDGE : COL_EDGE;
     if (u->shape == BTN_SHAPE_CIRCLE) {
         const float r = u->w * px->kx;

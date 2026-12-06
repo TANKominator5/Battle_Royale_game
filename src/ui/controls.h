@@ -37,8 +37,9 @@ typedef struct UiButton {
     uint8_t  visible;
     uint8_t  dev;                  /* dev tool (different tint) */
     float    x, y, w, h;           /* rect: x,y,w,h. circle: centre x,y and radius w */
-    char     label[12];
-    char     value[12];            /* optional second line */
+    char     label[16];
+    char     value[16];            /* optional second line */
+    uint8_t  active;               /* highlighted (e.g. the weapon in hand) */
     uint32_t owner;                /* touch serial, 0 = free */
     float    last_x, last_y;       /* look-drag tracking */
 } UiButton;

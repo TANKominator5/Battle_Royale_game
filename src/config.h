@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m16"
+#define GAME_VERSION  "0.0.1-m17"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -107,6 +107,12 @@
 #define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define LOOT_MARKER_SCALE        1.35f  /* loot drawn larger than life so it reads on a 4.5" screen */
+#define PICKUP_REACH_M           1.8f   /* PICK UP appears for the nearest item within this */
+#define INV_CAP_NONE             50.0f  /* backpack capacity (PLAN 7.2) */
+#define INV_CAP_L1               150.0f
+#define INV_CAP_L2               200.0f
+#define INV_CAP_L3               250.0f
+#define SLOT_DROP_HOLD_S         0.8f   /* hold a weapon slot this long to drop the weapon */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
 #define PLAYER_SLOPE_MAX_TAN     0.8391f /* tan(40 deg): steeper uphill steps are refused */
@@ -155,7 +161,7 @@
 /* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
 #define CTRL_SLOT1               372.0f, 404.0f, 92.0f, 64.0f
 #define CTRL_SLOT2               468.0f, 404.0f, 92.0f, 64.0f
-#define CTRL_PICKUP              400.0f, 240.0f, 170.0f, 64.0f
+#define CTRL_PICKUP              330.0f, 300.0f, 170.0f, 64.0f   /* below-left of the crosshair (M17) */
 #define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
 #define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
