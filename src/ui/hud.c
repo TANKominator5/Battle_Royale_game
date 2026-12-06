@@ -112,23 +112,34 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         text_right(b, &p, 838.0f, 32.0f, 13.0f, COL_DIM, clk);
     }
 
-    /* Helicopter / descent: a banner instead of the ground HUD. */
-    if (st->mode != HUD_GROUND) {
-        char line[32];
+    /* Helicopter: one hint. Descent: altitude meter at the right side (user references, M21). */
+    if (st->mode == HUD_FLIGHT) {
+        text_centre(b, &p, 427.0f, 222.0f, 16.0f, COL_TEXT, "TAP JUMP TO DROP");
+        return;
+    }
+    if (st->mode == HUD_DROP) {
+        const float x = 772.0f, y0 = 110.0f, hgt = 240.0f, bw = 7.0f;
+        float f = st->start_m > 1.0f ? st->height_m / st->start_m : 0.0f;
+        f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
+        rect(b, &p, x - 1.5f, y0 - 1.5f, bw + 3.0f, hgt + 3.0f, 0x10141270u);
+        rect(b, &p, x, y0, bw, hgt, 0xF4F4F030u);
+        rect(b, &p, x, y0 + hgt * (1.0f - f), bw, hgt * f, 0xF4F4F0D0u);                 /* height left */
+        const float open_f = st->start_m > 1.0f ? CHUTE_AUTO_OPEN_M / st->start_m : 0.0f;  /* where the chute opens */
+        if (open_f > 0.0f && open_f < 1.0f) rect(b, &p, x - 5.0f, y0 + hgt * (1.0f - open_f) - 1.0f, bw + 10.0f, 2.0f, 0xF2C14EE0u);
+        const float my = y0 + hgt * (1.0f - f);
+        rect(b, &p, x - 7.0f, my - 2.0f, bw + 14.0f, 4.0f, 0xFFFFFFFFu);                  /* marker */
+        char line[24];
         StrBuf sb;
         sb_init(&sb, line, (int)sizeof line);
-        if (st->mode == HUD_FLIGHT) {
-            sb_str(&sb, "AUTO-JUMP IN ");
-            sb_u32(&sb, (uint32_t)(st->auto_jump_s + 0.99f));
-            text_centre(b, &p, 427.0f, 222.0f, 18.0f, COL_TEXT, "TAP JUMP TO DROP");
-            text_centre(b, &p, 427.0f, 250.0f, 14.0f, 0xF2C14EFFu, line);
-        } else {
-            sb_str(&sb, "HEIGHT ");
-            sb_u32(&sb, (uint32_t)(st->height_m > 0.0f ? st->height_m + 0.5f : 0.0f));
-            sb_str(&sb, " M");
-            text_centre(b, &p, 427.0f, 222.0f, 16.0f, COL_TEXT, line);
-            text_centre(b, &p, 427.0f, 246.0f, 11.0f, COL_DIM, "STEER WITH THE STICK");
-        }
+        sb_u32(&sb, (uint32_t)(st->fall_kmh > 0.0f ? st->fall_kmh + 0.5f : 0.0f));
+        sb_str(&sb, " KM/H");
+        text_right(b, &p, x - 12.0f, my - 8.0f, 14.0f, COL_TEXT, line);
+        char hm[16];
+        StrBuf sh;
+        sb_init(&sh, hm, (int)sizeof hm);
+        sb_u32(&sh, (uint32_t)(st->height_m > 0.0f ? st->height_m + 0.5f : 0.0f));
+        sb_str(&sh, " M");
+        text_right(b, &p, x - 12.0f, my + 10.0f, 10.0f, COL_DIM, hm);
         return;
     }
 

@@ -571,3 +571,22 @@ Helicopter: actors.bin v2 section, 320 tris (olive body, glass, boom, fin, stabi
 
 Note: `twotouch_test.ps1` now tags its state queries per run — a stale log line from an earlier run had caused one false FAIL.
 
+## M21 — freefall, automatic parachute, altitude meter (2026-12-06)
+
+User feedback after M20 (with two reference pictures): fly higher and a little slower, drop the "AUTO-JUMP IN" and "STEER WITH THE STICK" texts, a glide instead of the cartoonish sink, the parachute opening by itself at a set height, an altitude meter at the side.
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate during the descent | 57 | **57.4 FPS, 0 missed of 126 presents** (freefall into chute), 44–52 draws, 12.9–16.8k tris | ✅ |
+| Glide → auto parachute → landing | works | jump 10.3 s into the flight, landed 25–27 s later; canopy opens at 55 m above the ground | ✅ |
+| Descent look (VC4) | user | screenshots `docs/shots/M21_*.png` | ⏳ user |
+| Self-tests, 2-touch (6/6), lifecycle, release build | pass | map / player / inventory 0 failures; 2-touch PASS; lifecycle PASS; release VERIFY OK | ✅ |
+
+- Helicopter: 150 m (baked 120 m + `FLIGHT_ALT_EXTRA_M` 30 in the game, so map.bin stays locked), 36 m/s (was 42). Flight hint is only "TAP JUMP TO DROP".
+- Freefall (`descent_step`, game.c): 14 m/s down and 7 m/s forward with the stick neutral; forward dives (24 / 18 m/s), back brakes (10 m/s), sideways drifts 7 m/s. Body tilted 72° belly-down, arms and legs spread, head up.
+- Parachute: opens by itself at `CHUTE_AUTO_OPEN_M` 55 m, unfolds over 1 s from the shoulders; 4.5 m/s down, 5–9 m/s forward, 4 m/s sideways. actors.bin v3: 62-tri canopy + 8 lines, drawn two-sided. Pose: hands up on the risers, legs relaxed.
+- Camera: 5.5 m behind the falling soldier, 10 m behind under the canopy (canopy in frame); far view + far fog while high, blending back to the ground fog below 60 m.
+- HUD: altitude bar on the right (fill = height left from the jump; gold tick = where the chute opens), marker with km/h and metres.
+- Deep-water landings still move to the nearest wadeable ground (no swimming yet).
+- Moved to M22: the gun in the soldier's hands per weapon type (fits with shooting).
+

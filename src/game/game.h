@@ -50,10 +50,20 @@ typedef struct GameState {
     LootState loot;                /* items on the ground this match (M16) */
 } GameState;
 
-/* M20 placeholder descent (M21 brings freefall and the parachute): sink at
- * DROP_SINK_MPS, steer with the stick at DROP_STEER_MPS; lands on terrain or a
- * floor. Returns 1 on the step it lands. */
-int  player_drop_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg);
+/* Descent (M21): freefall glide (stick forward dives, back brakes, sideways
+ * drifts), the parachute opens by itself at CHUTE_AUTO_OPEN_M above the
+ * ground and glides down. Lands on terrain or a floor. */
+typedef struct Descent {
+    uint8_t chute;            /* parachute out */
+    float   open;             /* 0..1 canopy unfolding */
+    float   vh, vs, vy;       /* forward / side / vertical speed, m/s (vy < 0 = down) */
+    float   start_h;          /* height above the ground at the jump (altitude meter scale) */
+    float   height;           /* current height above the ground */
+} Descent;
+
+void descent_start(Descent *d, const Player *p, const World *w);
+/* Returns 1 on the step it lands. */
+int  descent_step(Descent *d, Player *p, const World *w, const GameInput *in, float dt, float yaw_deg);
 
 void game_reset(GameState *g);
 void game_step(GameState *g, float dt_s, const GameInput *in);

@@ -126,6 +126,8 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     s->land = approach(s->land, 0.0f, 4.0f, dt);
     s->crouch = approach(s->crouch, in->crouch ? 1.0f : 0.0f, 6.0f, dt);
     s->aim = approach(s->aim, in->aim ? 1.0f : 0.0f, 8.0f, dt);
+    s->ff = approach(s->ff, in->freefall ? 1.0f : 0.0f, 3.0f, dt);
+    s->ch = approach(s->ch, in->chute ? 1.0f : 0.0f, 3.0f, dt);
 }
 
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
@@ -204,6 +206,36 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
         r[ACT_CHEST][0] += 6.0f * a;
     }
     r[ACT_HEAD][1] = aim_pitch * 0.5f * s->aim - r[ACT_CHEST][1] * 0.5f;
+    /* M21 freefall: belly down (the renderer tilts the body), arms and legs spread, head up. */
+    if (s->ff > 0.0f) {
+        const float a = s->ff;
+        r[ACT_UARM_L][0] = lerpf(r[ACT_UARM_L][0], 0.0f, a); r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], 15.0f, a);
+        r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -80.0f, a); r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], 40.0f, a);
+        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, a); r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], 15.0f, a);
+        r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], 80.0f, a); r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], 40.0f, a);
+        r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, a); r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], 0.0f, a);
+        r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], -12.0f, a); r[ACT_THIGH_L][2] = lerpf(r[ACT_THIGH_L][2], -14.0f, a);
+        r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], -12.0f, a); r[ACT_THIGH_R][2] = lerpf(r[ACT_THIGH_R][2], 14.0f, a);
+        r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], -55.0f, a); r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], -45.0f, a);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], 8.0f, a);   /* arched back */
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], 38.0f, a);    /* looking ahead, not at the ground */
+        o->root_y *= 1.0f - a;
+    }
+    /* M21 parachute: hanging, hands up on the risers, legs relaxed. */
+    if (s->ch > 0.0f) {
+        const float a = s->ch;
+        r[ACT_UARM_L][0] = lerpf(r[ACT_UARM_L][0], 0.0f, a); r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], 10.0f, a);
+        r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -150.0f, a); r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], 25.0f, a);
+        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, a); r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], 10.0f, a);
+        r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], 150.0f, a); r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], 25.0f, a);
+        r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, a); r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], 0.0f, a);
+        r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], 14.0f, a); r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], 4.0f, a);
+        r[ACT_THIGH_L][2] = lerpf(r[ACT_THIGH_L][2], 0.0f, a); r[ACT_THIGH_R][2] = lerpf(r[ACT_THIGH_R][2], 0.0f, a);
+        r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], -22.0f, a); r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], -10.0f, a);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], 0.0f, a);
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -10.0f, a);
+        o->root_y *= 1.0f - a;
+    }
     o->shadow_y = ground_dy;
 }
 

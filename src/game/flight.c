@@ -18,7 +18,7 @@ void flight_start(Flight *f, const World *w, uint32_t seed)
     if (f->len < 1.0f) f->len = 1.0f;
     f->dx = dx / f->len; f->dz = dz / f->len;
     f->x0 = p->x0; f->z0 = p->z0;
-    f->alt = p->alt;
+    f->alt = p->alt + FLIGHT_ALT_EXTRA_M;
     f->yaw_deg = atan2f(f->dx, -f->dz) * 57.29578f;
     /* Auto-eject before the helicopter leaves the island: the last land along the path. */
     float last_land = f->len * 0.5f;

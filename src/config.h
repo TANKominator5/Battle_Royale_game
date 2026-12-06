@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m20"
+#define GAME_VERSION  "0.0.1-m21"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -98,16 +98,31 @@
 #define CAM_CROUCH_DROP_M        0.45f  /* the camera follows the head down when crouched */
 
 /* ---- Match start: helicopter (M20) ---- */
-#define FLIGHT_SPEED_MPS         42.0f  /* ~1.5 km path in ~36 s */
+#define FLIGHT_SPEED_MPS         36.0f  /* user after M20: slower (was 42) */
+#define FLIGHT_ALT_EXTRA_M       30.0f  /* user after M20: higher - added to the baked 120 m (map stays locked) */
 #define FLIGHT_MAX_S             40.0f  /* auto-eject at the latest after this */
 #define FLIGHT_EJECT_MARGIN_M    60.0f  /* auto-eject this far before the last land on the path */
 #define FLIGHT_CAM_DIST_M        24.0f  /* orbit camera around the helicopter */
-#define FLIGHT_FOG_START_M       110.0f /* the fog moves out in the air */
-#define FLIGHT_FOG_END_M         330.0f
-#define FLIGHT_FAR_PLANE_M       340.0f
+#define FLIGHT_FOG_START_M       130.0f /* the fog moves out in the air */
+#define FLIGHT_FOG_END_M         360.0f
+#define FLIGHT_FAR_PLANE_M       370.0f
 #define FLIGHT_MAX_DRAWS         48     /* terrain chunks drawn from the air (LOD1 by distance) */
-#define DROP_SINK_MPS            11.0f  /* M20 placeholder descent until M21 freefall + parachute */
-#define DROP_STEER_MPS           9.0f
+/* Descent (M21, user references): freefall glide, then an automatic parachute. */
+#define FALL_SINK_MPS            14.0f  /* freefall, stick neutral */
+#define FALL_DIVE_SINK_MPS       24.0f  /* stick forward: dive (faster down and forward) */
+#define FALL_BRAKE_SINK_MPS      10.0f  /* stick back: spread out, slower */
+#define FALL_GLIDE_MPS           7.0f   /* forward drift with the stick neutral */
+#define FALL_DIVE_GLIDE_MPS      18.0f
+#define FALL_SIDE_MPS            7.0f
+#define FALL_TILT_DEG            72.0f  /* body tilt in freefall (belly down) */
+#define CHUTE_AUTO_OPEN_M        55.0f  /* the parachute opens by itself at this height above the ground */
+#define CHUTE_OPEN_S             1.0f   /* canopy unfolds */
+#define CHUTE_SINK_MPS           4.5f
+#define CHUTE_FWD_MPS            5.0f   /* glide forward, stick neutral */
+#define CHUTE_FWD_MAX_MPS        9.0f   /* stick forward */
+#define CHUTE_SIDE_MPS           4.0f
+#define DROP_CAM_DIST_M          5.5f   /* camera behind the falling soldier */
+#define CHUTE_CAM_DIST_M         10.0f  /* ... and further back under the canopy, which stays in frame */
 #define MENU_ORBIT_R_M           480.0f /* start screen: slow orbit around the island */
 #define MENU_ORBIT_ALT_M         150.0f
 

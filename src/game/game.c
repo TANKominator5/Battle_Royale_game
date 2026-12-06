@@ -196,23 +196,60 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     }
 }
 
-int player_drop_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
+static float approachf(float v, float t, float rate, float dt)
+{
+    const float d = t - v, st = rate * dt;
+    return d > st ? v + st : (d < -st ? v - st : t);
+}
+
+static float ground_under(const World *w, float x, float y, float z)
+{
+    float g = world_height(w, x, z);
+    const float f = collide_floor_top(w, x, z, y + COLL_STEP_M);
+    return f > g ? f : g;
+}
+
+void descent_start(Descent *d, const Player *p, const World *w)
+{
+    memset(d, 0, sizeof *d);
+    d->vh = FALL_GLIDE_MPS;
+    d->vy = -4.0f;                                         /* leaving the door */
+    d->start_h = p->y - ground_under(w, p->x, p->y, p->z);
+    d->height = d->start_h;
+}
+
+int descent_step(Descent *d, Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
 {
     p->px = p->x; p->py = p->y; p->pz = p->z;
-    const float yaw = yaw_deg * 3.14159265f / 180.0f, f = -in->move_y, s = in->move_x;
-    p->x += (sinf(yaw) * f + cosf(yaw) * s) * DROP_STEER_MPS * dt;
-    p->z += (-cosf(yaw) * f + sinf(yaw) * s) * DROP_STEER_MPS * dt;
+    const float f = -in->move_y, s = in->move_x;           /* stick: forward / sideways */
+    const float fwd = f > 0.0f ? f : 0.0f, back = f < 0.0f ? -f : 0.0f;
+    if (!d->chute) {
+        const float sink = FALL_SINK_MPS + (FALL_DIVE_SINK_MPS - FALL_SINK_MPS) * fwd - (FALL_SINK_MPS - FALL_BRAKE_SINK_MPS) * back;
+        const float glide = FALL_GLIDE_MPS + (FALL_DIVE_GLIDE_MPS - FALL_GLIDE_MPS) * fwd - FALL_GLIDE_MPS * 0.6f * back;
+        d->vy = approachf(d->vy, -sink, 9.0f, dt);
+        d->vh = approachf(d->vh, glide, 6.0f, dt);
+        d->vs = approachf(d->vs, s * FALL_SIDE_MPS, 6.0f, dt);
+        if (d->height <= CHUTE_AUTO_OPEN_M) d->chute = 1;  /* opens by itself */
+    } else {
+        d->open = d->open + dt / CHUTE_OPEN_S > 1.0f ? 1.0f : d->open + dt / CHUTE_OPEN_S;
+        const float glide = CHUTE_FWD_MPS + (CHUTE_FWD_MAX_MPS - CHUTE_FWD_MPS) * fwd - CHUTE_FWD_MPS * 0.7f * back;
+        d->vy = approachf(d->vy, -(CHUTE_SINK_MPS + 1.5f * fwd), 14.0f, dt);   /* the canopy bites hard */
+        d->vh = approachf(d->vh, glide, 4.0f, dt);
+        d->vs = approachf(d->vs, s * CHUTE_SIDE_MPS, 4.0f, dt);
+    }
+    const float yaw = yaw_deg * 3.14159265f / 180.0f;
+    p->x += (sinf(yaw) * d->vh + cosf(yaw) * d->vs) * dt;
+    p->z += (-cosf(yaw) * d->vh + sinf(yaw) * d->vs) * dt;
     if (p->x < 2.0f) p->x = 2.0f;
     if (p->z < 2.0f) p->z = 2.0f;
     if (p->x > 998.0f) p->x = 998.0f;
     if (p->z > 998.0f) p->z = 998.0f;
-    p->vy = -DROP_SINK_MPS;
-    p->y += p->vy * dt;
+    p->vy = d->vy;
+    p->y += d->vy * dt;
     p->on_ground = 0;
-    float ground = world_height(w, p->x, p->z);
-    const float floor_top = collide_floor_top(w, p->x, p->z, p->y + COLL_STEP_M);
-    if (floor_top > ground) ground = floor_top;
+    float ground = ground_under(w, p->x, p->y, p->z);
     if (ground < MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M) ground = MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M;   /* deep water: float */
+    d->height = p->y - ground;
     if (p->y <= ground) {
         /* No swimming yet: a landing in deep water moves to the nearest wadeable ground. */
         if (MAP_SEA_LEVEL_M - world_height(w, p->x, p->z) > PLAYER_WADE_MAX_M) {
@@ -228,6 +265,7 @@ int player_drop_step(Player *p, const World *w, const GameInput *in, float dt, f
         p->y = ground;
         p->vy = 0.0f;
         p->on_ground = 1;
+        d->height = 0.0f;
         float cx = p->x, cz = p->z;                      /* not inside a wall or a trunk */
         collide_resolve(w, &cx, &cz, p->y, PLAYER_HEIGHT_M, PLAYER_RADIUS_M);
         p->x = cx; p->z = cz;

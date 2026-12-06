@@ -22,6 +22,9 @@ typedef struct HudState {
     int         mode;              /* HUD_*: what the current match phase shows */
     float       auto_jump_s;       /* helicopter: seconds until the auto-eject */
     float       height_m;          /* descent: height above the ground */
+    float       start_m;           /* ... at the jump (altitude meter scale) */
+    float       fall_kmh;          /* ... vertical speed */
+    int         chute;
     float       hp;                /* 0..100 */
     float       yaw_deg;           /* camera heading, 0 = north (-Z) */
     int         alive;             /* players + bots alive */

@@ -27,6 +27,7 @@ typedef struct AnimState {
     float   leg_yaw;        /* legs relative to the body, degrees (strafing) */
     float   dir;            /* +1 forwards, -1 backwards gait */
     uint8_t on_ground;
+    float   ff, ch;         /* freefall / parachute pose weights */
 } AnimState;
 
 typedef struct AnimInput {
@@ -36,6 +37,8 @@ typedef struct AnimInput {
     uint8_t crouch;
     uint8_t aim;            /* ADS / firing: rifle up */
     uint8_t face_view;      /* body always faces view_yaw (player, PUBG-style); else the travel direction */
+    uint8_t freefall;       /* M21: spread belly-down */
+    uint8_t chute;          /* M21: hanging under the canopy */
 } AnimInput;
 
 /* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */

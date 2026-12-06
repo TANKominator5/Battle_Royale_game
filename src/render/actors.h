@@ -26,17 +26,21 @@ typedef struct ActorsGL {
     ActorLod     lod[3];
     ActorLod     heli;              /* helicopter (M20) */
     int          heli_tris;
+    ActorLod     chute;             /* parachute (M21) */
+    int          chute_tris;
     AnimSkeleton skel;       /* survives context loss (copied from the file) */
     int          lod_tris[3];
 } ActorsGL;
 
-enum { ACTOR_SOLDIER = 0, ACTOR_HELI = 1 };
+enum { ACTOR_SOLDIER = 0, ACTOR_HELI = 1, ACTOR_CHUTE = 2 };
 
 /* One soldier (or the helicopter) to draw. */
 typedef struct ActorDraw {
     int   mesh;              /* ACTOR_SOLDIER (LOD by distance) or ACTOR_HELI */
     float pos[3];            /* feet, world metres */
     float yaw_deg;           /* facing (game convention: 0 = -Z, clockwise) */
+    float pitch_deg;         /* body tilt forward (freefall), degrees */
+    int   two_sided;         /* no back-face culling (the parachute) */
     const float *bones;      /* ACT_PART_COUNT * 12 */
     const float *tint;       /* ACT_PART_COUNT * 4 */
 } ActorDraw;

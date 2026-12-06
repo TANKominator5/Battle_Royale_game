@@ -459,6 +459,38 @@ static void helicopter(AMesh *m)
     box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.07, 6.15 - 0.70, 0.22, 2.20 + 0.07, 6.15 + 0.70, C_DARK);
 }
 
+/* ---- the parachute (M21): dark canopy band + 8 suspension lines (two-sided) ---- */
+static void beam(AMesh *m, int part, const double p0[3], const double p1[3], double w, const double *rgb)
+{
+    /* Two crossed thin quads along p0 -> p1 (drawn two-sided). */
+    const double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
+    const double a1[3] = { w, 0.0, 0.0 }, a2[3] = { 0.0, 0.0, w };
+    for (int k = 0; k < 2; ++k) {
+        const double *o = k ? a2 : a1;
+        const double n[3] = { k ? 1.0 : 0.0, 0.3, k ? 0.0 : 1.0 };
+        const double q[4][3] = { { p0[0] - o[0], p0[1] - o[1], p0[2] - o[2] }, { p0[0] + o[0], p0[1] + o[1], p0[2] + o[2] },
+                                 { p1[0] + o[0], p1[1] + o[1], p1[2] + o[2] }, { p1[0] - o[0], p1[1] - o[1], p1[2] - o[2] } };
+        uint32_t v[4];
+        for (int j = 0; j < 4; ++j) v[j] = vtx(m, part, q[j], n, rgb);
+        tri(m, v[0], v[1], v[2]);
+        tri(m, v[0], v[2], v[3]);
+    }
+    (void)d;
+}
+
+static void parachute(AMesh *m)
+{
+    static const double C_CANOPY[3] = { 44, 46, 50 }, C_LINE[3] = { 70, 72, 76 };
+    const double cc[3] = { 0.0, 5.4, 0.0 }, cr[3] = { 3.0, 1.15, 2.2 };
+    ellipsoid(m, 0, cc, cr, 10, 2, 0.0, 1.30, C_CANOPY, 0.0);
+    for (int k = 0; k < 8; ++k) {
+        const double t = 2.0 * 3.14159265358979 * ((double)k + 0.5) / 8.0;
+        const double rim[3] = { cc[0] + cr[0] * 0.95 * cos(t), cc[1] + cr[1] * cos(1.30), cc[2] + cr[2] * 0.95 * sin(t) };
+        const double sh[3] = { cos(t) > 0.0 ? 0.17 : -0.17, ACT_CHUTE_ANCHOR_Y + 0.02, 0.0 };
+        beam(m, 0, rim, sh, 0.012, C_LINE);
+    }
+}
+
 static AMesh s_mesh;
 
 int actors_write(const char *path)
@@ -498,17 +530,27 @@ int actors_write(const char *path)
     helicopter(&s_mesh);
     heli_tris = s_mesh.ntri;
     mesh_out(&heli, &s_mesh, &heli_nv);
-    const OutSection sec[5] = {
+    static Bytes chute;
+    uint32_t chute_nv = 0, chute_tris = 0;
+    memset(&s_mesh.vb, 0, sizeof s_mesh.vb);
+    memset(&s_mesh.ib, 0, sizeof s_mesh.ib);
+    s_mesh.nv = s_mesh.ntri = 0;
+    memset(&chute, 0, sizeof chute);
+    parachute(&s_mesh);
+    chute_tris = s_mesh.ntri;
+    mesh_out(&chute, &s_mesh, &chute_nv);
+    const OutSection sec[6] = {
         { ACTSEC_SKELETON, ACT_PART_COUNT, ACT_BONE_SIZE, skel.size, skel.p },
         { ACTSEC_SOLDIER_L0, nv[0], MAP_VERTEX_STRIDE, mesh[0].size, mesh[0].p },
         { ACTSEC_SOLDIER_L1, nv[1], MAP_VERTEX_STRIDE, mesh[1].size, mesh[1].p },
         { ACTSEC_SOLDIER_L2, nv[2], MAP_VERTEX_STRIDE, mesh[2].size, mesh[2].p },
         { ACTSEC_HELI, heli_nv, MAP_VERTEX_STRIDE, heli.size, heli.p },
+        { ACTSEC_CHUTE, chute_nv, MAP_VERTEX_STRIDE, chute.size, chute.p },
     };
     uint32_t crc = 0, size = 0;
-    const int r = mapfile_write(ACTORSFILE_MAGIC, ACTORSFILE_VERSION, 0, sec, 5, path, &crc, &size);
+    const int r = mapfile_write(ACTORSFILE_MAGIC, ACTORSFILE_VERSION, 0, sec, 6, path, &crc, &size);
     if (r) { fprintf(stderr, "actors write failed (%d): %s\n", r, path); return 1; }
-    printf("ACTORS %s size=%u crc32=%08X soldier_tris=%u/%u/%u verts=%u/%u/%u heli_tris=%u\n", path, size, crc, tris[0],
-           tris[1], tris[2], nv[0], nv[1], nv[2], heli_tris);
+    printf("ACTORS %s size=%u crc32=%08X soldier_tris=%u/%u/%u verts=%u/%u/%u heli_tris=%u chute_tris=%u\n", path, size, crc,
+           tris[0], tris[1], tris[2], nv[0], nv[1], nv[2], heli_tris, chute_tris);
     return 0;
 }

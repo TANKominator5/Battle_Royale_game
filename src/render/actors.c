@@ -65,6 +65,7 @@ int actors_gl_init(ActorsGL *a, AAssetManager *am)
         }
     for (int l = 0; l < 3 && !err; ++l) err = load_mesh(&a->lod[l], d, k_lod_sec[l], &a->lod_tris[l]);
     if (!err) err = load_mesh(&a->heli, d, ACTSEC_HELI, &a->heli_tris);
+    if (!err) err = load_mesh(&a->chute, d, ACTSEC_CHUTE, &a->chute_tris);
     AAsset_close(as);
     if (err) {
         LOGE("actors: %s", err);
@@ -98,6 +99,8 @@ void actors_gl_shutdown(ActorsGL *a)
         if (a->lod[l].ibo) glDeleteBuffers(1, &a->lod[l].ibo);
     }
     if (a->heli.vbo) glDeleteBuffers(1, &a->heli.vbo);
+    if (a->chute.vbo) glDeleteBuffers(1, &a->chute.vbo);
+    if (a->chute.ibo) glDeleteBuffers(1, &a->chute.ibo);
     if (a->heli.ibo) glDeleteBuffers(1, &a->heli.ibo);
     if (a->prog) glDeleteProgram(a->prog);
     actors_gl_lost(a);
@@ -127,12 +130,14 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
         const float cx = m[0] * rx + m[4] * ry + m[8] * rz + m[12];
         const float cy = m[1] * rx + m[5] * ry + m[9] * rz + m[13];
         const float cw = m[3] * rx + m[7] * ry + m[11] * rz + m[15];
-        const float rad = s->mesh == ACTOR_HELI ? 7.0f : 1.2f;
+        const float rad = s->mesh == ACTOR_HELI ? 7.0f : (s->mesh == ACTOR_CHUTE ? 6.0f : 1.2f);
         const float mr = rad * (fabsf(m[0]) + fabsf(m[5]) + 1.0f);
         if (cw < -1.2f || cx > cw + mr || cx < -cw - mr || cy > cw + mr || cy < -cw - mr) continue;
-        const int l = s->mesh == ACTOR_HELI ? 3 : (dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2));
-        const ActorLod *lm = l == 3 ? &a->heli : &a->lod[l];
-        const int ltris = l == 3 ? a->heli_tris : a->lod_tris[l];
+        const int l = s->mesh == ACTOR_HELI ? 3 : (s->mesh == ACTOR_CHUTE ? 4 : (dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2)));
+        const ActorLod *lm = l == 3 ? &a->heli : (l == 4 ? &a->chute : &a->lod[l]);
+        const int ltris = l == 3 ? a->heli_tris : (l == 4 ? a->chute_tris : a->lod_tris[l]);
+        if (s->two_sided) glDisable(GL_CULL_FACE);
+        else glEnable(GL_CULL_FACE);
         if (l != bound) {
             glBindBuffer(GL_ARRAY_BUFFER, lm->vbo);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, lm->ibo);
@@ -143,6 +148,15 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
         Mat4 model = mat4_translate_scale(rx, s->pos[1] - cam[1], rz, scale);
         const Mat4 rot = mat4_rotate_y(-s->yaw_deg);
         model = mat4_mul(&model, &rot);
+        if (s->pitch_deg != 0.0f) {                         /* M21: body tilt (freefall), about 1 m up */
+            const float pa = s->pitch_deg * 0.017453293f, cp = cosf(pa), sn = sinf(pa), py = ACTORS_MESH_UNITS;
+            Mat4 tilt = mat4_identity();                      /* T(0,py,0) * Rx(-pitch) * T(0,-py,0): head goes forward */
+            tilt.m[5] = cp;  tilt.m[9] = sn;
+            tilt.m[6] = -sn; tilt.m[10] = cp;
+            tilt.m[13] = py - (cp * py);
+            tilt.m[14] = sn * py;
+            model = mat4_mul(&model, &tilt);
+        }
         const Mat4 mvp = mat4_mul(vp, &model);
         float f = (dist - g_fog.start) / (g_fog.end - g_fog.start);
         f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
