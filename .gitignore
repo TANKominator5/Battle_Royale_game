@@ -24,3 +24,6 @@
 .idea/
 Thumbs.db
 Desktop.ini
+
+# Claude Code local state (sub-agent worktrees)
+/.claude/
