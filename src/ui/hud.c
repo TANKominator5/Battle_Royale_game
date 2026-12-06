@@ -44,7 +44,7 @@ static void text_right(Batch *b, const Px *p, float rx, float y, float cap, uint
 }
 
 /* Compass strip (247, 8, 360 x 24): +-60 degrees around the heading. */
-static void compass(Batch *b, const Px *p, float yaw)
+static void compass(Batch *b, const Px *p, float yaw, int marker, float mb)
 {
     static const char *const k_dir[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
     const float x0 = 247.0f, y0 = 8.0f, w = 360.0f, cx = x0 + w * 0.5f, ppd = w / 120.0f;
@@ -61,6 +61,14 @@ static void compass(Batch *b, const Px *p, float yaw)
         } else {
             rect(b, p, x - 0.75f, y0 + 15.0f, 1.5f, 7.0f, COL_DIM);
         }
+    }
+    if (marker) {                                                   /* the map marker */
+        float d = mb - yaw;
+        while (d > 180.0f) d -= 360.0f;
+        while (d < -180.0f) d += 360.0f;
+        if (d > 58.0f) d = 58.0f;
+        if (d < -58.0f) d = -58.0f;
+        batch_shape(b, SHAPE_DISC, (cx + d * ppd) * p->kx, (y0 + 19.0f) * p->ky, 4.0f * p->kx, 0xF07A30FFu);
     }
     rect(b, p, cx - 1.0f, y0 + 24.0f, 2.0f, 6.0f, 0xF2C14EFFu);     /* heading marker */
     char num[8];
@@ -289,7 +297,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         }
     }
 
-    compass(b, &p, st->yaw_deg);
+    compass(b, &p, st->yaw_deg, st->marker, st->marker_bearing);
     if (st->result || st->dead) {                         /* M27 end screens: WINNER / YOU SURVIVED / ELIMINATED */
         end_screen(b, &p, st);
         return;
@@ -322,7 +330,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         return;
     }
     if (st->mode == HUD_DROP) {
-        const float x = 772.0f, y0 = 110.0f, hgt = 240.0f, bw = 7.0f;
+        const float x = 772.0f, y0 = 196.0f, hgt = 168.0f, bw = 7.0f;   /* below the minimap */
         float f = st->start_m > 1.0f ? st->height_m / st->start_m : 0.0f;
         f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
         rect(b, &p, x - 1.5f, y0 - 1.5f, bw + 3.0f, hgt + 3.0f, 0x10141270u);

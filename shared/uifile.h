@@ -4,7 +4,8 @@
  * tools/baker (--ui-out). Kept out of props.bin so the locked map files stay
  * byte-identical (config/map_lock.txt).
  *
- * Atlas: UI_ATLAS_W x UI_ATLAS_H LA88 (L = 255 fill / 0 outline, A = coverage).
+ * Atlas: UI_ATLAS_W x UI_ATLAS_H LA88 (L = 255 fill / 0 outline, A = coverage),
+ * stored since v4 as RGBA in a UI_TEX_W x UI_TEX_H texture together with the map.
  *   (0, 0) .. (128, 128): the 5x7 dev font, white cell and control shapes
  *                         (same layout as src/ui/font.c, baked instead of
  *                         generated at runtime);
@@ -18,14 +19,22 @@
 #include "mapfile.h"
 
 #define UIFILE_MAGIC        0x49554252u   /* "RBUI" read as little-endian u32 */
-#define UIFILE_VERSION      3u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring */
-#define UI_ATLAS_W          256u
+#define UIFILE_VERSION      4u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring; v4: RGBA + map */
+#define UI_ATLAS_W          256u          /* the UI part (fonts, shapes, icons): x 0..255 of the texture */
 #define UI_ATLAS_H          512u          /* v2: weapon silhouettes below y 256 */
+/* v4 (user after M31: live map + minimap): the texture is UI_TEX_W x UI_TEX_H RGBA8888; the UI
+ * part keeps its layout as (L, L, L, A); the island map picture (north = -Z at the top,
+ * 1000 m across) sits at (UI_MAP_X, UI_MAP_Y), UI_MAP_S square, baked from the locked map. */
+#define UI_TEX_W            512u
+#define UI_TEX_H            512u
+#define UI_MAP_X            256u
+#define UI_MAP_Y            0u
+#define UI_MAP_S            256u
 #define UI_GLYPH_FIRST      32
 #define UI_GLYPH_COUNT      95
 
 enum UiSectionId {
-    UISEC_ATLAS   = 1,      /* UI_ATLAS_W * UI_ATLAS_H * 2 bytes */
+    UISEC_ATLAS   = 1,      /* v4: UI_TEX_W * UI_TEX_H * 4 bytes (RGBA) */
     UISEC_GLYPHS  = 2,      /* UI_GLYPH_COUNT records of UI_GLYPH_SIZE */
     UISEC_ICONS   = 3       /* UI_ICON_COUNT records of UI_ICON_SIZE: weapon silhouettes */
 };

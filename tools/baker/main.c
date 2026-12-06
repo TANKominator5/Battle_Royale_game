@@ -71,7 +71,7 @@ int main(int argc, char **argv)
     }
     /* The soldier (M15) does not depend on the seed: --actors-out alone writes only actors.bin. */
     if (actors_out && actors_write(actors_out)) return 6;
-    if (ui_out && ui_write(ui_out)) return 7;
+    if (ui_out && !have_seed && ui_write(ui_out, NULL)) return 7;
     if (sights_out && sights_write(sights_out)) return 8;
     if (sight_bmp && sights_preview(sight_bmp, sight_n)) return 9;
     if (sounds_out && sounds_write(sounds_out, sounds_wav)) return 10;
@@ -171,6 +171,7 @@ int main(int argc, char **argv)
     snprintf(line + n, sizeof line - (size_t)n, " verdict=%s reasons=%s", pass ? "PASS" : "FAIL", reasons);
     printf("STATS %s\n", line);
 
+    if (ui_out && have_seed && ui_write(ui_out, &g_map)) return 7;   /* v4: with the map picture */
     if (preview_out) {
         const int r = preview_write_bmp(&g_map, preview_out);
         if (r) { fprintf(stderr, "preview write failed (%d): %s\n", r, preview_out); return 2; }

@@ -168,7 +168,83 @@ static void icon_raster(int w, uint8_t *atlas, int ox, int oy)
         }
 }
 
-int ui_write(const char *path)
+/* v4: the island as a map (user after M31): style-bible colours, soft hillshade, water by depth,
+ * forest shading from the trees. Roads, buildings and the compound are drawn by the game as crisp
+ * vector shapes on top. 2 x 2 samples per pixel. */
+static double hm_at(const Map *m, double x, double z)
+{
+    double fx = x / HM_STEP_M, fz = z / HM_STEP_M;
+    if (fx < 0) fx = 0;
+    if (fz < 0) fz = 0;
+    if (fx > HM_N - 1.001) fx = HM_N - 1.001;
+    if (fz > HM_N - 1.001) fz = HM_N - 1.001;
+    const int ix = (int)fx, iz = (int)fz;
+    const double tx = fx - ix, tz = fz - iz;
+    const double a = m->h[iz * HM_N + ix], b = m->h[iz * HM_N + ix + 1];
+    const double c = m->h[(iz + 1) * HM_N + ix], d = m->h[(iz + 1) * HM_N + ix + 1];
+    return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+}
+
+static void map_picture(const Map *m, uint8_t *tex)
+{
+    const int S = (int)UI_MAP_S;
+    const double mpp = 1000.0 / S;                   /* metres per pixel */
+    static float forest[UI_MAP_S * UI_MAP_S];
+    memset(forest, 0, sizeof forest);
+    for (int i = 0; m && i < m->ntrees; ++i) {        /* tree cover, blurred over 3 x 3 pixels */
+        const int px = (int)(m->trees[i].x / mpp), pz = (int)(m->trees[i].z / mpp);
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = px + dx, z = pz + dz;
+                if (x < 0 || z < 0 || x >= S || z >= S) continue;
+                forest[z * S + x] += (dx || dz) ? 0.16f : 0.45f;
+            }
+    }
+    for (int pz = 0; pz < S; ++pz)
+        for (int px = 0; px < S; ++px) {
+            double c[3] = { 0, 0, 0 };
+            for (int sz = 0; sz < 2; ++sz)
+                for (int sx = 0; sx < 2; ++sx) {
+                    const double x = (px + 0.25 + 0.5 * sx) * mpp, z = (pz + 0.25 + 0.5 * sz) * mpp;
+                    double k[3];
+                    if (!m) { k[0] = 0x6A; k[1] = 0x70; k[2] = 0x5A; }
+                    else {
+                        const double ht = hm_at(m, x, z);
+                        if (ht < MAP_SEA_LEVEL_M) {
+                            double t = (MAP_SEA_LEVEL_M - ht) / 5.0;
+                            t = t > 1.0 ? 1.0 : t;
+                            k[0] = 0x6A + (0x3A - 0x6A) * t; k[1] = 0x98 + (0x63 - 0x98) * t; k[2] = 0xA8 + (0x7C - 0xA8) * t;
+                        } else if (ht < MAP_SEA_LEVEL_M + 1.0) {
+                            k[0] = 0xC9; k[1] = 0xBE; k[2] = 0x98;
+                        } else {
+                            double t = (ht - 11.0) / 25.0;
+                            t = t < 0 ? 0 : (t > 1 ? 1 : t);
+                            k[0] = 0x86 + (0xAE - 0x86) * t; k[1] = 0x92 + (0xA4 - 0x92) * t; k[2] = 0x58 + (0x70 - 0x58) * t;
+                            if (ht > 36.0) {
+                                double r = (ht - 36.0) / 8.0;
+                                r = r > 1 ? 1 : r;
+                                k[0] += (0x93 - k[0]) * r; k[1] += (0x90 - k[1]) * r; k[2] += (0x88 - k[2]) * r;
+                            }
+                            /* hillshade, light from the north-west */
+                            const double gx = hm_at(m, x + 2.0, z) - hm_at(m, x - 2.0, z);
+                            const double gz = hm_at(m, x, z + 2.0) - hm_at(m, x, z - 2.0);
+                            double sh = 1.0 + (gx + gz) * 0.18;
+                            sh = sh < 0.78 ? 0.78 : (sh > 1.16 ? 1.16 : sh);
+                            for (int q = 0; q < 3; ++q) k[q] *= sh;
+                            double f = forest[pz * S + px];
+                            f = f > 1.0 ? 1.0 : f;
+                            k[0] += (0x46 - k[0]) * 0.85 * f; k[1] += (0x60 - k[1]) * 0.85 * f; k[2] += (0x36 - k[2]) * 0.85 * f;
+                        }
+                    }
+                    for (int q = 0; q < 3; ++q) c[q] += k[q] * 0.25;
+                }
+            uint8_t *t = tex + ((size_t)(UI_MAP_Y + pz) * UI_TEX_W + UI_MAP_X + px) * 4;
+            for (int q = 0; q < 3; ++q) t[q] = (uint8_t)(c[q] > 255 ? 255 : (c[q] < 0 ? 0 : c[q] + 0.5));
+            t[3] = 255;
+        }
+}
+
+int ui_write(const char *path, const Map *mp)
 {
     static uint8_t atlas[UI_ATLAS_W * UI_ATLAS_H * 2];
     static uint8_t dev[FONT_TEX_W * FONT_TEX_H * 2];
@@ -235,15 +311,26 @@ int ui_write(const char *path)
             t[0] = 255; t[1] = (uint8_t)(r * 255.0 + 0.5);
         }
     _Static_assert(UI_ICON_Y + 3 * (UI_ICON_H + 2) <= UI_MASK_Y, "icons overlap the sight quarters");
+    /* v4: RGBA texture: the UI part as (L, L, L, A), the map picture beside it. */
+    static uint8_t tex[UI_TEX_W * UI_TEX_H * 4];
+    memset(tex, 0, sizeof tex);
+    for (size_t y = 0; y < UI_ATLAS_H; ++y)
+        for (size_t x = 0; x < UI_ATLAS_W; ++x) {
+            const uint8_t *s2 = atlas + (y * UI_ATLAS_W + x) * 2;
+            uint8_t *t = tex + (y * UI_TEX_W + x) * 4;
+            t[0] = t[1] = t[2] = s2[0];
+            t[3] = s2[1];
+        }
+    map_picture(mp, tex);
     const OutSection sec[3] = {
-        { UISEC_ATLAS, 1, UI_ATLAS_W, sizeof atlas, atlas },
+        { UISEC_ATLAS, 1, UI_TEX_W * 4u, sizeof tex, tex },
         { UISEC_GLYPHS, UI_GLYPH_COUNT, UI_GLYPH_SIZE, sizeof glyphs, glyphs },
         { UISEC_ICONS, UI_ICON_COUNT, UI_ICON_SIZE, sizeof icons, icons },
     };
     uint32_t crc = 0, size = 0;
     const int r = mapfile_write(UIFILE_MAGIC, UIFILE_VERSION, 0, sec, 3, path, &crc, &size);
     if (r) { fprintf(stderr, "ui write failed (%d): %s\n", r, path); return 1; }
-    printf("UI %s size=%u crc32=%08X glyphs=%d missing=%d atlas=%ux%u\n", path, size, crc, UI_GLYPH_COUNT, missing,
-           UI_ATLAS_W, UI_ATLAS_H);
+    printf("UI %s size=%u crc32=%08X glyphs=%d missing=%d texture=%ux%u RGBA, map picture %s\n", path, size, crc,
+           UI_GLYPH_COUNT, missing, UI_TEX_W, UI_TEX_H, mp ? "baked" : "blank (no seed)");
     return 0;
 }

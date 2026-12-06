@@ -56,6 +56,8 @@ typedef struct HudState {
     const char *killer;            /* ELIMINATED: the killer's gun, NULL = none / unknown */
     int         fell;              /* ELIMINATED by fall damage */
     int         helmet, vest, pack;   /* levels 0..3 */
+    int         marker;            /* the player's map marker: shown on the compass */
+    float       marker_bearing;    /* degrees, 0 = north */
 } HudState;
 
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *s);

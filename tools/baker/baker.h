@@ -243,7 +243,7 @@ int  actors_write(const char *path);                  /* M15 soldier -> actors.b
 int  sights_write(const char *path);                  /* realistic iron sights -> sights.bin; 0 = ok */
 int  sights_preview(const char *path, int weapon);     /* dev: one gun's sights as a BMP */
 int  sounds_write(const char *path, const char *wav_dir); /* M30 sound effects -> sounds.bin (+ WAVs); 0 = ok */
-int  ui_write(const char *path);                      /* M18 UI atlas + HUD font -> ui.bin; 0 = ok */
+int  ui_write(const char *path, const Map *m);        /* M18 UI atlas + HUD font (+ map picture, v4) -> ui.bin; 0 = ok */
 /* Stage 12 (M16): loot points from the built colliders; returns the count. */
 typedef struct LootPt { double x, y, z; int tier, cat, kind; } LootPt;   /* kind 0 indoor, 1 compound, 2 outdoor */
 int  loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st);

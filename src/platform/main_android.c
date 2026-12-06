@@ -57,6 +57,7 @@
 #include "ui/controls.h"
 #include "ui/hud.h"
 #include "ui/inventory_ui.h"
+#include "ui/mapui.h"
 #include "ui/debug_overlay.h"
 #include "world/collide.h"
 #include "world/map.h"
@@ -126,6 +127,10 @@ typedef struct App {
     uint32_t   pf_tri[5], pf_tri_frame[5];   /* terrain, soldiers, loot, fx+sky+doors, HUD: this frame / the window's heaviest */
     int64_t    pf_perc0;
 #endif
+    /* map + minimap (user after M31) */
+    MapUi      mapui;
+    uint8_t    map_open, marker;
+    float      marker_x, marker_z;
     /* M30 sound */
     Audio     *audio;               /* NULL: no sound (FEATURE_AUDIO 0, no sounds.bin or no OpenSL ES) */
     float      lis[3], lis_yaw;     /* listener: the camera, facing the view */
@@ -572,6 +577,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->gin.jump_pressed = 0;
     a->gin.healing = 0;
     a->hitmark_kill = a->hitmark_head = 0;
+    a->map_open = a->marker = 0;
     a->controls.stick.sprint_lock = 0;
     a->cam_last_ok = 0;
     a->game.player.vaulting = 0;
@@ -662,6 +668,26 @@ static void app_phase_buttons(App *a)
     a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD ||
                                        a->match == MATCH_OVER);
     a->controls.btn[BTN_MED].active = (uint8_t)(a->health.med != 0);
+    {   /* map: the minimap is the button; on the open map the same button is its X */
+        const int can = (a->match == MATCH_FLIGHT || a->match == MATCH_DROP || a->match == MATCH_GROUND) && a->mapui.ready;
+        if (!can || a->inv_open) a->map_open = 0;
+        UiButton *mb = &a->controls.btn[BTN_MAP];
+        mb->visible = (uint8_t)can;
+        mb->shape = BTN_SHAPE_RECT;
+        if (a->map_open) {
+            const float r[4] = { CTRL_MAP_CLOSE };
+            mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[3];
+            mb->ghost = 0;
+            memcpy(mb->label, "X", 2);
+            static const ButtonId k_hide[] = { BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED, BTN_SLOT1, BTN_SLOT2,
+                                               BTN_BAG, BTN_CROUCH, BTN_HELI_JUMP, BTN_CHUTE };
+            for (size_t i = 0; i < sizeof k_hide / sizeof k_hide[0]; ++i) a->controls.btn[k_hide[i]].visible = 0;
+        } else {
+            mb->x = MINIMAP_X; mb->y = MINIMAP_Y; mb->w = MINIMAP_S; mb->h = MINIMAP_S;
+            mb->ghost = 1;
+            mb->label[0] = '\0';
+        }
+    }
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
         a->controls.btn[BTN_OPEN].visible = 0;
@@ -1196,6 +1222,14 @@ static void app_update_inventory(App *a, const Controls *c)
     }
     /* M19 inventory panel: BAG toggles it; taps on it drop things or close it. */
     if (controls_pressed(c, BTN_BAG)) a->inv_open ^= 1u;
+    if (c->panel_tap && a->map_open) {                     /* map: a tap sets the marker, a tap on it clears it */
+        float wx, wz;
+        if (mapui_full_to_world(c->tap_x, c->tap_y, &wx, &wz)) {
+            const float k = MAPFULL_S / 1000.0f, dx = (wx - a->marker_x) * k, dz = (wz - a->marker_z) * k;
+            if (a->marker && dx * dx + dz * dz < MAP_MARKER_HIT * MAP_MARKER_HIT) a->marker = 0;
+            else { a->marker = 1; a->marker_x = wx; a->marker_z = wz; }
+        }
+    }
     if (c->panel_tap && a->inv_open) {
         InvEntry e;
         const int act = invui_hit(v, c->tap_x, c->tap_y, &e);
@@ -1211,9 +1245,16 @@ static void app_update_inventory(App *a, const Controls *c)
 #endif
         }
     }
-    a->controls.panel_open = a->inv_open;
-    a->controls.panel_x = INVUI_X; a->controls.panel_y = INVUI_Y;
-    a->controls.panel_w = INVUI_W; a->controls.panel_h = INVUI_H;
+    a->controls.panel_open = a->inv_open || a->map_open;
+    if (a->map_open) {
+        a->controls.panel_x = MAPFULL_X; a->controls.panel_y = MAPFULL_Y;
+        a->controls.panel_w = MAPFULL_S; a->controls.panel_h = MAPFULL_S;
+        pb->visible = 0;
+        a->controls.btn[BTN_OPEN].visible = 0;
+    } else {
+        a->controls.panel_x = INVUI_X; a->controls.panel_y = INVUI_Y;
+        a->controls.panel_w = INVUI_W; a->controls.panel_h = INVUI_H;
+    }
     a->controls.btn[BTN_BAG].active = a->inv_open;
     if (a->inv_open) { pb->visible = 0; a->controls.btn[BTN_OPEN].visible = 0; }
     /* Backpack load on BAG: "62/150". */
@@ -1287,6 +1328,7 @@ static void app_update_input(App *a)
         LOGI("match: paused");
         return;
     }
+    if (controls_pressed(c, BTN_MAP)) a->map_open ^= 1u;
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
     if (a->match == MATCH_DROP && controls_pressed(c, BTN_CHUTE) && !a->descent.chute) {
@@ -2516,7 +2558,40 @@ static void app_frame(App *a)
                         (float)SIGHT_W, 0.0f, 0.0f, (float)SIGHT_H, 0xFFFFFFFFu);
             hs.iron_baked = 1;
         }
+        if (a->marker) {
+            const float dx = a->marker_x - a->game.player.x, dz = a->marker_z - a->game.player.z;
+            hs.marker = 1;
+            hs.marker_bearing = atan2f(dx, -dz) * 57.29578f;
+        }
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
+        if (a->controls.btn[BTN_MAP].visible && !hs.dead && !hs.result) {   /* map + minimap */
+            MapMarks mk;
+            memset(&mk, 0, sizeof mk);
+            mk.player = a->match != MATCH_FLIGHT;
+            mk.px = a->game.player.x; mk.pz = a->game.player.z; mk.yaw = a->game.yaw_deg;
+            mk.marker = a->marker; mk.mx = a->marker_x; mk.mz = a->marker_z;
+            if ((a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)) &&
+                a->flight.path >= 0 && a->flight.path < a->world.nflight) {
+                const MapFlight *f = &a->world.flight[a->flight.path];
+                float hp[3];
+                flight_pos(&a->flight, alpha, hp);
+                mk.flight = 1;
+                mk.fx0 = f->x0; mk.fz0 = f->z0; mk.fx1 = f->x1; mk.fz1 = f->z1;
+                mk.hx = hp[0]; mk.hz = hp[2];
+            }
+            if (a->map_open) {
+                mapui_full(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
+            } else {
+                int sc[4];
+                mapui_minimap_px(a->egl.width, a->egl.height, sc);
+                batch_flush(&a->rend.batch, &a->rend.counters);
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(sc[0], sc[1], sc[2], sc[3]);
+                mapui_minimap(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
+                batch_flush(&a->rend.batch, &a->rend.counters);
+                glDisable(GL_SCISSOR_TEST);
+            }
+        }
     }
     if (a->set.show_fps && !a->settings_open && scene == SCENE_PLAYER)
         hud_fps(&a->rend.batch, a->egl.width, a->egl.height, a->fps_shown, a->egl.width, a->egl.height);
@@ -2822,6 +2897,10 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
          * ("AtchDlg") that steals focus and pauses the game (found in M1).
          * Consume it; a later milestone maps it to the pause menu. */
         const int up = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP;
+        if (key == AKEYCODE_BACK && a->map_open && !a->paused && !a->settings_open) {   /* the map closes first */
+            if (up) a->map_open = 0;
+            return 1;
+        }
         if ((key == AKEYCODE_BACK || key == AKEYCODE_MENU) && a->settings_open) {   /* M28 */
             if (up) app_close_settings(a);
             return 1;
@@ -2939,6 +3018,8 @@ void android_main(struct android_app *android)
     log_self_memory("before_map");
     world_load(&a->world, android->activity->assetManager, "map.bin");
     log_self_memory("after_map");
+    mapui_build(&a->mapui, &a->world);
+    LOGI("map ui: %d road runs, %d buildings", a->mapui.nseg, a->mapui.nhouse);
     {
         StrBuf s;
         sb_init(&s, a->map_line, (int)sizeof a->map_line);

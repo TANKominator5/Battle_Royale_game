@@ -324,7 +324,7 @@ void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, c
     }
 
     for (int i = 0; i < BTN_COUNT; ++i)
-        if (c->btn[i].visible) draw_button(b, &px, &c->btn[i]);
+        if (c->btn[i].visible && !c->btn[i].ghost) draw_button(b, &px, &c->btn[i]);
 
     if (c->hide_stick) goto touches;
     /* Fixed joystick: base + knob (brighter while held or sprint-locked), and the

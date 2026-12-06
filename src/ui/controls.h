@@ -25,6 +25,7 @@ typedef enum ButtonId {
     BTN_SLOT1, BTN_SLOT2, BTN_PICKUP, BTN_BAG, BTN_PAUSE, BTN_OPEN, BTN_CROUCH, BTN_PLAY, BTN_HELI_JUMP, BTN_CHUTE,
     BTN_RESUME, BTN_HOME, BTN_RESTART,       /* M27 pause menu and end screens */
     BTN_SETTINGS, BTN_SET_BACK, BTN_SET0, BTN_SET1, BTN_SET2, BTN_SET3, BTN_SET4, BTN_SET5, BTN_SET6,   /* M28 settings (+ SOUND M30) */
+    BTN_MAP,                                 /* the minimap (opens the map) / the map's X */
     BTN_DEV_RES, BTN_DEV_PACE, BTN_DEV_LOAD, BTN_DEV_VIZ,
     BTN_COUNT
 } ButtonId;
@@ -38,6 +39,7 @@ typedef struct UiButton {
     uint8_t  look_drag;            /* finger on this button also drives look */
     uint8_t  visible;
     uint8_t  dev;                  /* dev tool (different tint) */
+    uint8_t  ghost;                /* touch area only: drawn by someone else (the minimap) */
     float    x, y, w, h;           /* rect: x,y,w,h. circle: centre x,y and radius w */
     char     label[16];
     char     value[16];            /* optional second line */

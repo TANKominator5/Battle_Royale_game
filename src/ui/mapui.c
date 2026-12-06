@@ -1,0 +1,275 @@
+/* Survive Royale - live map and minimap (see mapui.h). */
+#include "ui/mapui.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "config.h"
+#include "core/strbuf.h"
+#include "ui/font.h"
+
+#define COL_ROAD     0x4E4C46E0u
+#define COL_HOUSE    0xA85E40F0u
+#define COL_HOUSE_E  0x2A1E18C0u
+#define COL_WALL     0x2C2E2CF0u
+#define COL_ME       0xF2C14EFFu
+#define COL_MARK     0xF07A30FFu
+#define COL_FLIGHT   0xF4F4F0B0u
+#define COL_SEA      0x3E6C80FFu
+
+typedef struct Px { float kx, ky; } Px;
+
+/* ---- preparation ---------------------------------------------------------- */
+
+/* Straight runs of a road polyline: a point is dropped while every point it skips stays within tol of the run. */
+static void add_road(MapUi *m, const float *x, const float *z, int n, float tol)
+{
+    int a = 0;
+    while (a < n - 1 && m->nseg < MAPUI_MAX_SEGS) {
+        int b = a + 1;
+        for (int c = a + 2; c < n; ++c) {
+            const float dx = x[c] - x[a], dz = z[c] - z[a], l = sqrtf(dx * dx + dz * dz);
+            int ok = l > 1e-3f;
+            for (int k = a + 1; ok && k < c; ++k) {
+                const float d = fabsf((x[k] - x[a]) * dz - (z[k] - z[a]) * dx) / l;
+                if (d > tol) ok = 0;
+            }
+            if (!ok) break;
+            b = c;
+        }
+        float *s = m->seg[m->nseg++];
+        s[0] = x[a]; s[1] = z[a]; s[2] = x[b]; s[3] = z[b];
+        a = b;
+    }
+}
+
+void mapui_build(MapUi *m, const World *w)
+{
+    memset(m, 0, sizeof *m);
+    if (!w->info.ok) return;
+    for (int i = 0; i < w->nroad_pts;) {
+        int j = i + 1;
+        while (j < w->nroad_pts && w->road_id[j] == w->road_id[i]) ++j;
+        add_road(m, &w->road_x[i], &w->road_z[i], j - i, MAPUI_ROAD_TOL_M);
+        i = j;
+    }
+    for (int i = 0; i < w->nhouses && i < (int)MAP_MAX_HOUSES; ++i) {
+        const MapHouse *h = &w->houses[i];
+        const float hw = (h->rot & 1) ? h->half_d : h->half_w, hd = (h->rot & 1) ? h->half_w : h->half_d;
+        float *o = m->house[m->nhouse++];
+        o[0] = h->x - hw; o[1] = h->z - hd; o[2] = h->x + hw; o[3] = h->z + hd;
+    }
+    for (int i = 0; i < w->nsites; ++i) {
+        const MapSite *s = &w->sites[i];
+        if (s->type == (int)MAP_SITE_COMPOUND) { m->comp = 1; m->comp_x = s->x; m->comp_z = s->z; m->comp_r = s->r; }
+        else if (m->ntown < (int)MAP_MAX_SITES) { float *t = m->town[m->ntown++]; t[0] = s->x; t[1] = s->z; t[2] = s->r; }
+    }
+    m->ready = 1;
+}
+
+/* ---- drawing helpers (reference units -> pixels) ------------------------------ */
+
+static void line(Batch *b, const Px *p, float x0, float y0, float x1, float y1, float wd, uint32_t c)
+{
+    const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
+    if (l < 1e-3f) return;
+    const float nx = -dy / l * wd * 0.5f, ny = dx / l * wd * 0.5f;
+    const float xs[4] = { (x0 + nx) * p->kx, (x1 + nx) * p->kx, (x0 - nx) * p->kx, (x1 - nx) * p->kx };
+    const float ys[4] = { (y0 + ny) * p->ky, (y1 + ny) * p->ky, (y0 - ny) * p->ky, (y1 - ny) * p->ky };
+    const uint32_t cs[4] = { c, c, c, c };
+    batch_quad4(b, xs, ys, cs);
+}
+
+static void rect(Batch *b, const Px *p, float x, float y, float w, float h, uint32_t c)
+{
+    batch_rect(b, x * p->kx, y * p->ky, w * p->kx, h * p->ky, c);
+}
+
+static void text(Batch *b, const Px *p, float x, float y, float cap, uint32_t c, const char *t)
+{
+    batch_hud_text(b, x * p->kx, y * p->ky, cap * p->ky, c, t);
+}
+
+static void text_centre(Batch *b, const Px *p, float cx, float y, float cap, uint32_t c, const char *t)
+{
+    text(b, p, cx - batch_hud_text_width(b, cap * p->ky, t) / p->kx * 0.5f, y, cap, c, t);
+}
+
+/* The player: an arrow pointing along the view (yaw 0 = up = north), outlined. */
+static void arrow(Batch *b, const Px *p, float x, float y, float yaw, float size)
+{
+    const float a = yaw * 0.017453293f, fx = sinf(a), fy = -cosf(a), rx = -fy, ry = fx;
+    for (int pass = 0; pass < 2; ++pass) {
+        const float s = pass ? size : size + 2.2f;
+        const uint32_t c = pass ? COL_ME : 0x141410E0u;
+        const float tipx = x + fx * s, tipy = y + fy * s;
+        const float lx = x - fx * s * 0.7f - rx * s * 0.62f, ly = y - fy * s * 0.7f - ry * s * 0.62f;
+        const float qx = x - fx * s * 0.7f + rx * s * 0.62f, qy = y - fy * s * 0.7f + ry * s * 0.62f;
+        const float nx = x - fx * s * 0.25f, ny = y - fy * s * 0.25f;   /* notch at the back */
+        const float xs[4] = { tipx * p->kx, qx * p->kx, lx * p->kx, nx * p->kx };
+        const float ys[4] = { tipy * p->ky, qy * p->ky, ly * p->ky, ny * p->ky };
+        const uint32_t cs[4] = { c, c, c, c };
+        batch_quad4(b, xs, ys, cs);
+    }
+}
+
+static void pin(Batch *b, const Px *p, float x, float y, float r)
+{
+    batch_shape(b, SHAPE_DISC, x * p->kx, y * p->ky, (r + 1.8f) * p->kx, 0x141410E0u);
+    batch_shape(b, SHAPE_DISC, x * p->kx, y * p->ky, r * p->kx, COL_MARK);
+    batch_shape(b, SHAPE_DISC, x * p->kx, y * p->ky, r * 0.4f * p->kx, 0x141410E0u);
+}
+
+/* A world -> screen mapping: sx = ox + x * k, sy = oy + z * k. */
+typedef struct View { float ox, oy, k; float x0, y0, x1, y1; } View;
+
+static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, float road_w, int labels)
+{
+    /* the island picture, clipped to the map's own square [0, 1000] */
+    const float s = (float)UI_MAP_S, mx0 = (float)UI_MAP_X, my0 = (float)UI_MAP_Y;
+    float wx0 = (v->x0 - v->ox) / v->k, wz0 = (v->y0 - v->oy) / v->k;
+    float wx1 = (v->x1 - v->ox) / v->k, wz1 = (v->y1 - v->oy) / v->k;
+    rect(b, p, v->x0, v->y0, v->x1 - v->x0, v->y1 - v->y0, COL_SEA);
+    if (wx0 < 0.0f) wx0 = 0.0f;
+    if (wz0 < 0.0f) wz0 = 0.0f;
+    if (wx1 > 1000.0f) wx1 = 1000.0f;
+    if (wz1 > 1000.0f) wz1 = 1000.0f;
+    if (wx1 > wx0 && wz1 > wz0 && b->hud_ready)
+        batch_textured(b, (v->ox + wx0 * v->k) * p->kx, (v->oy + wz0 * v->k) * p->ky, (wx1 - wx0) * v->k * p->kx,
+                       (wz1 - wz0) * v->k * p->ky, mx0 + wx0 / 1000.0f * s, my0 + wz0 / 1000.0f * s,
+                       mx0 + wx1 / 1000.0f * s, my0 + wz1 / 1000.0f * s, 0xFFFFFFFFu);
+    const float mg = 20.0f;                                /* metres beyond the box still drawn (clipped) */
+    const float cx0 = (v->x0 - v->ox) / v->k - mg, cx1 = (v->x1 - v->ox) / v->k + mg;
+    const float cz0 = (v->y0 - v->oy) / v->k - mg, cz1 = (v->y1 - v->oy) / v->k + mg;
+    for (int i = 0; i < m->nseg; ++i) {
+        const float *g = m->seg[i];
+        if ((g[0] < cx0 && g[2] < cx0) || (g[0] > cx1 && g[2] > cx1) || (g[1] < cz0 && g[3] < cz0) || (g[1] > cz1 && g[3] > cz1))
+            continue;
+        line(b, p, v->ox + g[0] * v->k, v->oy + g[1] * v->k, v->ox + g[2] * v->k, v->oy + g[3] * v->k, road_w, COL_ROAD);
+    }
+    if (m->comp) {                                         /* compound walls */
+        const float x0 = v->ox + (m->comp_x - m->comp_r) * v->k, y0 = v->oy + (m->comp_z - m->comp_r) * v->k;
+        const float d = 2.0f * m->comp_r * v->k, t = 1.6f;
+        rect(b, p, x0, y0, d, t, COL_WALL);
+        rect(b, p, x0, y0 + d - t, d, t, COL_WALL);
+        rect(b, p, x0, y0, t, d, COL_WALL);
+        rect(b, p, x0 + d - t, y0, t, d, COL_WALL);
+    }
+    for (int i = 0; i < m->nhouse; ++i) {
+        const float *h = m->house[i];
+        if (h[2] < cx0 || h[0] > cx1 || h[3] < cz0 || h[1] > cz1) continue;
+        const float x0 = v->ox + h[0] * v->k, y0 = v->oy + h[1] * v->k;
+        const float ww = (h[2] - h[0]) * v->k, hh = (h[3] - h[1]) * v->k;
+        rect(b, p, x0 - 0.6f, y0 - 0.6f, ww + 1.2f, hh + 1.2f, COL_HOUSE_E);
+        rect(b, p, x0, y0, ww, hh, COL_HOUSE);
+    }
+    if (labels && m->comp)
+        text_centre(b, p, v->ox + m->comp_x * v->k, v->oy + (m->comp_z + m->comp_r) * v->k + 4.0f, 10.0f, 0xF4F4F0E0u, "MILITARY");
+}
+
+static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, int clamp, float arrow_s)
+{
+    if (k->flight) {
+        line(b, p, v->ox + k->fx0 * v->k, v->oy + k->fz0 * v->k, v->ox + k->fx1 * v->k, v->oy + k->fz1 * v->k, 1.6f, COL_FLIGHT);
+        const float hx = v->ox + k->hx * v->k, hy = v->oy + k->hz * v->k;
+        batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 5.0f * p->kx, 0x141410E0u);
+        batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 3.6f * p->kx, 0xF4F4F0FFu);
+    }
+    if (k->marker) {
+        float x = v->ox + k->mx * v->k, y = v->oy + k->mz * v->k;
+        if (clamp) {                                       /* off the minimap: pinned to its edge */
+            const float e = 5.0f;
+            x = x < v->x0 + e ? v->x0 + e : (x > v->x1 - e ? v->x1 - e : x);
+            y = y < v->y0 + e ? v->y0 + e : (y > v->y1 - e ? v->y1 - e : y);
+        }
+        pin(b, p, x, y, clamp ? 3.6f : 5.0f);
+    }
+    if (k->player) arrow(b, p, v->ox + k->px * v->k, v->oy + k->pz * v->k, k->yaw, arrow_s);
+}
+
+/* ---- minimap ------------------------------------------------------------------ */
+
+void mapui_minimap_px(int32_t w, int32_t h, int out[4])
+{
+    const float kx = (float)w / (float)DISPLAY_REF_W, ky = (float)h / (float)DISPLAY_REF_H;
+    out[0] = (int)(MINIMAP_X * kx + 0.5f);
+    out[1] = h - (int)((MINIMAP_Y + MINIMAP_S) * ky + 0.5f);
+    out[2] = (int)(MINIMAP_S * kx + 0.5f);
+    out[3] = (int)(MINIMAP_S * ky + 0.5f);
+}
+
+void mapui_minimap(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k)
+{
+    Px p;
+    p.kx = (float)w / (float)DISPLAY_REF_W;
+    p.ky = (float)h / (float)DISPLAY_REF_H;
+    View v;
+    v.k = MINIMAP_S / (2.0f * MINIMAP_RANGE_M);
+    v.x0 = MINIMAP_X; v.y0 = MINIMAP_Y; v.x1 = MINIMAP_X + MINIMAP_S; v.y1 = MINIMAP_Y + MINIMAP_S;
+    const float cx = (k->player || !k->flight) ? k->px : k->hx, cz = (k->player || !k->flight) ? k->pz : k->hz;
+    v.ox = MINIMAP_X + MINIMAP_S * 0.5f - cx * v.k;
+    v.oy = MINIMAP_Y + MINIMAP_S * 0.5f - cz * v.k;
+    draw_world(b, &p, m, &v, 2.4f, 0);
+    draw_marks(b, &p, &v, k, 1, 5.5f);
+    /* frame and north tick */
+    const uint32_t fr = 0x141410D0u;
+    rect(&b[0], &p, MINIMAP_X - 2.0f, MINIMAP_Y - 2.0f, MINIMAP_S + 4.0f, 2.0f, fr);
+    rect(b, &p, MINIMAP_X - 2.0f, MINIMAP_Y + MINIMAP_S, MINIMAP_S + 4.0f, 2.0f, fr);
+    rect(b, &p, MINIMAP_X - 2.0f, MINIMAP_Y, 2.0f, MINIMAP_S, fr);
+    rect(b, &p, MINIMAP_X + MINIMAP_S, MINIMAP_Y, 2.0f, MINIMAP_S, fr);
+}
+
+/* ---- full map ----------------------------------------------------------------- */
+
+int mapui_full_to_world(float sx, float sy, float *wx, float *wz)
+{
+    const float k = MAPFULL_S / 1000.0f;
+    if (sx < MAPFULL_X || sy < MAPFULL_Y || sx > MAPFULL_X + MAPFULL_S || sy > MAPFULL_Y + MAPFULL_S) return 0;
+    *wx = (sx - MAPFULL_X) / k;
+    *wz = (sy - MAPFULL_Y) / k;
+    return 1;
+}
+
+void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k)
+{
+    Px p;
+    p.kx = (float)w / (float)DISPLAY_REF_W;
+    p.ky = (float)h / (float)DISPLAY_REF_H;
+    rect(b, &p, 0.0f, 0.0f, (float)DISPLAY_REF_W, (float)DISPLAY_REF_H, 0x080A08C8u);
+    View v;
+    v.k = MAPFULL_S / 1000.0f;
+    v.ox = MAPFULL_X; v.oy = MAPFULL_Y;
+    v.x0 = MAPFULL_X; v.y0 = MAPFULL_Y; v.x1 = MAPFULL_X + MAPFULL_S; v.y1 = MAPFULL_Y + MAPFULL_S;
+    rect(b, &p, v.x0 - 3.0f, v.y0 - 3.0f, MAPFULL_S + 6.0f, MAPFULL_S + 6.0f, 0x141410F0u);
+    draw_world(b, &p, m, &v, 2.0f, 1);
+    /* 100 m grid with A..J across and 1..10 down */
+    for (int i = 1; i < 10; ++i) {
+        const float t = (float)i * MAPFULL_S / 10.0f;
+        rect(&b[0], &p, MAPFULL_X + t - 0.5f, MAPFULL_Y, 1.0f, MAPFULL_S, 0xF4F4F030u);
+        rect(b, &p, MAPFULL_X, MAPFULL_Y + t - 0.5f, MAPFULL_S, 1.0f, 0xF4F4F030u);
+    }
+    for (int i = 0; i < 10; ++i) {
+        const float t = ((float)i + 0.5f) * MAPFULL_S / 10.0f;
+        const char col[2] = { (char)('A' + i), 0 };
+        char row[4];
+        StrBuf s;
+        sb_init(&s, row, (int)sizeof row);
+        sb_u32(&s, (uint32_t)(i + 1));
+        text_centre(b, &p, MAPFULL_X + t, MAPFULL_Y + 3.0f, 9.0f, 0xF4F4F0B0u, col);
+        text(b, &p, MAPFULL_X + 3.0f, MAPFULL_Y + t - 4.0f, 9.0f, 0xF4F4F0B0u, row);
+    }
+    draw_marks(b, &p, &v, k, 0, 7.0f);
+    if (k->marker && k->player) {                          /* distance to the marker */
+        const float dx = k->mx - k->px, dz = k->mz - k->pz;
+        char line_[32];
+        StrBuf s;
+        sb_init(&s, line_, (int)sizeof line_);
+        sb_str(&s, "MARKER ");
+        sb_u32(&s, (uint32_t)(sqrtf(dx * dx + dz * dz) + 0.5f));
+        sb_str(&s, " M");
+        text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + 70.0f, 12.0f, COL_MARK, line_);
+    }
+    text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + MAPFULL_S - 46.0f, 10.0f, 0xF4F4F0B0u, "TAP THE MAP");
+    text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + MAPFULL_S - 32.0f, 10.0f, 0xF4F4F0B0u, "TO SET OR");
+    text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + MAPFULL_S - 18.0f, 10.0f, 0xF4F4F0B0u, "CLEAR A MARKER");
+}
