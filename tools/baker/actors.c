@@ -459,143 +459,304 @@ static void helicopter(AMesh *m)
     box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.07, 6.15 - 0.70, 0.22, 2.20 + 0.07, 6.15 + 0.70, C_DARK);
 }
 
-/* ---- the parachute (M21): canopy, lines and risers (two-sided). Part 0 = canopy and the upper
- * line ends, part 1 = the lower line ends and the risers on the harness (they follow the body). ---- */
-static void beam(AMesh *m, int part0, int part1, const double p0[3], const double p1[3], double w, const double *rgb)
+/* ---- the parachute (M21; ram-air rework after M31): canopy, cascaded lines, risers and a
+ * slider, one mesh drawn two-sided. Part 0 = the canopy and the upper line ends, part 1 = the
+ * risers and lower line ends on the harness (they follow the body). Points part-way down the lines
+ * blend between the two (vertex alpha, P1 shader), so the lines stay straight while it deploys. ---- */
+#define CN_CELLS     9        /* cells across the span */
+#define CN_SUB       3        /* span quads per cell: round cell tops between the ribs */
+#define CN_TOP       6        /* top-skin chord stations, nose -> trailing edge */
+#define CN_BOT       3        /* bottom-skin chord stations, mouth lip -> trailing edge */
+#define CN_A_DEG     62.0     /* arc half angle (anhedral: the tips curl well down) */
+#define CN_RX        4.7      /* arc radii (ellipse, metres) about a centre near the risers */
+#define CN_RY        4.3
+#define CN_YC        1.75
+#define CN_CHORD     3.3      /* centre chord */
+#define CN_TAPER     0.28     /* tip chord = (1 - taper) * centre chord */
+#define CN_LE_Z      (-1.55)  /* leading edge at the centre (forward = -z) */
+#define CN_SWEEP     0.30     /* the leading edge sweeps back this far at the tips */
+#define CN_THICK     0.17     /* airfoil thickness / chord */
+#define CN_TRIM_DEG  6.0      /* nose-down trim */
+#define CN_PUFF_TOP  0.15     /* cell bulge between the ribs, metres (top skin) */
+#define CN_PUFF_BOT  0.06     /* ... and under the canopy */
+#define CN_PUFF_TILT 1.6      /* the bulge's tilt is exaggerated in the normals: ribs read at a distance */
+static const double k_cn_top_u[CN_TOP] = { 0.0, 0.05, 0.16, 0.36, 0.62, 1.0 };
+static const double k_cn_top_pk[CN_TOP] = { 0.55, 0.85, 1.0, 1.0, 0.70, 0.0 };
+static const double k_cn_bot_u[CN_BOT] = { 0.12, 0.45, 1.0 };
+static const double k_cn_bot_pk[CN_BOT] = { 0.70, 0.80, 0.0 };
+/* Fixed model-space light: the soldier's (vtx), so canopy and body agree. */
+static const double k_cn_light[3] = { -0.35, 0.88, 0.18 };
+
+/* Palette: sand and olive cells, signal-orange tip cells (contrast against sky and ground). */
+static const double C_CN_SAND[3] = { 178, 160, 114 }, C_CN_OLIVE[3] = { 76, 88, 56 }, C_CN_TIP[3] = { 206, 96, 40 };
+static const double C_CN_MOUTH[3] = { 26, 24, 22 }, C_CN_LINE[3] = { 70, 67, 60 }, C_CN_RISER[3] = { 46, 48, 42 };
+
+static const double *cn_cell_rgb(int k)
 {
-    /* Two crossed thin quads along p0 -> p1 (drawn two-sided). */
-    const double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
-    const double a1[3] = { w, 0.0, 0.0 }, a2[3] = { 0.0, 0.0, w };
-    for (int k = 0; k < 2; ++k) {
-        const double *o = k ? a2 : a1;
-        const double n[3] = { k ? 1.0 : 0.0, 0.3, k ? 0.0 : 1.0 };
-        const double q[4][3] = { { p0[0] - o[0], p0[1] - o[1], p0[2] - o[2] }, { p0[0] + o[0], p0[1] + o[1], p0[2] + o[2] },
-                                 { p1[0] + o[0], p1[1] + o[1], p1[2] + o[2] }, { p1[0] - o[0], p1[1] - o[1], p1[2] - o[2] } };
-        uint32_t v[4];
-        for (int j = 0; j < 4; ++j) v[j] = vtx(m, j < 2 ? part0 : part1, q[j], n, rgb);
-        tri(m, v[0], v[1], v[2]);
-        tri(m, v[0], v[2], v[3]);
-    }
-    (void)d;
+    if (k == 0 || k == CN_CELLS - 1) return C_CN_TIP;
+    return (k & 1) ? C_CN_SAND : C_CN_OLIVE;
 }
 
-static void quad4(AMesh *m, const double a[3], const double b[3], const double c[3], const double d[3],
-                  const double n[3], const double *rgb)
+/* NACA four-digit half thickness per unit chord (closed trailing edge): a round nose, a thin tail. */
+static double cn_yt(double u)
 {
-    const uint32_t v0 = vtx(m, 0, a, n, rgb), v1 = vtx(m, 0, b, n, rgb), v2 = vtx(m, 0, c, n, rgb), v3 = vtx(m, 0, d, n, rgb);
-    tri(m, v0, v1, v2);
-    tri(m, v0, v2, v3);
+    if (u <= 0.0) return 0.0;
+    return 5.0 * CN_THICK * (0.2969 * sqrt(u) - 0.1260 * u - 0.3516 * u * u + 0.2843 * u * u * u - 0.1036 * u * u * u * u);
 }
 
-/* Ram-air canopy (M21, user reference): a wing arched across the span (x), 7 cells
- * that puff between the ribs, an airfoil along the chord (z, leading edge at -z),
- * open cell mouths at the front, 16 lines down to two risers at the shoulders. */
-#define CN_CELLS   7
-#define CN_SUB     2
-#define CN_SEG     (CN_CELLS * CN_SUB)
-#define CN_CHORD   3
-static void canopy_point(int i, int j, int top, double out[3], double n[3])
+/* Canopy surface: cell k, position t (0..1) across it, chord station u (0 = nose), top or bottom
+ * skin, bulge weight pk (0 = on the rib line). nr = the arc's outward normal there. */
+static void cn_point(int k, double t, double u, int top, double pk, double out[3], double nr[3])
 {
     const double PI = 3.14159265358979;
-    static const double k_u[CN_CHORD] = { 0.0, 0.32, 1.0 };          /* chord stations, front -> back */
-    static const double k_th[CN_CHORD] = { 0.55, 0.48, 0.06 };       /* airfoil thickness */
-    static const double k_drop[CN_CHORD] = { 0.16, 0.0, 0.12 };      /* nose and tail sit a little lower */
-    const double R = 4.3, A = 56.0 * PI / 180.0, YC = 1.95;
-    const double f = (double)i / (double)CN_SEG;                     /* 0..1 across the span */
-    const double a = -A + 2.0 * A * f;
-    const double sub = (double)(i % CN_SUB) / (double)CN_SUB;        /* position inside the cell */
-    const double puff = top ? 0.11 * sin(PI * sub) : -0.05 * sin(PI * sub);
-    const double th = k_th[j];
-    const double r = R + (top ? th * 0.62 + puff : -th * 0.38 + puff);
-    const double zc = -1.8 + 3.6 * k_u[j];
-    out[0] = r * sin(a);
-    out[1] = YC + r * cos(a) - k_drop[j];
-    out[2] = zc;
-    const double sgn = top ? 1.0 : -1.0;
-    n[0] = sgn * sin(a); n[1] = sgn * cos(a); n[2] = j == 0 ? -0.35 : (j == CN_CHORD - 1 ? 0.25 : 0.0);
+    const double s = -1.0 + 2.0 * ((double)k + t) / (double)CN_CELLS, as = fabs(s);
+    const double a = CN_A_DEG * PI / 180.0 * (0.80 * s + 0.20 * s * s * s);   /* flatter middle, curled tips */
+    double nx = CN_RY * sin(a), ny = CN_RX * cos(a);
+    const double nl = sqrt(nx * nx + ny * ny);
+    nx /= nl; ny /= nl;
+    const double c = CN_CHORD * (1.0 - CN_TAPER * as * as * as);
+    const double curl = u > 0.7 ? (u - 0.7) / 0.3 : 0.0;                      /* slight brake at the tail */
+    double h = tan(CN_TRIM_DEG * PI / 180.0) * (u - 0.45) * c - 0.05 * c * curl * curl;
+    h += top ? 1.2 * cn_yt(u) * c : -0.8 * cn_yt(u) * c;
+    h += (top ? CN_PUFF_TOP : -CN_PUFF_BOT) * pk * sin(PI * t);
+    out[0] = CN_RX * sin(a) + h * nx;
+    out[1] = CN_YC + CN_RY * cos(a) + h * ny;
+    out[2] = CN_LE_Z + CN_SWEEP * as * as * as + u * c;
+    nr[0] = nx; nr[1] = ny; nr[2] = 0.0;
 }
 
-/* Skin normal at span index ii for the quad starting at i: radial, tilted across the span by
- * the cell's puff (rising from the rib, falling into the next), exaggerated so each cell
- * reads as a filled tube - one half lit, one half shaded (reference video). */
-static void puff_normal(int i, int ii, int top, double n[3])
+static void v3sub(const double a[3], const double b[3], double o[3]) { o[0] = a[0] - b[0]; o[1] = a[1] - b[1]; o[2] = a[2] - b[2]; }
+static void v3cross(const double a[3], const double b[3], double o[3])
 {
-    const double PI = 3.14159265358979, A = 56.0 * PI / 180.0, R = 4.3;
-    const double a = -A + 2.0 * A * (double)ii / (double)CN_SEG;
-    const double sub = (double)(ii - (i / CN_SUB) * CN_SUB) / (double)CN_SUB;   /* 0..1 inside the quad's cell */
-    const double amp = top ? 0.11 : -0.05;
-    const double slope = 1.8 * amp * PI * cos(PI * sub) * (double)CN_CELLS / (2.0 * A) / R;
-    const double sgn = top ? 1.0 : -1.0;
-    n[0] = sgn * (sin(a) - slope * cos(a));
-    n[1] = sgn * (cos(a) + slope * sin(a));
-    n[2] = 0.0;
+    o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0];
+}
+static void v3norm(double v[3])
+{
+    const double l = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l > 1e-12) { v[0] /= l; v[1] /= l; v[2] /= l; }
 }
 
-static void quad4n(AMesh *m, const double p[4][3], const double n[4][3], const double *rgb)
+/* Surface normal by finite differences, the bulge's tilt exaggerated (CN_PUFF_TILT). */
+static void cn_normal(int k, double t, double u, int top, double pk, double n[3])
+{
+    double res[2][3];
+    for (int pass = 0; pass < 2; ++pass) {
+        const double w = pass ? pk : 0.0;
+        double pu0[3], pu1[3], pt0[3], pt1[3], nr[3], du[3], dt[3];
+        const double u0 = u - 0.01 < 0.0 ? 0.0 : u - 0.01, u1 = u + 0.01 > 1.0 ? 1.0 : u + 0.01;
+        cn_point(k, t, u0, top, w, pu0, nr);
+        cn_point(k, t, u1, top, w, pu1, nr);
+        cn_point(k, t - 0.01, u, top, w, pt0, nr);
+        cn_point(k, t + 0.01, u, top, w, pt1, nr);
+        v3sub(pu1, pu0, du);
+        v3sub(pt1, pt0, dt);
+        v3cross(dt, du, res[pass]);
+        v3norm(res[pass]);
+        const double out = top ? 1.0 : -1.0;
+        if ((res[pass][0] * nr[0] + res[pass][1] * nr[1]) * out < 0.0) { res[pass][0] = -res[pass][0]; res[pass][1] = -res[pass][1]; res[pass][2] = -res[pass][2]; }
+    }
+    for (int i = 0; i < 3; ++i) n[i] = res[0][i] + CN_PUFF_TILT * (res[1][i] - res[0][i]);
+    v3norm(n);
+}
+
+/* Vertex with an explicit (already lit) colour; part follows the line blend b (0 = canopy, 1 = body). */
+static uint32_t cn_vtx(AMesh *m, double b, const double p[3], const double n[3], const double rgb[3], double s)
+{
+    const int part = b >= 0.999 ? 1 : 0;
+    const double col[3] = { rgb[0] * s, rgb[1] * s, rgb[2] * s };
+    s_blend_other = 1;
+    s_blend_w = part ? 0.0 : b;
+    uint8_t *v = bytes_grow(&m->vb, MAP_VERTEX_STRIDE);
+    le_wr16(v + 0, (uint16_t)qa(p[0]));
+    le_wr16(v + 2, (uint16_t)qa(p[1]));
+    le_wr16(v + 4, (uint16_t)qa(p[2]));
+    le_wr16(v + 6, (uint16_t)part);
+    v[8] = c8a(col[0]); v[9] = c8a(col[1]); v[10] = c8a(col[2]);
+    {
+        int wq = (int)(s_blend_w * 15.0 + 0.5);
+        wq = wq < 0 ? 0 : (wq > 15 ? 15 : wq);
+        v[11] = (uint8_t)(wq ? ((s_blend_other & 15) << 4) | wq : 0);
+    }
+    s_blend_other = 0;
+    s_blend_w = 0.0;
+    memcpy(m->p[m->nv], p, sizeof m->p[0]);
+    memcpy(m->n[m->nv], n, sizeof m->n[0]);
+    return m->nv++;
+}
+
+/* Fabric lighting: the soldier's light, ribs darker (the cells puff between them), the underside
+ * dimmer and lit through the cloth, the open cell mouths dark inside. */
+static double cn_shade(const double n[3], double t, int kind)
+{
+    const double PI = 3.14159265358979;
+    const double ll = sqrt(k_cn_light[0] * k_cn_light[0] + k_cn_light[1] * k_cn_light[1] + k_cn_light[2] * k_cn_light[2]);
+    const double d = (n[0] * k_cn_light[0] + n[1] * k_cn_light[1] + n[2] * k_cn_light[2]) / ll;
+    const double rib = sin(PI * (t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t)));
+    if (kind == 1) {                                                  /* top skin, tips */
+        const double fill = -(n[0] * k_cn_light[0] + n[2] * k_cn_light[2]) / ll;
+        double s = 0.46 + 0.60 * (d > 0.0 ? d : 0.0) + 0.10 * (fill > 0.0 ? fill : 0.0) + 0.06 * n[1];
+        return s * (0.76 + 0.24 * rib);
+    }
+    if (kind == 0) {                                                  /* underside */
+        const double tr = -d > 0.0 ? -d : 0.0;
+        return (0.34 + 0.22 * tr + 0.10 * (d > 0.0 ? d : 0.0)) * (0.80 + 0.20 * rib);
+    }
+    return 0.9;                                                       /* mouths, lines */
+}
+
+static void cn_quad(AMesh *m, const double p[4][3], const double n[4][3], const double t[4], const double rgb[3], int kind)
 {
     uint32_t v[4];
-    for (int k = 0; k < 4; ++k) v[k] = vtx(m, 0, p[k], n[k], rgb);
+    for (int i = 0; i < 4; ++i) v[i] = cn_vtx(m, 0.0, p[i], n[i], rgb, cn_shade(n[i], t[i], kind));
     tri(m, v[0], v[1], v[2]);
     tri(m, v[0], v[2], v[3]);
 }
 
+/* A thin line p0 -> p1: two crossed quads (drawn two-sided). b0 / b1: how much each end follows
+ * the body (part 1) rather than the canopy (part 0). */
+static void cord(AMesh *m, const double p0[3], double b0, const double p1[3], double b1, double w, const double rgb[3])
+{
+    double d[3], a1[3], a2[3];
+    const double up[3] = { 0.0, 1.0, 0.0 }, side[3] = { 1.0, 0.0, 0.0 };
+    v3sub(p1, p0, d);
+    v3norm(d);
+    v3cross(d, up, a1);
+    if (a1[0] * a1[0] + a1[1] * a1[1] + a1[2] * a1[2] < 0.04) v3cross(d, side, a1);
+    v3norm(a1);
+    v3cross(d, a1, a2);
+    v3norm(a2);
+    for (int k = 0; k < 2; ++k) {
+        const double *o = k ? a2 : a1, *n = k ? a1 : a2;
+        const double q[4][3] = { { p0[0] - o[0] * w, p0[1] - o[1] * w, p0[2] - o[2] * w },
+                                 { p0[0] + o[0] * w, p0[1] + o[1] * w, p0[2] + o[2] * w },
+                                 { p1[0] + o[0] * w, p1[1] + o[1] * w, p1[2] + o[2] * w },
+                                 { p1[0] - o[0] * w, p1[1] - o[1] * w, p1[2] - o[2] * w } };
+        uint32_t v[4];
+        for (int j = 0; j < 4; ++j) v[j] = cn_vtx(m, j < 2 ? b0 : b1, q[j], n, rgb, 1.0);
+        tri(m, v[0], v[1], v[2]);
+        tri(m, v[0], v[2], v[3]);
+    }
+}
+
+/* Point on the underside at rib r (0..CN_CELLS), chord station u: where a line attaches. */
+static void cn_rib_point(int r, double u, double out[3])
+{
+    double nr[3];
+    if (r < CN_CELLS) cn_point(r, 0.0, u, 0, 0.0, out, nr);
+    else cn_point(CN_CELLS - 1, 1.0, u, 0, 0.0, out, nr);
+}
+
+static void cn_lerp(const double a[3], const double b[3], double f, double o[3])
+{
+    for (int i = 0; i < 3; ++i) o[i] = a[i] + (b[i] - a[i]) * f;
+}
+
 static void parachute(AMesh *m)
 {
-    static const double C_A[3] = { 62, 66, 70 }, C_B[3] = { 104, 110, 82 };  /* slate / olive cells: the shading reads */
-    static const double C_UNDER[3] = { 92, 94, 92 }, C_MOUTH[3] = { 22, 23, 25 }, C_LINE[3] = { 215, 215, 208 };
-    double p[4][3], n[3], tmp[3];
-    for (int i = 0; i < CN_SEG; ++i) {
-        const double *col = ((i / CN_SUB) & 1) ? C_B : C_A;
-        for (int j = 0; j + 1 < CN_CHORD; ++j) {
-            for (int top = 0; top < 2; ++top) {          /* top skin, under skin */
-                canopy_point(i, j, top, p[0], n);
-                canopy_point(i + 1, j, top, p[1], tmp);
-                canopy_point(i + 1, j + 1, top, p[2], tmp);
-                canopy_point(i, j + 1, top, p[3], tmp);
-                double nv[4][3];
-                puff_normal(i, i, top, nv[0]);
-                puff_normal(i, i + 1, top, nv[1]);
-                puff_normal(i, i + 1, top, nv[2]);
-                puff_normal(i, i, top, nv[3]);
-                quad4n(m, (const double (*)[3])p, (const double (*)[3])nv, top ? col : C_UNDER);
+    double p[4][3], n[4][3], nr[3];
+    /* Skins: CN_SUB quads per cell across the span, top and bottom along the chord. */
+    for (int k = 0; k < CN_CELLS; ++k) {
+        const double *col = cn_cell_rgb(k);
+        const double under[3] = { col[0] * 0.80 + 18.0, col[1] * 0.80 + 18.0, col[2] * 0.80 + 18.0 };
+        for (int sb = 0; sb < CN_SUB; ++sb) {
+            const double t0 = (double)sb / CN_SUB, t1 = (double)(sb + 1) / CN_SUB;
+            const double tt[4] = { t0, t1, t1, t0 };
+            for (int j = 0; j + 1 < CN_TOP; ++j) {
+                const double u[2] = { k_cn_top_u[j], k_cn_top_u[j + 1] }, pk[2] = { k_cn_top_pk[j], k_cn_top_pk[j + 1] };
+                for (int c = 0; c < 4; ++c) {
+                    const int uj = (c == 2 || c == 3);
+                    cn_point(k, tt[c], u[uj], 1, pk[uj], p[c], nr);
+                    cn_normal(k, tt[c], u[uj], 1, pk[uj], n[c]);
+                }
+                cn_quad(m, (const double (*)[3])p, (const double (*)[3])n, tt, col, 1);
             }
-        }
-        for (int e = 0; e < 2; ++e) {                     /* open mouths at the front, closed tail */
-            const int j = e ? CN_CHORD - 1 : 0;
-            canopy_point(i, j, 1, p[0], tmp);
-            canopy_point(i + 1, j, 1, p[1], tmp);
-            canopy_point(i + 1, j, 0, p[2], tmp);
-            canopy_point(i, j, 0, p[3], tmp);
-            const double ne[3] = { 0.0, 0.2, e ? 1.0 : -1.0 };
-            quad4(m, p[0], p[1], p[2], p[3], ne, e ? col : C_MOUTH);
+            for (int j = 0; j + 1 < CN_BOT; ++j) {
+                const double u[2] = { k_cn_bot_u[j], k_cn_bot_u[j + 1] }, pk[2] = { k_cn_bot_pk[j], k_cn_bot_pk[j + 1] };
+                for (int c = 0; c < 4; ++c) {
+                    const int uj = (c == 2 || c == 3);
+                    cn_point(k, tt[c], u[uj], 0, pk[uj], p[c], nr);
+                    cn_normal(k, tt[c], u[uj], 0, pk[uj], n[c]);
+                }
+                cn_quad(m, (const double (*)[3])p, (const double (*)[3])n, tt, under, 0);
+            }
+            /* Open cell mouth: from the nose down to the bottom lip, dark inside. */
+            for (int c = 0; c < 4; ++c) {
+                const int lip = (c == 2 || c == 3);
+                if (lip) cn_point(k, tt[c], k_cn_bot_u[0], 0, k_cn_bot_pk[0], p[c], nr);
+                else cn_point(k, tt[c], k_cn_top_u[0], 1, k_cn_top_pk[0], p[c], nr);
+                n[c][0] = nr[0] * 0.3; n[c][1] = nr[1] * 0.3 - 0.2; n[c][2] = -1.0;
+            }
+            cn_quad(m, (const double (*)[3])p, (const double (*)[3])n, tt, C_CN_MOUTH, 2);
         }
     }
-    for (int side = 0; side < 2; ++side) {                /* closed wing tips */
-        const int i = side ? CN_SEG : 0;
-        for (int j = 0; j + 1 < CN_CHORD; ++j) {
-            canopy_point(i, j, 1, p[0], tmp);
-            canopy_point(i, j + 1, 1, p[1], tmp);
-            canopy_point(i, j + 1, 0, p[2], tmp);
-            canopy_point(i, j, 0, p[3], tmp);
-            const double nt[3] = { side ? 1.0 : -1.0, 0.0, 0.0 };
-            quad4(m, p[0], p[1], p[2], p[3], nt, C_A);
-        }
-    }
-    /* Lines: from 4 ribs on each side, front and middle rows, to the riser at that shoulder. */
-    static const int k_rib[4] = { 1, 3, 5, 7 };          /* in cells from the tip */
-    for (int side = 0; side < 2; ++side)
-        for (int r = 0; r < 4; ++r)
-            for (int j = 0; j < 2; ++j) {
-                const int i = side ? CN_SEG - k_rib[r] * CN_SUB / 2 : k_rib[r] * CN_SUB / 2;
-                double a[3];
-                canopy_point(i, j, 0, a, tmp);
-                const double riser[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
-                beam(m, 0, 1, a, riser, 0.018, C_LINE);
+    /* Closed tip ribs (the airfoil section) and a small stabiliser panel under each tip. */
+    for (int side = 0; side < 2; ++side) {
+        const int k = side ? CN_CELLS - 1 : 0;
+        const double t = side ? 1.0 : 0.0, sg = side ? 1.0 : -1.0;
+        double top[CN_TOP][3], bot[CN_BOT][3];
+        for (int j = 0; j < CN_TOP; ++j) cn_point(k, t, k_cn_top_u[j], 1, 0.0, top[j], nr);
+        for (int j = 0; j < CN_BOT; ++j) cn_point(k, t, k_cn_bot_u[j], 0, 0.0, bot[j], nr);
+        double tn[3] = { nr[1] * sg, -nr[0] * sg, 0.0 };     /* along the arc, outwards */
+        if (tn[0] * sg < 0.0) { tn[0] = -tn[0]; tn[1] = -tn[1]; }
+        static const int k_tri[6][3] = { { 0, 1, 10 }, { 1, 2, 10 }, { 2, 11, 10 }, { 2, 3, 11 }, { 3, 4, 11 }, { 4, 5, 11 } };
+        const double rib_t[3] = { 0.5, 0.5, 0.5 };
+        for (int q = 0; q < 6; ++q) {
+            uint32_t v[3];
+            for (int c = 0; c < 3; ++c) {
+                const int id = k_tri[q][c];
+                const double *pp = id < 10 ? top[id] : bot[id - 10];
+                v[c] = cn_vtx(m, 0.0, pp, tn, C_CN_TIP, cn_shade(tn, rib_t[c], 1) * 0.92);
             }
-    for (int side = 0; side < 2; ++side) {               /* risers: webbing down to the harness */
-        const double t0[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
-        const double t1[3] = { side ? 0.17 : -0.17, ACT_CHUTE_ANCHOR_Y - 0.05, 0.0 };
-        beam(m, 1, 1, t0, t1, 0.03, C_UNDER);
+            tri(m, v[0], v[1], v[2]);
+        }
+        double st[3][3];                                      /* stabiliser: hangs from the tip rib */
+        cn_point(k, t, 0.20, 0, 0.0, st[0], nr);
+        cn_point(k, t, 0.85, 0, 0.0, st[1], nr);
+        cn_point(k, t, 0.45, 0, 0.0, st[2], nr);
+        for (int i = 0; i < 3; ++i) st[2][i] -= nr[i] * 0.55;
+        uint32_t v[3];
+        for (int c = 0; c < 3; ++c) v[c] = cn_vtx(m, 0.0, st[c], tn, C_CN_TIP, 0.62);
+        tri(m, v[0], v[1], v[2]);
+    }
+    /* Lines: on each side three load-bearing ribs carry an A, B and C line that meet in a
+     * cascade, then one main line to the riser; the brake lines fan in from the trailing edge. */
+    const double ay = ACT_CHUTE_ANCHOR_Y;
+    for (int side = 0; side < 2; ++side) {
+        const double sg = side ? 1.0 : -1.0;
+        const double riser[3] = { sg * 0.20, ay + 0.35, -0.02 }, toggle[3] = { sg * 0.22, ay + 0.32, 0.06 };
+        static const int k_ribs[3] = { 0, 2, 4 };
+        static const double k_row[3] = { 0.14, 0.40, 0.70 };
+        for (int r = 0; r < 3; ++r) {
+            const int rib = side ? CN_CELLS - k_ribs[r] : k_ribs[r];
+            double at[3][3], mid[3] = { 0.0, 0.0, 0.0 }, cas[3];
+            for (int j = 0; j < 3; ++j) {
+                cn_rib_point(rib, k_row[j], at[j]);
+                for (int i = 0; i < 3; ++i) mid[i] += at[j][i] / 3.0;
+            }
+            cn_lerp(mid, riser, 0.30, cas);
+            for (int j = 0; j < 3; ++j) cord(m, at[j], 0.0, cas, 0.30, 0.011, C_CN_LINE);
+            cord(m, cas, 0.30, riser, 1.0, 0.016, C_CN_LINE);
+        }
+        double te[3][3], tm[3] = { 0.0, 0.0, 0.0 }, bc[3];
+        for (int j = 0; j < 3; ++j) {
+            cn_rib_point(side ? CN_CELLS - 1 - j : 1 + j, 0.97, te[j]);
+            for (int i = 0; i < 3; ++i) tm[i] += te[j][i] / 3.0;
+        }
+        cn_lerp(tm, toggle, 0.60, bc);
+        for (int j = 0; j < 3; ++j) cord(m, te[j], 0.0, bc, 0.60, 0.010, C_CN_LINE);
+        cord(m, bc, 0.60, toggle, 1.0, 0.014, C_CN_LINE);
+        /* Riser webbing down to the harness at the shoulder. */
+        const double hs[3] = { sg * 0.17, ay - 0.05, 0.0 };
+        cord(m, riser, 1.0, hs, 1.0, 0.026, C_CN_RISER);
+    }
+    /* Slider: a small fabric square on the lines just above the risers. */
+    {
+        const double y = ay + 0.48, sn[3] = { 0.0, 1.0, 0.0 };
+        const double q[4][3] = { { -0.28, y, -0.14 }, { 0.28, y, -0.14 }, { 0.28, y, 0.16 }, { -0.28, y, 0.16 } };
+        uint32_t v[4];
+        for (int c = 0; c < 4; ++c) v[c] = cn_vtx(m, 0.9, q[c], sn, C_CN_OLIVE, 0.85);
+        tri(m, v[0], v[1], v[2]);
+        tri(m, v[0], v[2], v[3]);
     }
 }
 
@@ -645,6 +806,7 @@ int actors_write(const char *path)
     s_mesh.nv = s_mesh.ntri = 0;
     memset(&chute, 0, sizeof chute);
     parachute(&s_mesh);
+    if (s_mesh.nv > MAXV) { fprintf(stderr, "actors: parachute has too many vertices\n"); return 1; }
     chute_tris = s_mesh.ntri;
     mesh_out(&chute, &s_mesh, &chute_nv);
     const OutSection sec[6] = {
