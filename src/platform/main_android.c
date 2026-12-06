@@ -2160,8 +2160,10 @@ static void app_frame(App *a)
         hs.vest = inv_level(v->vest);
         hs.pack = inv_level(v->pack);
         if (a->gear_override) { hs.helmet = a->gear[0]; hs.vest = a->gear[1]; hs.pack = a->gear[2]; }
-        if (hs.sight == 1 && renderer_sight_use(&a->rend, hs.weapon_icon)) {
-            /* M22c: the baked iron sight picture: left half + mirrored right half, jumping with the recoil */
+        const int sight_img = hs.sight == 1 ? hs.weapon_icon
+                            : (hs.sight == 2 ? (hs.weapon_icon == 0 || hs.weapon_icon == 1 ? SIGHT_RD_PISTOL : SIGHT_RD_RIFLE) : -1);
+        if (sight_img >= 0 && renderer_sight_use(&a->rend, sight_img)) {
+            /* M22c: the baked sight picture (iron sights, red dot): left half + mirrored right half, jumping with the recoil */
             const float kx = (float)a->egl.width / (float)DISPLAY_REF_W, ky = (float)a->egl.height / (float)DISPLAY_REF_H;
             const float y0 = (SIGHT_REF_Y0 - hs.kick * 5.0f) * ky, hh = (480.0f - SIGHT_REF_Y0) * ky + hs.kick * 5.0f * ky;
             const float hw = (427.0f - SIGHT_REF_X0) * kx;

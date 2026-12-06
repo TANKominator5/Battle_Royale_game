@@ -776,3 +776,8 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 - Settings page: AUTO QUALITY, FPS CAP, RESOLUTION, VIEW DISTANCE, LOOK SENSITIVITY, SHOW FPS; each button steps its value and applies it at once; BACK (or the BACK key) saves `files/settings.bin` (12 bytes, checked). Opened from the start screen (bottom left) and the pause menu.
 - Quality is not measured under the pause menu or the settings page. Shots: `M28_menu.png`, `M28_settings.png`, `M28_fps.png`, `M28_lowest.png`.
 
+### M28b — red dot sight (user: "looks horrible") (2026-12-06)
+
+- The red dot was a flat grey ring with a bar. It is now baked like the iron sights (sights.bin v2, 13 pictures): a reflex sight on a rail for rifles, SMGs, shotguns and the LMG (square black hood, rounded window, sunshade lip, LED emitter, side buttons, clamp, rail and receiver below) and a mini red dot cut into the slide for VIPER 9 and COBRA. The lens has a faint blue-violet coating, brighter at the top; the dot is a soft red glow with a bright core, drawn by the HUD at the aim point.
+- sights.bin 6.8 MB (was 5.8 MB; outside the map lock). Same texture slot, no extra draws. 57.4 FPS while aiming. Shots `docs/shots/RD_raptor.png`, `RD_viper.png`.
+

@@ -30,9 +30,16 @@ typedef struct Prim {
     double c[3], h[3], r;        /* box: half extents h, edge radius r; cylinder: radius h[0], half length h[2] */
     double roll, pitch;          /* object rotation about z, then about x (degrees) */
     double cc[3], ch[3];         /* cut: cylinder along z (radius ch[0] at cc.xy) or box (centre cc, half ch) */
+    double cr;                   /* box cut: edge radius (rounded window) */
 } Prim;
 
-typedef struct Scene { Prim p[MAX_PRIMS]; int n; double zf; } Scene;
+typedef struct Scene {
+    Prim   p[MAX_PRIMS];
+    int    n;
+    double zf;
+    int    glass;                 /* red dot: a tinted lens at z = gz, rounded rect gx x gy (radius gr) */
+    double gz, gx, gy, gr;
+} Scene;
 
 typedef struct Mat { double alb[3], spec, shin, grain, emis, wood; } Mat;
 
@@ -247,6 +254,44 @@ static void build(int w, Scene *s)
         box(s, 0, -0.042, 0.30, 0.020, 0.008, 0.12, 0.004, M_WOOD);
         break;
     }
+    case SIGHT_RD_RIFLE: {   /* reflex sight on a rail: square hood, rounded window, LED housing, rail and receiver below */
+        const double zs = 0.18;
+        s->zf = 3.0;                                       /* the eye is on the target: the sight is a touch soft */
+        p = box(s, 0, -0.002, zs, 0.0245, 0.0245, 0.022, 0.005, M_BLACK);           /* hood */
+        cut_box(p, 0, 0.0, zs, 0.0175, 0.0155, 0.06);
+        p->cr = 0.0045;
+        p = box(s, 0, 0.0185, zs + 0.016, 0.0215, 0.0035, 0.010, 0.002, M_BLACK);   /* sunshade lip over the front */
+        box(s, 0, -0.0165, zs - 0.012, 0.0045, 0.0022, 0.004, 0.0008, M_BLACK);     /* LED emitter at the window foot */
+        cylx(s, -0.0262, -0.006, zs - 0.004, 0.0042, 0.0025, M_POLY);              /* brightness buttons */
+        cylx(s, -0.0262, -0.006, zs + 0.008, 0.0042, 0.0025, M_POLY);
+        box(s, 0, -0.031, zs, 0.0205, 0.0075, 0.024, 0.003, M_BLACK);               /* body below the window */
+        box(s, 0, -0.0415, zs, 0.0165, 0.0035, 0.020, 0.0012, M_BLACK);             /* rail clamp */
+        cylx(s, -0.0175, -0.0415, zs, 0.0030, 0.0020, M_STEEL);                    /* clamp bolt */
+        box(s, 0, -0.0612, 0.25, 0.0205, 0.0150, 0.20, 0.003, M_STEEL);             /* receiver */
+        box(s, 0, -0.0465, 0.25, 0.0110, 0.0020, 0.20, 0.0008, M_BLACK);            /* rail */
+        rail_teeth(s, -0.0440, 0.06, 28, 0.0110, M_BLACK);
+        s->glass = 1;
+        s->gz = zs + 0.012; s->gx = 0.0175; s->gy = 0.0155; s->gr = 0.0045;
+        break;
+    }
+    case SIGHT_RD_PISTOL: {  /* mini red dot cut into a pistol slide */
+        const double zs = 0.14;
+        s->zf = 3.0;
+        p = box(s, 0, -0.0035, zs, 0.0140, 0.0165, 0.012, 0.004, M_BLACK);          /* hood */
+        cut_box(p, 0, 0.0, zs, 0.0105, 0.0115, 0.05);
+        p->cr = 0.0032;
+        box(s, 0, -0.0125, zs - 0.007, 0.0030, 0.0016, 0.003, 0.0006, M_BLACK);     /* emitter */
+        cylx(s, -0.0148, -0.009, zs, 0.0028, 0.0015, M_POLY);                       /* button */
+        box(s, 0, -0.0215, zs, 0.0130, 0.0045, 0.016, 0.0018, M_BLACK);             /* plate */
+        box(s, 0, -0.0345, 0.17, 0.0125, 0.0095, 0.10, 0.0022, M_BLACK);            /* slide */
+        for (int k = 0; k < 6; ++k)                                                  /* rear serrations */
+            box(s, -0.0128, -0.0345, 0.080 + k * 0.004, 0.0006, 0.0085, 0.0010, 0.0002, M_STEEL);
+        box(s, 0, -0.026, 0.235, 0.0013, 0.0032, 0.0025, 0.0004, M_STEEL);          /* co-witness front post */
+        box(s, 0, -0.054, 0.15, 0.012, 0.008, 0.05, 0.003, M_POLY);                 /* frame */
+        s->glass = 1;
+        s->gz = zs + 0.006; s->gx = 0.0105; s->gy = 0.0115; s->gr = 0.0032;
+        break;
+    }
     default: {  /* LONGBOW: sniper backup irons, low notch blade, thin eared post */
         const double zr = 0.10, zf = 0.42;
         s->zf = zf;
@@ -308,7 +353,7 @@ static double prim_d(const Prim *p, const double w[3])
     if (p->cut == C_CYLZ) {
         d = dmax(d, -(len2(w[0] - p->cc[0], w[1] - p->cc[1]) - p->ch[0]));
     } else if (p->cut == C_BOX) {
-        d = dmax(d, -sd_box(w[0] - p->cc[0], w[1] - p->cc[1], w[2] - p->cc[2], p->ch, 0.0));
+        d = dmax(d, -sd_box(w[0] - p->cc[0], w[1] - p->cc[1], w[2] - p->cc[2], p->ch, p->cr));
     }
     return d;
 }
@@ -491,6 +536,18 @@ static void render_sight(int w, uint8_t *out)
                         for (int k = 0; k < 3; ++k) acc[k] += rgb[k];
                         a += 1.0;
                         zsum += z;
+                    } else if (sc.glass) {                    /* the lens: a faint blue-violet coating, brighter at the top */
+                        const double gx = d[0] / d[2] * sc.gz, gy = d[1] / d[2] * sc.gz;
+                        const double qx = fabs(gx) - (sc.gx - sc.gr), qy = fabs(gy) - (sc.gy - sc.gr);
+                        const double sd = len2(dmax(qx, 0), dmax(qy, 0)) + dmin(dmax(qx, qy), 0.0) - sc.gr;
+                        if (sd < 0.0) {
+                            const double up = 0.5 + 0.5 * gy / sc.gy;          /* sky reflection at the top */
+                            const double ga = 0.10 + 0.10 * up * up;
+                            const double gc[3] = { 0.30 + 0.25 * up, 0.36 + 0.25 * up, 0.62 + 0.20 * up };
+                            for (int k = 0; k < 3; ++k) acc[k] += gc[k] * ga;
+                            a += ga;
+                            zsum += sc.gz * ga;
+                        }
                     }
                 }
             const int idx = j * W + i;

@@ -108,14 +108,18 @@ static void circle4(Batch *b, const Px *p, float cx, float cy, float r, int tx, 
 }
 
 /* Sight overlays (M22, user: iron sights on every gun, red dot, 2x, 4x). */
-static void sight_view(Batch *b, const Px *p, int sight, int weapon, float kick)
+static void sight_view(Batch *b, const Px *p, int sight, int weapon, float kick, int baked)
 {
     const float cx = 427.0f, cy = 240.0f;
     const uint32_t metal = 0x1C1E20FFu, reticle = 0x101010F0u;
     (void)metal;
     if (sight == 1) {                                     /* iron sights: each gun its own (ui/sights.c) */
         sight_iron_draw(b, p->kx, p->ky, weapon < 0 ? 4 : weapon, kick);
-    } else if (sight == 2) {                              /* red dot: housing ring, mount, the dot */
+    } else if (sight == 2 && baked) {                     /* red dot: the baked sight is drawn already; the dot glows */
+        batch_shape(b, SHAPE_DISC, cx * p->kx, cy * p->ky, 6.5f * p->kx, 0xFF302830u);   /* glow */
+        batch_shape(b, SHAPE_DISC, cx * p->kx, cy * p->ky, 3.6f * p->kx, 0xFF3A2C80u);
+        batch_shape(b, SHAPE_DISC, cx * p->kx, cy * p->ky, 2.0f * p->kx, 0xFF6050FFu);   /* core */
+    } else if (sight == 2) {                              /* red dot fallback (no sights.bin): housing ring, mount, the dot */
         circle4(b, p, cx, cy, 118.0f, UI_RING_X, UI_RING_Y, 0x2A2C2EF0u);
         rect(b, p, cx - 70.0f, cy + 112.0f, 140.0f, 22.0f, 0x2A2C2EFFu);
         rect(b, p, cx - 5.0f, cy - 5.0f, 10.0f, 10.0f, 0xFF303050u);
@@ -271,7 +275,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         return;
     }
     if (st->mode == HUD_GROUND && st->sight && !(st->sight == 1 && st->iron_baked))
-        sight_view(b, &p, st->sight, st->weapon_icon, st->kick);
+        sight_view(b, &p, st->sight, st->weapon_icon, st->kick, st->iron_baked);
     if (st->mode == HUD_GROUND && !st->sight) {           /* hip crosshair: the gap shows the spread */
         const float cx = 427.0f, cy = 240.0f, g = st->crosshair;
         if (g < 0.0f) {

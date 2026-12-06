@@ -17,9 +17,12 @@
 #include "mapfile.h"
 
 #define SIGHTSFILE_MAGIC    0x47495352u   /* "RSIG" read as little-endian u32 */
-#define SIGHTSFILE_VERSION  1u
+#define SIGHTSFILE_VERSION  2u   /* v2: + the two red-dot views (user after M28) */
 
-#define SIGHT_COUNT   11                  /* weapons, weapon_shapes.h order */
+#define SIGHT_IRON_COUNT 11               /* iron sights: weapons, weapon_shapes.h order */
+#define SIGHT_RD_RIFLE   11               /* red dot on a rail (rifles, SMGs, shotguns, LMG) */
+#define SIGHT_RD_PISTOL  12               /* mini red dot on a pistol slide (VIPER 9, COBRA) */
+#define SIGHT_COUNT      13
 #define SIGHT_W       256
 #define SIGHT_H       512
 #define SIGHT_BYTES   (SIGHT_W * SIGHT_H * 4)
