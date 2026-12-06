@@ -28,6 +28,15 @@ typedef struct AnimState {
     float   dir;            /* +1 forwards, -1 backwards gait */
     uint8_t on_ground;
     float   ff, ch;         /* freefall / parachute pose weights */
+    /* Descent motion (reference video): smoothed stick, turn rate, body tilt and swings. */
+    float   sf, ss;         /* stick forward (+) / back (-), right (+) / left (-), smoothed */
+    float   turn;           /* body yaw rate, deg/s (smoothed) */
+    float   tilt, tilt_v;   /* body tilt, deg (+ = head forward / belly down) and its rate */
+    float   bank, bank_v;   /* roll into a drift or turn, deg, and rate */
+    float   sw, sw_v;       /* hanging swing under the canopy, deg (+ = feet back), and rate */
+    float   open;           /* canopy deployment 0..1 (Descent.open) */
+    float   calm;           /* 1 high up .. 0 at touchdown: swings fade out */
+    float   ff_t, ch_t;     /* seconds in freefall / under the canopy */
 } AnimState;
 
 typedef struct AnimInput {
@@ -39,6 +48,9 @@ typedef struct AnimInput {
     uint8_t face_view;      /* body always faces view_yaw (player, PUBG-style); else the travel direction */
     uint8_t freefall;       /* M21: spread belly-down */
     uint8_t chute;          /* M21: hanging under the canopy */
+    float   steer_f, steer_s;   /* descent stick: forward (+) / back (-), right (+) / left (-), -1..1 */
+    float   chute_open;     /* canopy deployment 0..1 */
+    float   drop_h;         /* height above the ground in the descent, m */
 } AnimInput;
 
 /* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */
@@ -47,6 +59,8 @@ typedef struct AnimPose {
     float    root_y;        /* metres (bob, crouch, landing) */
     float    shadow_y;      /* metres: the shadow disc stays on the ground */
     uint32_t hidden;        /* bit per part */
+    uint8_t  has_root;      /* descent: root[] tilts / swings the whole body */
+    float    root[12];      /* 3x4 row-major, model units, applied above the pelvis */
 } AnimPose;
 
 typedef struct AnimSkeleton {
@@ -68,5 +82,11 @@ void anim_part_m34(const float rot[3], const float pivot[3], float out[12]);
 
 /* 3x4 row-major matrix per part (12 floats), model units, for the P1 shader. */
 void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12]);
+
+/* Parachute bones (actors.bin ACTSEC_CHUTE): part 0 = canopy + upper line ends
+ * (flies up the lines, inflates, pitches and banks), part 1 = lower line ends and
+ * risers (they follow the body). Identity scale and no swing once fully open and
+ * calm, which is where the landing collapse takes over. */
+void anim_chute_bones(const AnimState *s, float out[ACT_PART_COUNT * 12]);
 
 #endif /* SR_ANIM_H */

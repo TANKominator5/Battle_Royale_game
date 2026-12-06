@@ -128,6 +128,21 @@
 #define CHUTE_SIDE_MPS           4.0f
 #define DROP_CAM_DIST_M          5.5f   /* camera behind the falling soldier */
 #define CHUTE_CAM_DIST_M         12.5f  /* ... and further back under the canopy, which stays in frame */
+/* Descent animation (user reference video after M31): look only, the descent physics above are unchanged. */
+#define FALL_TILT_DIVE_DEG       112.0f /* stick forward: head-down dive, arms swept back */
+#define FALL_TILT_BRAKE_DEG      52.0f  /* stick back: sits up, arms and knees forward */
+#define FALL_BANK_DEG            26.0f  /* stick sideways: rolls into the drift */
+#define FALL_TURN_BANK           0.10f  /* ... plus this many degrees of roll per deg/s of turning */
+#define CHUTE_LINE_STRETCH       0.28f  /* share of CHUTE_OPEN_S the canopy bag takes to fly up the lines */
+#define CHUTE_JOLT_HZ            0.95f  /* the opening swings the body from belly-down to hanging ... */
+#define CHUTE_JOLT_DAMP          0.38f  /* ... past vertical and back (damping ratio) */
+#define CHUTE_SWING_HZ           0.55f  /* hanging body swings under the canopy when the stick changes */
+#define CHUTE_SWING_DAMP         0.30f
+#define CHUTE_SWING_DEG          12.0f  /* stick forward: the body swings back, stick back: forward */
+#define CHUTE_PITCH_DEG          9.0f   /* stick forward: the canopy dips its nose, back: flares */
+#define CHUTE_BANK_DEG           17.0f  /* stick sideways: canopy and body bank into the drift */
+#define CHUTE_TURN_BANK          0.12f  /* ... plus degrees of bank per deg/s of turning */
+#define CHUTE_CALM_M             4.0f   /* swing and bank settle below this height: neutral at touchdown */
 #define LAND_BLEND_S             1.4f   /* after landing the camera eases in to the shoulder view (user after M21b) */
 #define LAND_PITCH_DEG           -8.0f  /* ... and tilts up from looking down to about this */
 #define CHUTE_COLLAPSE_S         1.2f   /* the canopy collapses behind the landed player */
