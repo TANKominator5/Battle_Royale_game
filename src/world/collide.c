@@ -98,6 +98,53 @@ int collide_gable_roof(const World *w, float x, float z, float *top, float *dx, 
     return found;
 }
 
+/* ---- Window vault ---------------------------------------------------------- */
+
+int collide_find_window(const World *w, float x, float feet_y, float z, float yaw_deg, float to[3], float *sill)
+{
+    if (!w->ncolliders) return 0;
+    const float ya = yaw_deg * 0.017453293f, fx = sinf(ya), fz = -cosf(ya);
+    const int cell = cell_of(z) * GRID_N + cell_of(x);
+    const uint16_t *idx = w->grid_idx + w->grid_first[cell];
+    float best = 1e9f;
+    int found = 0;
+    for (uint32_t k = 0; k < w->grid_count[cell]; ++k) {
+        const Collider *c = &w->colliders[idx[k]];
+        if (c->type != MAP_COLL_BOX || c->flags != MAP_COLL_CAMERA || c->owner == MAP_COLL_OWNER_NONE) continue;
+        const float rise = c->y0 - feet_y;
+        if (rise < VAULT_SILL_MIN_M || rise > VAULT_SILL_MAX_M || c->y1 - c->y0 < VAULT_OPEN_MIN_M) continue;
+        const float ex = c->x1 - c->x0, ez = c->z1 - c->z0;
+        const int thin_x = ex < ez;                       /* the pane lies across x: the wall normal is x */
+        const float width = thin_x ? ez : ex;
+        if (width < VAULT_WIDTH_MIN_M) continue;
+        const float cx = (c->x0 + c->x1) * 0.5f, cz = (c->z0 + c->z1) * 0.5f;
+        const float half_t = (thin_x ? ex : ez) * 0.5f;
+        const float d = thin_x ? x - cx : z - cz;         /* signed distance to the pane plane */
+        const float lat = thin_x ? z - cz : x - cx;       /* along the wall */
+        if (fabsf(d) > VAULT_REACH_M + half_t || fabsf(d) < half_t) continue;
+        if (fabsf(lat) > width * 0.5f + 0.15f) continue;
+        const float nx = thin_x ? (d > 0.0f ? -1.0f : 1.0f) : 0.0f, nz = thin_x ? 0.0f : (d > 0.0f ? -1.0f : 1.0f);
+        if (fx * nx + fz * nz < VAULT_FACING_COS) continue;   /* must face the window */
+        if (fabsf(d) >= best) continue;
+        float l = lat;                                    /* land square to the opening, inside its width */
+        const float lim = width * 0.5f - PLAYER_RADIUS_M * 0.6f;
+        if (l > lim) l = lim;
+        if (l < -lim) l = -lim;
+        const float out = half_t + VAULT_LAND_M;
+        float tx = thin_x ? cx + nx * out : cx + l, tz = thin_x ? cz + l : cz + nz * out;
+        /* the landing spot must be free (no wall, trunk or furniture block) */
+        float px = tx, pz = tz;
+        if (collide_resolve(w, &px, &pz, c->y0 + 0.05f, PLAYER_HEIGHT_M * 0.5f, PLAYER_RADIUS_M) &&
+            (fabsf(px - tx) + fabsf(pz - tz) > 0.15f))
+            continue;
+        best = fabsf(d);
+        to[0] = tx; to[1] = c->y0; to[2] = tz;
+        *sill = c->y0;
+        found = 1;
+    }
+    return found;
+}
+
 /* ---- Character push-out --------------------------------------------------- */
 
 /* An opening or open door leaf (its closed blocker is switched off) is a thin

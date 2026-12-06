@@ -397,6 +397,13 @@ static void app_phase_buttons(App *a)
     a->controls.btn[BTN_HELI_JUMP].active = 1;
     a->controls.btn[BTN_CHUTE].visible = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
     a->controls.btn[BTN_CHUTE].active = 1;
+    {   /* JUMP becomes VAULT next to a window (user after M21c) */
+        const int v = ground && a->game.player_spawned &&
+                      player_can_vault(&a->game.player, &a->world, a->game.yaw_deg);
+        const char *lab = v ? "VAULT" : "JUMP";
+        memcpy(a->controls.btn[BTN_JUMP].label, lab, strlen(lab) + 1);
+        a->controls.btn[BTN_JUMP].active = (uint8_t)v;
+    }
     a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
@@ -1251,7 +1258,7 @@ static void app_frame(App *a)
             ain.on_ground = pl->on_ground;
             ain.aim = (uint8_t)(controls_held(&a->controls, BTN_ADS) || controls_held(&a->controls, BTN_FIRE));
             ain.face_view = 1;                 /* PUBG-style: the body turns with the camera */
-            ain.crouch = a->crouched;
+            ain.crouch = (uint8_t)(a->crouched || a->game.player.vaulting);   /* tucked over the sill */
             ain.freefall = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
             ain.chute = (uint8_t)(a->match == MATCH_DROP && a->descent.chute);
             anim_step(&a->panim, &ain, sdt);

@@ -143,9 +143,48 @@ static int step_ok(const World *w, const Player *p, float x1, float z1)
     return 1;
 }
 
+int player_can_vault(const Player *p, const World *w, float yaw_deg)
+{
+    float to[3], sill;
+    return p->on_ground && !p->vaulting && collide_find_window(w, p->x, p->y, p->z, yaw_deg, to, &sill);
+}
+
+/* Vault: up onto the sill, across, then a normal fall to the floor beyond. */
+static void vault_step(Player *p, float dt)
+{
+    p->vault_t += dt;
+    const float u = p->vault_t / VAULT_S > 1.0f ? 1.0f : p->vault_t / VAULT_S;
+    const float up = u < 0.35f ? u / 0.35f : 1.0f;                 /* climb */
+    float h = u < 0.25f ? 0.0f : (u - 0.25f) / 0.75f;              /* across */
+    h = h * h * (3.0f - 2.0f * h);
+    const float top = p->vault_to[1] + 0.05f;
+    const float y0 = p->vault_from[1];
+    p->y = y0 + (top - y0) * (up * (2.0f - up));
+    p->x = p->vault_from[0] + (p->vault_to[0] - p->vault_from[0]) * h;
+    p->z = p->vault_from[2] + (p->vault_to[2] - p->vault_from[2]) * h;
+    if (u >= 1.0f) {
+        p->vaulting = 0;
+        p->on_ground = 0;                                          /* drop to the floor or ground beyond */
+        p->vy = 0.0f;
+    }
+}
+
 void player_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
 {
     p->px = p->x; p->py = p->y; p->pz = p->z;
+    if (p->vaulting) { vault_step(p, dt); return; }
+    if (p->on_ground && in->jump_pressed) {
+        float to[3], sill;
+        if (collide_find_window(w, p->x, p->y, p->z, yaw_deg, to, &sill)) {
+            p->vaulting = 1;
+            p->vault_t = 0.0f;
+            p->vault_from[0] = p->x; p->vault_from[1] = p->y; p->vault_from[2] = p->z;
+            memcpy(p->vault_to, to, sizeof p->vault_to);
+            p->blocked = 0;
+            vault_step(p, dt);
+            return;
+        }
+    }
     const float yaw = yaw_deg * 3.14159265f / 180.0f;
     const float f = -in->move_y, s = in->move_x;                  /* stick up = forward */
     /* PUBG-style: the body faces the camera; strafing is a little slower and
@@ -372,7 +411,7 @@ static int check(int ok, const char *what, float v)
 /* Collision + raycasts on flat ground (20 m) with a trunk, a wall and a low rock. */
 static int collision_selftest(World *w)
 {
-    enum { NC = 20, STEP0 = 3, SLAB = 15, DOOR = 16, FLAT = 17, GLO = 18, GUP = 19 };
+    enum { NC = 24, STEP0 = 3, SLAB = 15, DOOR = 16, FLAT = 17, GLO = 18, GUP = 19, WL = 20, WR = 21, WS = 22, PANE = 23 };
     static Collider c[NC];
     static uint16_t first[MAP_GRID_COUNT * MAP_GRID_COUNT], count[MAP_GRID_COUNT * MAP_GRID_COUNT], idx[128];
     static uint16_t rfirst[WORLD_RGRID_N * WORLD_RGRID_N], rcount[WORLD_RGRID_N * WORLD_RGRID_N], ridx[128];
@@ -412,6 +451,23 @@ static int collision_selftest(World *w)
     c[GUP].x0 = 580.0f; c[GUP].x1 = 590.0f; c[GUP].z0 = 592.5f; c[GUP].z1 = 597.5f; c[GUP].y0 = 24.0f; c[GUP].y1 = 25.0f;
     c[GUP].type = MAP_COLL_BOX; c[GUP].flags = MAP_COLL_SHOT | MAP_COLL_CAMERA; c[GUP].owner = 2;
     c[0].owner = c[1].owner = c[2].owner = MAP_COLL_OWNER_NONE;
+    /* wall along x at z 640..640.2 with a window x 501.5..502.5, sill y 21, top y 22 (house 3) */
+    {
+        static const float k_wall[4][6] = {
+            { 498.0f, 19.0f, 640.0f, 501.5f, 23.0f, 640.2f },     /* left of the window */
+            { 502.5f, 19.0f, 640.0f, 506.0f, 23.0f, 640.2f },     /* right */
+            { 501.5f, 19.0f, 640.0f, 502.5f, 21.0f, 640.2f },     /* below the sill */
+            { 501.5f, 21.0f, 640.0f, 502.5f, 22.0f, 640.2f },     /* the pane */
+        };
+        for (int i = 0; i < 4; ++i) {
+            Collider *q = &c[WL + i];
+            q->x0 = k_wall[i][0]; q->y0 = k_wall[i][1]; q->z0 = k_wall[i][2];
+            q->x1 = k_wall[i][3]; q->y1 = k_wall[i][4]; q->z1 = k_wall[i][5];
+            q->type = MAP_COLL_BOX;
+            q->flags = i == 3 ? MAP_COLL_CAMERA : (MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA);
+            q->owner = 3;
+        }
+    }
     for (int i = 0; i < NC; ++i) { collider_finish(&c[i]); collider_mark_roof(&c[i]); }
     memset(off, 0, sizeof off);
     const int n = collide_build_grid(c, NC, first, count, idx, 128);
@@ -479,6 +535,29 @@ static int collision_selftest(World *w)
                "open leaf: stop z (m)", 610.0f - d);
     d = test_walk_x(w, 541.2f, &blocked);
     f += check(d > 21.0f, "open leaf: pass its end (m)", d);
+    /* Window vault: blocked by the sill when walking; JUMP facing the window climbs through it. */
+    {
+        Player vp;
+        GameInput in;
+        memset(&vp, 0, sizeof vp);
+        memset(&in, 0, sizeof in);
+        vp.x = 502.0f; vp.z = 641.0f; vp.y = 20.0f; vp.on_ground = 1;
+        const int can = player_can_vault(&vp, w, 0.0f);            /* facing -z: the window */
+        const int cant_away = player_can_vault(&vp, w, 180.0f);
+        in.move_y = -1.0f;
+        for (int fr = 0; fr < 60; ++fr) player_step(&vp, w, &in, 1.0f / 60.0f, 0.0f);   /* walk into the wall */
+        const float stop_z = vp.z;
+        in.jump_pressed = 1;
+        player_step(&vp, w, &in, 1.0f / 60.0f, 0.0f);
+        in.jump_pressed = 0;
+        in.move_y = 0.0f;
+        for (int fr = 0; fr < 120; ++fr) player_step(&vp, w, &in, 1.0f / 60.0f, 0.0f);
+        const int ok = can && !cant_away && stop_z > 640.2f && vp.z < 640.0f - PLAYER_RADIUS_M && vp.on_ground &&
+                       fabsf(vp.y - 20.0f) < 0.05f;
+        LOGI("player selftest  window vault: offered %d (back turned %d), wall stop z %.2f, after z %.2f y %.2f -> %s",
+             can, cant_away, stop_z, vp.z, vp.y, ok ? "PASS" : "FAIL");
+        f += !ok;
+    }
     /* M21 descent: a flat roof is landed on; a gable roof slides the player off to the ground. */
     {
         static const float drops[2][2] = { { 565.0f, 595.0f }, { 585.0f, 594.0f } };

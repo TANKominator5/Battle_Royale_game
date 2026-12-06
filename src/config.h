@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m21c"
+#define GAME_VERSION  "0.0.1-m21d"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -168,6 +168,15 @@
 #define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
 #define PLAYER_HEIGHT_M          1.80f
 #define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
+/* Window vault (user after M21c): JUMP next to a window climbs through it. */
+#define VAULT_S                  0.75f  /* duration */
+#define VAULT_REACH_M            1.1f   /* pane within this distance ahead */
+#define VAULT_SILL_MIN_M         0.4f   /* sill height above the feet */
+#define VAULT_SILL_MAX_M         1.45f
+#define VAULT_OPEN_MIN_M         0.8f   /* opening height (bunker slits are too small) */
+#define VAULT_WIDTH_MIN_M        0.7f
+#define VAULT_FACING_COS         0.5f   /* within 60 deg of facing the window */
+#define VAULT_LAND_M             0.55f  /* landing point beyond the wall face */
 #define PLAYER_STEP_DOWN_M       0.45f  /* snap down stairs up to this; more is a fall (M13b) */
 #define COLL_RAY_MAX_SLOPE       1.2f   /* terrain ray march assumes no steeper ground (seed max 0.91) */
 #define RAY_TEST_MAX_M           400.0f /* dev FIRE ray readout */

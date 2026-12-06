@@ -28,7 +28,13 @@ typedef struct Player {
     float    vy;
     uint8_t  on_ground;
     uint8_t  blocked;              /* last step refused (slope / water / edge) */
+    uint8_t  vaulting;             /* climbing through a window (user after M21c) */
+    float    vault_t;
+    float    vault_from[3], vault_to[3];
 } Player;
+
+/* 1 if JUMP would vault through a window now (the button reads VAULT). */
+int  player_can_vault(const Player *p, const World *w, float yaw_deg);
 
 #define DOOR_SPEED_DEG   300.0f  /* swing speed */
 #define DOOR_REACH_M     1.8f    /* OPEN button appears within this distance */

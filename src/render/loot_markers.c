@@ -18,22 +18,62 @@
 typedef struct LBox { float hx, hy, hz, ox, oy, oz; uint8_t r, g, b; } LBox;
 typedef struct LShape { int n; LBox b[BOXES_PER_ITEM]; } LShape;
 
+/* Item models (user after M21c: "improve the loot"): a few boxes each, in
+ * metres before LOOT_MARKER_SCALE. Colours by type and level. */
+#define AMMO_BOX(r, g, b, lr, lg, lb) { 4, {                                                   \
+    { 0.080f, 0.045f, 0.055f, 0.0f, 0.045f, 0.0f, r, g, b },              /* can */            \
+    { 0.084f, 0.010f, 0.059f, 0.0f, 0.098f, 0.0f, 0x4A, 0x4C, 0x40 },     /* lid */            \
+    { 0.081f, 0.016f, 0.056f, 0.0f, 0.048f, 0.0f, lr, lg, lb },           /* label band */     \
+    { 0.030f, 0.008f, 0.012f, 0.0f, 0.114f, 0.0f, 0x30, 0x32, 0x2C } } }  /* handle */
+#define HELMET(r, g, b) { 4, {                                                                 \
+    { 0.125f, 0.045f, 0.140f, 0.0f, 0.050f, 0.0f, r, g, b },              /* shell */          \
+    { 0.108f, 0.035f, 0.122f, 0.0f, 0.120f, 0.0f, r, g, b },                                   \
+    { 0.074f, 0.022f, 0.088f, 0.0f, 0.170f, 0.0f, r, g, b },              /* crown */          \
+    { 0.130f, 0.010f, 0.146f, 0.0f, 0.010f, 0.0f, 0x2E, 0x30, 0x2A } } }  /* rim */
+#define VEST(r, g, b, pr, pg, pb) { 6, {                                                       \
+    { 0.200f, 0.032f, 0.165f, 0.0f, 0.032f, 0.0f, r, g, b },              /* front plate */    \
+    { 0.050f, 0.020f, 0.038f, 0.215f, 0.030f, -0.110f, r, g, b },         /* shoulder straps */ \
+    { 0.050f, 0.020f, 0.038f, 0.215f, 0.030f, 0.110f, r, g, b },                               \
+    { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, -0.112f, pr, pg, pb },     /* pouches */        \
+    { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, 0.0f, pr, pg, pb },                             \
+    { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, 0.112f, pr, pg, pb } } }
+#define PACK(k, r, g, b, dr, dg, db) { 5, {                                                    \
+    { 0.170f * k, 0.100f * k, 0.130f * k, 0.0f, 0.100f * k, 0.0f, r, g, b },               /* bag */  \
+    { 0.060f * k, 0.106f * k, 0.136f * k, 0.135f * k, 0.104f * k, 0.0f, dr, dg, db },      /* flap */ \
+    { 0.095f * k, 0.030f * k, 0.090f * k, -0.035f * k, 0.225f * k, 0.0f, dr, dg, db },     /* pocket */ \
+    { 0.080f * k, 0.060f * k, 0.025f * k, -0.020f * k, 0.080f * k, -0.150f * k, dr, dg, db }, \
+    { 0.080f * k, 0.060f * k, 0.025f * k, -0.020f * k, 0.080f * k, 0.150f * k, dr, dg, db } } }
+
 static const LShape k_shapes[ITEM_COUNT] = {
-    [ITEM_AMMO_LIGHT]  = { 1, { { 0.08f, 0.06f, 0.06f, 0.0f, 0.06f, 0.0f, 0xD8, 0xB8, 0x3C } } },
-    [ITEM_AMMO_MEDIUM] = { 1, { { 0.09f, 0.06f, 0.07f, 0.0f, 0.06f, 0.0f, 0x6E, 0x9A, 0x48 } } },
-    [ITEM_AMMO_SHELL]  = { 1, { { 0.09f, 0.06f, 0.07f, 0.0f, 0.06f, 0.0f, 0xB8, 0x40, 0x34 } } },
-    [ITEM_HELMET1]     = { 2, { { 0.12f, 0.07f, 0.13f, 0.0f, 0.07f, 0.0f, 0x73, 0x7A, 0x59 }, { 0.09f, 0.03f, 0.10f, 0.0f, 0.16f, 0.0f, 0x73, 0x7A, 0x59 } } },
-    [ITEM_HELMET2]     = { 2, { { 0.12f, 0.07f, 0.13f, 0.0f, 0.07f, 0.0f, 0x89, 0x7C, 0x5D }, { 0.09f, 0.03f, 0.10f, 0.0f, 0.16f, 0.0f, 0x89, 0x7C, 0x5D } } },
-    [ITEM_HELMET3]     = { 2, { { 0.12f, 0.07f, 0.13f, 0.0f, 0.07f, 0.0f, 0x5F, 0x64, 0x60 }, { 0.09f, 0.03f, 0.10f, 0.0f, 0.16f, 0.0f, 0x5F, 0x64, 0x60 } } },
-    [ITEM_VEST1]       = { 1, { { 0.22f, 0.04f, 0.18f, 0.0f, 0.04f, 0.0f, 0x85, 0x7A, 0x5D } } },
-    [ITEM_VEST2]       = { 1, { { 0.22f, 0.04f, 0.18f, 0.0f, 0.04f, 0.0f, 0x5D, 0x6A, 0x4B } } },
-    [ITEM_VEST3]       = { 1, { { 0.22f, 0.04f, 0.18f, 0.0f, 0.04f, 0.0f, 0x54, 0x58, 0x54 } } },
-    [ITEM_PACK1]       = { 2, { { 0.16f, 0.11f, 0.10f, 0.0f, 0.11f, 0.0f, 0x6F, 0x5D, 0x45 }, { 0.14f, 0.04f, 0.05f, 0.0f, 0.24f, 0.0f, 0x5A, 0x4C, 0x38 } } },
-    [ITEM_PACK2]       = { 2, { { 0.16f, 0.11f, 0.10f, 0.0f, 0.11f, 0.0f, 0x5D, 0x66, 0x4B }, { 0.14f, 0.04f, 0.05f, 0.0f, 0.24f, 0.0f, 0x4A, 0x52, 0x3C } } },
-    [ITEM_PACK3]       = { 2, { { 0.16f, 0.11f, 0.10f, 0.0f, 0.11f, 0.0f, 0x58, 0x5A, 0x50 }, { 0.14f, 0.04f, 0.05f, 0.0f, 0.24f, 0.0f, 0x46, 0x48, 0x40 } } },
-    [ITEM_BANDAGE]     = { 1, { { 0.06f, 0.04f, 0.06f, 0.0f, 0.04f, 0.0f, 0xE8, 0xE2, 0xD6 } } },
-    [ITEM_FIRSTAID]    = { 2, { { 0.14f, 0.06f, 0.10f, 0.0f, 0.06f, 0.0f, 0xEC, 0xEC, 0xE8 }, { 0.10f, 0.005f, 0.025f, 0.0f, 0.12f, 0.0f, 0xC8, 0x24, 0x24 } } },
-    [ITEM_HEALTHSHOT]  = { 2, { { 0.10f, 0.02f, 0.02f, 0.0f, 0.02f, 0.0f, 0xE0, 0xE6, 0xEC }, { 0.03f, 0.025f, 0.025f, 0.10f, 0.025f, 0.0f, 0x3C, 0x78, 0xC8 } } },
+    [ITEM_AMMO_LIGHT]  = AMMO_BOX(0xD8, 0xB8, 0x3C, 0xF2, 0xE6, 0xB0),
+    [ITEM_AMMO_MEDIUM] = AMMO_BOX(0x6E, 0x9A, 0x48, 0xD8, 0xE8, 0xB8),
+    [ITEM_AMMO_SHELL]  = AMMO_BOX(0xB8, 0x40, 0x34, 0xF0, 0xD0, 0xC0),
+    [ITEM_HELMET1]     = HELMET(0x73, 0x7A, 0x59),
+    [ITEM_HELMET2]     = HELMET(0x89, 0x7C, 0x5D),
+    [ITEM_HELMET3]     = HELMET(0x5F, 0x64, 0x60),
+    [ITEM_VEST1]       = VEST(0x85, 0x7A, 0x5D, 0x6E, 0x64, 0x4C),
+    [ITEM_VEST2]       = VEST(0x5D, 0x6A, 0x4B, 0x4C, 0x58, 0x3E),
+    [ITEM_VEST3]       = VEST(0x54, 0x58, 0x54, 0x40, 0x44, 0x40),
+    [ITEM_PACK1]       = PACK(0.88f, 0x6F, 0x5D, 0x45, 0x5A, 0x4C, 0x38),
+    [ITEM_PACK2]       = PACK(1.00f, 0x5D, 0x66, 0x4B, 0x4A, 0x52, 0x3C),
+    [ITEM_PACK3]       = PACK(1.14f, 0x58, 0x5A, 0x50, 0x46, 0x48, 0x40),
+    [ITEM_BANDAGE]     = { 3, {
+        { 0.050f, 0.034f, 0.055f, 0.0f, 0.050f, 0.0f, 0xEC, 0xE6, 0xD8 },    /* roll (two boxes = rounded) */
+        { 0.034f, 0.050f, 0.055f, 0.0f, 0.050f, 0.0f, 0xE2, 0xDC, 0xCE },
+        { 0.060f, 0.003f, 0.048f, 0.075f, 0.003f, 0.0f, 0xEC, 0xE6, 0xD8 } } },  /* loose end */
+    [ITEM_FIRSTAID]    = { 5, {
+        { 0.150f, 0.060f, 0.100f, 0.0f, 0.060f, 0.0f, 0xEC, 0xEC, 0xE8 },    /* case */
+        { 0.152f, 0.012f, 0.102f, 0.0f, 0.060f, 0.0f, 0xC8, 0x24, 0x24 },    /* red band */
+        { 0.070f, 0.004f, 0.020f, 0.0f, 0.122f, 0.0f, 0xC8, 0x24, 0x24 },    /* cross */
+        { 0.020f, 0.004f, 0.070f, 0.0f, 0.122f, 0.0f, 0xC8, 0x24, 0x24 },
+        { 0.012f, 0.014f, 0.050f, 0.160f, 0.060f, 0.0f, 0x50, 0x50, 0x50 } } },  /* handle */
+    [ITEM_HEALTHSHOT]  = { 6, {
+        { 0.070f, 0.018f, 0.018f, 0.0f, 0.020f, 0.0f, 0xE4, 0xEA, 0xF0 },    /* barrel */
+        { 0.045f, 0.020f, 0.020f, -0.012f, 0.020f, 0.0f, 0x3C, 0x82, 0xD8 }, /* dose */
+        { 0.006f, 0.012f, 0.032f, 0.072f, 0.020f, 0.0f, 0xE4, 0xEA, 0xF0 },  /* finger flange */
+        { 0.032f, 0.006f, 0.006f, 0.104f, 0.020f, 0.0f, 0x9A, 0x9E, 0xA4 },  /* plunger */
+        { 0.006f, 0.024f, 0.024f, 0.138f, 0.024f, 0.0f, 0x9A, 0x9E, 0xA4 },  /* thumb rest */
+        { 0.028f, 0.003f, 0.003f, -0.098f, 0.020f, 0.0f, 0xC8, 0xCC, 0xD0 } } },  /* needle */
 };
 
 #define VSTRIDE    16                                       /* float x, y, z + u8 rgba */

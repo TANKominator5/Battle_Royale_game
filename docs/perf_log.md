@@ -615,3 +615,17 @@ User feedback: the switch from the parachute to walking should happen gradually 
 - The canopy no longer vanishes: it stays where you landed and collapses over `CHUTE_COLLAPSE_S` 1.2 s, sinking and falling forward (away from the camera).
 - Checked in slow motion on the phone (blend stretched to 6 s for the capture, then reverted). Self-tests, 2-touch, lifecycle and release build pass.
 
+### M21d — window vault, better loot models (2026-12-06)
+
+User feedback: make jumping in and out through windows possible; improve the loot a little.
+
+- **Window vault:** windows have a 1 m sill and a 1 m opening, so a jump (0.9 m) cannot get through. Next to a window (pane within 1.1 m ahead, facing it within 60 deg, sill 0.4–1.45 m above the feet, opening at least 0.8 m tall and 0.7 m wide, landing spot free) JUMP turns gold and reads **VAULT**; it climbs onto the sill, across and drops on the other side in 0.75 s (crouched pose). Windows are found from the baked camera-only panes (`collide_find_window`); map.bin unchanged. Bunker firing slits are too small. Upper-floor windows work too (you fall to the ground outside).
+- **Loot models:** ammo cans with a lid, label band and handle; helmets as stepped domes with a rim; vests with shoulder straps and three pouches; backpacks with flap, front and side pockets, sized by level; bandage roll; first-aid case with band, cross and handle; health shot as a syringe (barrel, blue dose, flange, plunger, needle).
+
+| Gate | Result |
+|---|---|
+| Self-test: walking stops at the wall, VAULT offered facing the window (not with the back turned), vault ends on the floor beyond | PASS |
+| Real map, east town: VAULT shown at a ground-floor window; vault x 819.5 -> 821.1 (wall at 820.4), inside the house | ✅ |
+| 100 loot items on screen | 57.4 FPS, 16.0k tris ✅ |
+| 2-touch, lifecycle, release build | PASS / PASS / VERIFY OK ✅ |
+

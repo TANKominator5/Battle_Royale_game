@@ -694,4 +694,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M21 | **done** | freefall glide (belly-down pose, stick dives / brakes / drifts), parachute opens by itself at 55 m (62-tri canopy + lines, unfolds in 1 s, hands on the risers), steerable glide, landing; altitude meter + km/h at the right; helicopter 150 m (was 120) and 36 m/s (was 42); descent 57.4 FPS 0 missed | `M21: freefall, auto parachute, altitude meter` |
 | M21b | **done** | roofs and walls solid in the descent (flat roofs walkable, gable roofs slide you off), ram-air parachute (248 tris, 7 cells, 16 lines), PARACHUTE button to open early | `M21b: descent collision, ram-air parachute, open early` |
 | M21c | **done** | landing transition: the camera eases in from the parachute view to the shoulder view (1.4 s) and tilts up; the canopy collapses ahead | `M21c: gradual landing transition` |
+| M21d | **done** | window vault (JUMP reads VAULT next to a window), more detailed loot models | `M21d: window vault, better loot models` |
 | M22–M32 | pending | | |
