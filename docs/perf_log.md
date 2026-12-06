@@ -684,3 +684,21 @@ User feedback: the vector sights still looked cartoonish; make them more realist
 - Death: the soldier falls, "YOU DIED", time survived, PLAY -> start screen.
 - Targets until the bots (M24): dev dummies take hits and respawn after 4 s. Dev: `debug.sr.hurt "damage bearing [zone]"`, `debug.sr.give "item count"` adds bag items.
 
+## M24 — bots: pool, landing points, spawn, render, steering, LAND / LOOT / ROAM (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 20 bots round the player | 57 FPS | **57.4, 0 missed of 119 presents** both ways (12 soldiers drawn, 32 draws, 13.9k tris; heavy caps 90 / 18k) | ✅ |
+| Bot AI | ≤ 1.5 ms | 0.4–0.6 ms/frame with 20 bots looting and roaming (0.03 ms holding) | ✅ |
+| PSS | ≤ 70 MB | 9–19 MB | ✅ |
+| Bots not stuck | user | 2.5-min match: all 20 moved between the 1.5- and 2.5-min dumps; 62 side-steps, 14 hidden teleports | ⏳ user |
+| Map | landing check | 40 landing points on seed 48 (and seeds 1, 7, 12), none in water or within 1 m of a collider, all reachable; new hard check `landing`. Map v9 re-locked (user-approved at M20), terrain / buildings / loot unchanged, SHA-256 F0B90091… | ✅ |
+| Self-tests, 2-touch, lifecycle, release | pass | all 0 failures; PASS; PASS; VERIFY OK | ✅ |
+
+- Baker stage 15 (`landing.c`, stream FEAT_LANDING): points round the towns, farms and compound; `reach_ok` reuses the walkable flood fill. Map section 14 (8 B each).
+- `game/bots.c`: 20 bots land on 20 of the 40 points at random times 5–60 s after PLAY (while the player is still in the helicopter). LOOT: nearest unclaimed ground-floor item within 80 m that the bot can use (claims prevent crowding); items indoors go through the building's door waypoint and the bot opens closed doors; pickups use the player's inventory rules. ROAM after 45–90 s or 4 pickups. ROAM: to another site; trips over 60 m follow the roads (`game/nav.c`: road polylines + site centres, built at load from baked data, A*).
+- Movement: the player's physics, seek + feelers (±30°, 4 m), turn rate 240°/s. Progress = getting closer to the target, so wobbling counts as stuck: side-step at 2 s, new goal at 4 s, hidden teleport to a landing point at 8 s (only with the player > 80 m away).
+- Decisions round-robin 10 Hz within 200 m, 2 Hz beyond; physics every step.
+- Render: bots in front of the camera within the draw distance get a pose; gear and the gun in hand show what they looted. Shots hit bots (armour counts); a dead bot falls, drops everything it carried, and disappears after 12 s. HUD "ALIVE" counts the bots.
+- Dev: `debug.sr.botsnear N` (N bots in a ring round the player, holding still; '' releases), `debug.sr.botdump <new value>` (every bot's state).
+

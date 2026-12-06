@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m23"
+#define GAME_VERSION  "0.0.1-m24"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -185,6 +185,25 @@
 #define FALL_DMG_PER_MPS         9.0f
 #define HITMARK_S                0.22f
 #define DUMMY_RESPAWN_S          4.0f   /* dev targets */
+/* Bots (M24, PLAN.md 7.3). */
+#define BOT_LAND_MIN_S           5.0f   /* land between these match times */
+#define BOT_LAND_MAX_S           60.0f
+#define BOT_LOOT_RADIUS_M        80.0f
+#define BOT_LOOT_MIN_S           45.0f
+#define BOT_LOOT_MAX_S           90.0f
+#define BOT_LOOT_PICKUPS         4
+#define BOT_ARRIVE_M             1.0f
+#define BOT_NODE_M               4.0f   /* road nodes count as reached within this */
+#define BOT_PICK_M               1.3f
+#define BOT_FEELER_M             4.0f
+#define BOT_TURN_DPS             240.0f
+#define BOT_NEAR_M               200.0f /* decisions 10 Hz inside, 2 Hz outside */
+#define BOT_STUCK_MOVE_M         0.6f   /* less than this in a second = no progress */
+#define BOT_STUCK_SIDE_S         2.0f
+#define BOT_STUCK_NEWGOAL_S      4.0f
+#define BOT_STUCK_TELEPORT_S     8.0f
+#define BOT_TELEPORT_HIDE_M      80.0f  /* only teleport when the player is at least this far */
+#define BOT_BODY_S               12.0f  /* a dead bot's body stays this long */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */
 #define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */

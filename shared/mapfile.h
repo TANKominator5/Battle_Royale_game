@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       8u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+#define MAPFILE_VERSION       9u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
                                              * v4 (M12): + colliders, collision grid; v5 (M13): + houses;
                                              * v6 (M13b): building types, farms, doors, floors; v7 (M16): + loot points;
                                              * v8 (M20): + helicopter flight paths */
@@ -84,6 +84,7 @@ enum MapSectionId {
     MAPSEC_DOORS      = 11, /* MAP_DOOR_SIZE records (MDR_* offsets) */
     MAPSEC_LOOT       = 12, /* MAP_LOOT_SIZE records (MLT_* offsets): baked loot points (M16) */
     MAPSEC_FLIGHT     = 13, /* MAP_FLIGHT_COUNT records (MFL_* offsets): helicopter flight paths (M20) */
+    MAPSEC_LANDING    = 14, /* MAP_LANDING_COUNT records (MLD_* offsets): bot landing points (M24) */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -228,6 +229,17 @@ enum MapSectionId {
 #define MFL_Z1       6
 #define MFL_ALT      8   /* u16, 1/16 m above sea level 0 */
 #define MFL_POIS     10  /* u8: towns / compound passed within 150 m */
+
+/* ---- Bot landing points (M24) ------------------------------------------------
+ * Where bots appear on the ground: near towns, farms and the compound, above
+ * the water, at least 1 m from any collider, reachable on foot. The game
+ * picks 20 of them per match. */
+#define MAP_LANDING_COUNT     40u
+#define MAP_LANDING_SIZE      8u
+#define MLD_X        0   /* u16, 1/16 m */
+#define MLD_Z        2   /* u16, 1/16 m */
+#define MLD_Y        4   /* int16, MAP_POS_UNITS */
+#define MLD_SITE     6   /* u8: nearest site index */
 
 enum { MAP_LOOT_CAT_ANY = 0, MAP_LOOT_CAT_WEAPON = 1, MAP_LOOT_CAT_ARMOUR = 2, MAP_LOOT_CAT_MED = 3,
        MAP_LOOT_CAT_AMMO = 4, MAP_LOOT_CAT_COUNT = 5 };

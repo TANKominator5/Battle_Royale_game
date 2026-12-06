@@ -699,4 +699,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M22b | **done** | iron sights redrawn, one design per gun (shaded vector art, round apertures) | `M22b: unique iron sights` |
 | M22c | **done** | realistic iron sights: baked 3D renders per gun (sights.bin, texture 3 of 3) | `M22c: realistic baked iron sights` |
 | M23 | **done** | damage (falloff, zones, armour + wear), hit marker, damage arcs, meds (bandage / first aid / health shot), fall damage, death screen | `M23: damage, armour, meds, death` |
-| M24–M32 | pending | | |
+| M24 | **done** | 20 bots: baked landing points (map v9), LAND 5–60 s, LOOT (door waypoints, opens doors), ROAM along roads (nav graph from baked roads), feelers + stuck escalation, render with looted gear, shootable; 20 near: 57.4 FPS, AI ≤ 0.6 ms | `M24: bots land, loot and roam` |
+| M25–M32 | pending | | |

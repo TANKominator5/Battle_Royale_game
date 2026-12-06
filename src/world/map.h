@@ -53,6 +53,8 @@ typedef struct MapFlight {
     int      pois;
 } MapFlight;
 
+typedef struct MapLanding { float x, y, z; int site; } MapLanding;   /* M24 bot landing point */
+
 typedef struct MapDoor {
     float    hx, hz, y;          /* hinge (world), bottom of the leaf */
     float    w, h;               /* leaf size */
@@ -110,6 +112,9 @@ typedef struct World {
     int             nsites, towns;
     MapSite         sites[MAP_MAX_SITES];
     uint32_t        road_points;
+    int             nroad_pts;   /* road polylines (M24 bot navigation) */
+    float           road_x[MAP_MAX_ROAD_POINTS], road_z[MAP_MAX_ROAD_POINTS];
+    uint8_t         road_id[MAP_MAX_ROAD_POINTS];
     int             nhouses;
     MapHouse        houses[MAP_MAX_HOUSES];
     int             ndoors;
@@ -118,6 +123,8 @@ typedef struct World {
     MapLoot         loot[MAP_MAX_LOOT];   /* baked loot points (M16); items rolled per match */
     int             nflight;
     MapFlight       flight[MAP_FLIGHT_COUNT];   /* helicopter paths (M20); one per match */
+    int             nlanding;
+    MapLanding      landing[MAP_LANDING_COUNT]; /* bot landing points (M24); 20 used per match */
     const uint8_t  *coll_off;    /* runtime (owned by the game): 1 = collider switched off (open door) */
     const float    *door_angle;  /* runtime (owned by the game): leaf angle in degrees, 0 closed .. 90 open */
     float           road_km;

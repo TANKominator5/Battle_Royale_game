@@ -606,12 +606,26 @@ void house_pads(Map *m)
 
 /* ---- Reachability ---------------------------------------------------------------- */
 
+static uint8_t s_reach_seen[HM_N * HM_N];
+
+int reach_ok(double px, double pz)
+{
+    const int tx = (int)(px / HM_STEP_M + 0.5), tz = (int)(pz / HM_STEP_M + 0.5);
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const int x = tx + dx, z = tz + dz;
+            if (x >= 0 && z >= 0 && x < HM_N && z < HM_N && s_reach_seen[z * HM_N + x]) return 1;
+        }
+    return 0;
+}
+
 void reach_check(const Map *m, MapStats *s)
 {
-    static uint8_t blocked[HM_N * HM_N], seen[HM_N * HM_N];
+    static uint8_t blocked[HM_N * HM_N];
+    uint8_t *seen = s_reach_seen;
     static int32_t queue[HM_N * HM_N];
     memset(blocked, 0, sizeof blocked);
-    memset(seen, 0, sizeof seen);
+    memset(seen, 0, sizeof s_reach_seen);
     for (int i = 0; i < HM_N * HM_N; ++i)
         if (MAP_SEA_LEVEL_M - hq_m(m, i % HM_N, i / HM_N) > 1.2) blocked[i] = 1;
     for (int i = 0; i < m->nhouses; ++i) {

@@ -221,6 +221,14 @@ const char *map_validate(const uint8_t *d, uint32_t len)
     if (!find_section(d, MAPSEC_FLIGHT, &fl) || fl.stride != MAP_FLIGHT_SIZE || fl.count < 1 || fl.count > MAP_FLIGHT_COUNT ||
         fl.size != fl.count * MAP_FLIGHT_SIZE)
         return fail("flight section missing or bad (%u)", fl.count, 0);
+    SecRef ld;
+    if (!find_section(d, MAPSEC_LANDING, &ld) || ld.stride != MAP_LANDING_SIZE || ld.count < 20 || ld.count > MAP_LANDING_COUNT ||
+        ld.size != ld.count * MAP_LANDING_SIZE)
+        return fail("landing section missing or bad (%u)", ld.count, 0);
+    for (uint32_t i = 0; i < ld.count; ++i) {
+        const uint8_t *e = d + ld.off + i * MAP_LANDING_SIZE;
+        if (le_rd16(e + MLD_X) > 16000u || le_rd16(e + MLD_Z) > 16000u) return fail("landing point %u bad", i, 0);
+    }
     return NULL;
 }
 
@@ -451,6 +459,20 @@ int world_load(World *w, AAssetManager *am, const char *name)
         }
     }
 
+    /* Bot landing points (M24). */
+    {
+        SecRef ld;
+        find_section(data, MAPSEC_LANDING, &ld);
+        w->nlanding = (int)ld.count;
+        for (int i = 0; i < w->nlanding; ++i) {
+            const uint8_t *e = data + ld.off + (uint32_t)i * MAP_LANDING_SIZE;
+            w->landing[i].x = le_rd16(e + MLD_X) / 16.0f;
+            w->landing[i].z = le_rd16(e + MLD_Z) / 16.0f;
+            w->landing[i].y = (float)(int16_t)le_rd16(e + MLD_Y) / MAP_POS_UNITS;
+            w->landing[i].site = e[MLD_SITE];
+        }
+    }
+
     /* Flight paths (M20). */
     {
         SecRef fl;
@@ -485,6 +507,13 @@ int world_load(World *w, AAssetManager *am, const char *name)
         if (s->type == MAP_SITE_TOWN) w->towns++;
     }
     w->road_points = rd.count;
+    w->nroad_pts = (int)rd.count;
+    for (uint32_t i = 0; i < rd.count; ++i) {
+        const uint8_t *e = data + rd.off + i * MAP_ROADPT_SIZE;
+        w->road_x[i] = le_rd16(e + MRP_X) / 16.0f;
+        w->road_z[i] = le_rd16(e + MRP_Z) / 16.0f;
+        w->road_id[i] = e[MRP_ROAD];
+    }
     float road_m = 0.0f;
     for (uint32_t i = 1; i < rd.count; ++i) {
         const uint8_t *a0 = data + rd.off + (i - 1) * MAP_ROADPT_SIZE, *a1 = a0 + MAP_ROADPT_SIZE;

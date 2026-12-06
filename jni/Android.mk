@@ -22,6 +22,8 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/game/inventory.c \
                     ../src/game/weapons.c \
                     ../src/game/damage.c \
+                    ../src/game/bots.c \
+                    ../src/game/nav.c \
                     ../src/game/flight.c \
                     ../src/render/frame.c \
                     ../src/render/gl_util.c \

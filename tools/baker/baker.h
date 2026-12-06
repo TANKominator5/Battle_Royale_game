@@ -158,6 +158,7 @@ typedef struct MapStats {
     double   comp_x, comp_z, comp_town_m;   /* compound centre, distance to the nearest town */
     int      loot, loot_indoor, loot_compound, loot_outdoor, loot_t3, loot_bad;   /* M16 */
     int      flight_paths;                  /* M20 */
+    int      landing, landing_bad;          /* M24 */
     int      trees, rocks, trees_chunk_max;
     uint32_t static_tris_lod0, static_tris_lod1;
     /* View audit (stage 16): worst eye-height view */
@@ -211,6 +212,7 @@ void farms_place(Map *m);                            /* lone farms (after roads)
 void settlements_place(Map *m);                      /* stage 6: buildings in towns and farms */
 void house_pads(Map *m);                             /* flatten under each building */
 void reach_check(const Map *m, MapStats *s);         /* walkable flood fill: sites + doors */
+int  reach_ok(double x, double z);                    /* after reach_check: 1 if (x, z) is in the walkable region */
 uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
                     double *ymin, double *ymax);
 /* Appends the colliders of every building (walls, partitions, floors, stairs,
@@ -248,6 +250,8 @@ int  loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, in
 #define FLIGHT_ALT_M  120.0
 typedef struct FlightPath { double x0, z0, x1, z1, alt, land, ang, off; int pois; } FlightPath;
 int  flight_paths(const Map *m, FlightPath *out, MapStats *st);
+typedef struct LandPt { double x, y, z; int site; } LandPt;
+int  landing_place(const Map *m, const Bytes *coll, uint32_t ncoll, LandPt *out, MapStats *st);   /* M24 */
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);

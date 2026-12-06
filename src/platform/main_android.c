@@ -38,6 +38,7 @@
 #include "game/inventory.h"
 #include "game/weapons.h"
 #include "game/damage.h"
+#include "game/bots.h"
 #include "sightsfile.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
@@ -109,6 +110,9 @@ typedef struct App {
     uint32_t   jumps;               /* jump presses (dev: 2-touch tests) */
     float      hp;                  /* mirror of health.hp for the HUD */
     Health     health;              /* M23: HP, meds, damage directions */
+    Bots       bots;                /* M24 */
+    int64_t    bot_cpu_acc_ns;      /* bots_step thread CPU (dev log) */
+    int        bot_cpu_steps;
     float      hitmark_t;           /* hit marker on screen */
     uint8_t    hitmark_kill, hitmark_head;
     float      dead_t;              /* seconds since death (MATCH_DEAD) */
@@ -159,6 +163,8 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
+    DevProp  prop_botdump;        /* debug.sr.botdump <new value>: log every bot (M24) */
+    DevProp  prop_botsnear;       /* debug.sr.botsnear N: N bots land now in a ring round the player (M24 gate) */
     DevProp  prop_hurt;           /* debug.sr.hurt "damage bearing [zone]": a shot from that world bearing (M23) */
     DevProp  prop_give;           /* debug.sr.give "weapon_item [scope_item]": loaded gun in hand + ammo (M22) */
     int      force_map_error;       /* dev: show the map error screen */
@@ -363,6 +369,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->match_t = 0.0f;
     a->land_t = 1e3f;
     weapon_reset(&a->wctl);
+    bots_new_match(&a->bots, &a->world, seed ^ 0x51u);
     a->hp = 100.0f;
     health_reset(&a->health);
     a->hitmark_t = 0.0f;
@@ -641,6 +648,38 @@ static void app_poll_devprops(App *a, int64_t now)
             a->land_t = 1e3f;
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
         }
+    }
+    if (devprop_changed(&a->prop_botdump, v) && v[0]) {
+        static const char *const k_st[] = { "WAIT", "LOOT", "ROAM", "DEAD", "GONE" };
+        for (int i = 0; i < a->bots.n; ++i) {
+            const Bot *b = &a->bots.b[i];
+            const float dx = b->goal[0] - b->p.x, dz = b->goal[2] - b->p.z;
+            LOGI("bot %2d %s pos %.0f %.1f %.0f goal %.0fm pickups %d hp %.0f wpn %s pack %d stuck %.0f", i, k_st[b->state],
+                 b->p.x, b->p.y, b->p.z, sqrtf(dx * dx + dz * dz), b->pickups, b->health.hp,
+                 b->inv.active != INV_NO_SLOT ? item_label(b->inv.weapon[b->inv.active]) : "-", inv_level(b->inv.pack), b->stuck_t);
+        }
+        LOGI("bots %s: alive %d, stuck events %d, teleports %d, t %.0f s", v, bots_alive(&a->bots), a->bots.stuck_events,
+             a->bots.teleports, a->match_t);
+    }
+    if (devprop_changed(&a->prop_botsnear, v) && !(v[0] && atoi(v) > 0)) a->bots.hold = 0;
+    else if (v[0] && atoi(v) > 0 && a->match == MATCH_GROUND && !a->bots.hold) {
+        const int want = atoi(v) < a->bots.n ? atoi(v) : a->bots.n;
+        for (int i = 0; i < want; ++i) {
+            Bot *b = &a->bots.b[i];
+            const float ang = (float)i * 6.2831853f / (float)want, rr = 8.0f + (float)(i % 4) * 7.0f;
+            const float x = a->game.player.x + sinf(ang) * rr, z = a->game.player.z - cosf(ang) * rr;
+            if (b->state == BS_DEAD || b->state == BS_GONE) continue;
+            memset(&b->p, 0, sizeof b->p);
+            b->p.x = b->p.px = x; b->p.z = b->p.pz = z;
+            b->p.y = b->p.py = world_height(&a->world, x, z);
+            b->p.on_ground = 1;
+            b->state = BS_ROAM;
+            b->goal[0] = x; b->goal[1] = b->p.y; b->goal[2] = z;
+            b->yaw = ang * 57.29578f + 180.0f;
+            anim_init(&b->anim, b->yaw);
+        }
+        a->bots.hold = 1;
+        LOGI("botsnear -> %d bots round the player (holding)", want);
     }
     if (devprop_changed(&a->prop_hurt, v) && v[0] && a->match == MATCH_GROUND) {
         char *q = NULL;
@@ -1007,6 +1046,30 @@ static float ground_below(const World *w, float x, float y, float z)
 /* M23: a shot against the soldiers in front of the first wall (dev dummies now; bots from M24). */
 static void app_shot_soldiers(App *a, const float o[3], const float d[3], float max_t, float to[3], int *kind)
 {
+    {   /* M24: bots (armour counts) */
+        int bb = -1, bz = 0;
+        float bbt = max_t;
+        for (int i = 0; i < a->bots.n; ++i) {
+            const Bot *b = &a->bots.b[i];
+            if (b->state != BS_LOOT && b->state != BS_ROAM) continue;
+            const float feet[3] = { b->p.x, b->p.y, b->p.z };
+            float t;
+            int z;
+            if (soldier_ray(o, d, feet, 0.0f, bbt, &t, &z)) { bb = i; bbt = t; bz = z; }
+        }
+        if (bb >= 0) {
+            const Inventory *v = &a->inv;
+            const int w = item_weapon_index(v->weapon[v->active]);
+            const int killed = bots_hit(&a->bots, bb, &a->game, damage_base(w, bbt, bz), bz);
+            for (int i = 0; i < 3; ++i) to[i] = o[i] + d[i] * bbt;
+            *kind = RAY_HIT_SOLDIER;
+            a->hitmark_t = HITMARK_S;
+            a->hitmark_head = (uint8_t)(bz == ZONE_HEAD);
+            a->hitmark_kill = (uint8_t)killed;
+            if (killed) LOGI("match: bot %d down (%d left)", bb, bots_alive(&a->bots));
+            max_t = bbt;
+        }
+    }
 #if SR_DEV_TOOLS
     int best = -1, zone = 0;
     float bt = max_t;
@@ -1125,9 +1188,9 @@ static void app_weapon_step(App *a, float sdt)
 
 static void app_draw_soldiers(App *a, int draw_player, const float feet[3], float alpha, const TerrainView *tv, int heli)
 {
-    static float bones[2 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 12];
-    static float tint[2 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 4];
-    ActorDraw list[2 + DEV_DUMMIES_MAX];
+    static float bones[2 + DEV_DUMMIES_MAX + BOT_MAX][ACT_PART_COUNT * 12];
+    static float tint[2 + DEV_DUMMIES_MAX + BOT_MAX][ACT_PART_COUNT * 4];
+    ActorDraw list[2 + DEV_DUMMIES_MAX + BOT_MAX];
     int n = 0;
     memset(list, 0, sizeof list);
     if (heli && a->rend.actors.ready) {                    /* M20: the helicopter, rotors turning */
@@ -1236,9 +1299,43 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         list[n].tint = tint[n];
         ++n;
     }
-#else
-    (void)alpha;
 #endif
+    {   /* M24: bots in view (pose only for those that can be drawn) */
+        const float cy = a->game.yaw_deg * 0.017453293f, cp = a->game.pitch_deg * 0.017453293f;
+        const float fx = sinf(cy) * cosf(cp), fy = sinf(cp), fz = -cosf(cy) * cosf(cp);
+        for (int i = 0; i < a->bots.n; ++i) {
+            const Bot *b = &a->bots.b[i];
+            if (b->state != BS_LOOT && b->state != BS_ROAM && b->state != BS_DEAD) continue;
+            float p[3] = { b->p.px + (b->p.x - b->p.px) * alpha, b->p.py + (b->p.y - b->p.py) * alpha,
+                           b->p.pz + (b->p.z - b->p.pz) * alpha };
+            const float rx = p[0] - tv->cam[0], ry = p[1] + 0.9f - tv->cam[1], rz = p[2] - tv->cam[2];
+            const float dd = rx * rx + ry * ry + rz * rz;
+            if (dd > ACTOR_DRAW_DIST_M * ACTOR_DRAW_DIST_M) continue;
+            if (rx * fx + ry * fy + rz * fz < -2.0f) continue;       /* behind the camera */
+            AnimPose pose;
+            const Inventory *iv = &b->inv;
+            const int armed = iv->active != INV_NO_SLOT && iv->weapon[iv->active];
+            anim_pose(&b->anim, 0.0f, world_height(&a->world, p[0], p[2]) - p[1], armed, &pose);
+            const int gh = inv_level(iv->helmet), gv = inv_level(iv->vest), gb = inv_level(iv->pack);
+            if (!gh) pose.hidden |= 1u << ACT_HELMET;
+            if (!gv) pose.hidden |= 1u << ACT_VEST;
+            if (!gb) pose.hidden |= 1u << ACT_PACK;
+            anim_bones(&pose, sk, bones[n]);
+            actors_gear_tint(tint[n], gh, gv, gb);
+            memset(&list[n], 0, sizeof list[n]);
+            memcpy(list[n].pos, p, sizeof p);
+            list[n].yaw_deg = b->anim.body_yaw;
+            if (b->state == BS_DEAD) {                   /* falls forward */
+                const float k = b->dead_t / 0.6f > 1.0f ? 1.0f : b->dead_t / 0.6f;
+                list[n].pitch_deg = 86.0f * k * k;
+                list[n].pos[1] -= 0.95f * k * k;
+            }
+            list[n].bones = bones[n];
+            list[n].tint = tint[n];
+            ++n;
+        }
+    }
+    (void)alpha;
     const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, &a->rend.counters);
 #if SR_DEV_TOOLS
     a->act_cpu_acc_ns += clock_thread_cpu_ns() - c0;
@@ -1248,6 +1345,11 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     if (a->act_frames >= 300) {
         LOGI("actors: %d soldiers, %d tris, pose+bones+draw %.3f ms/frame (300-frame mean)", a->act_count, a->act_tris,
              ns_to_ms(a->act_cpu_acc_ns) / (float)a->act_frames);
+        LOGI("bots: %d alive, AI %.3f ms/step, %.3f ms/frame, stuck events %d, teleports %d", bots_alive(&a->bots),
+             a->bot_cpu_steps ? ns_to_ms(a->bot_cpu_acc_ns) / (float)a->bot_cpu_steps : 0.0f,
+             ns_to_ms(a->bot_cpu_acc_ns) / (float)a->act_frames, a->bots.stuck_events, a->bots.teleports);
+        a->bot_cpu_acc_ns = 0;
+        a->bot_cpu_steps = 0;
         a->act_cpu_acc_ns = 0;
         a->act_frames = 0;
     }
@@ -1488,6 +1590,14 @@ static void app_frame(App *a)
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
         a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+        if (a->match != MATCH_MENU && a->world.info.ok) {   /* M24: bots land, loot and roam from PLAY on */
+            const int64_t b0 = clock_thread_cpu_ns();
+            float pp[3] = { a->game.player.x, a->game.player.y, a->game.player.z };
+            if (a->match == MATCH_FLIGHT) flight_pos(&a->flight, 1.0f, pp);
+            bots_step(&a->bots, &a->game, &a->world, a->match_t, (float)SIM_DT_NS / 1.0e9f, pp);
+            a->bot_cpu_acc_ns += clock_thread_cpu_ns() - b0;
+            a->bot_cpu_steps++;
+        }
         if (a->match != MATCH_MENU) a->match_t += (float)SIM_DT_NS / 1.0e9f;   /* the timer starts at PLAY */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
@@ -1701,7 +1811,7 @@ static void app_frame(App *a)
         const int wpn = v->active != INV_NO_SLOT ? v->weapon[v->active] : 0;
         hs.hp = a->hp;
         hs.yaw_deg = a->game.yaw_deg;
-        hs.alive = 1;                                       /* bots arrive in M24-M26 */
+        hs.alive = (a->match == MATCH_DEAD ? 0 : 1) + bots_alive(&a->bots);
         hs.time_s = a->match_t;
         hs.weapon = wpn ? item_label(wpn) : NULL;
         hs.weapon_icon = wpn ? item_weapon_index(wpn) : -1;
@@ -1990,6 +2100,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_drop, "debug.sr.drop");
     devprop_init(&a->prop_give, "debug.sr.give");
     devprop_init(&a->prop_hurt, "debug.sr.hurt");
+    devprop_init(&a->prop_botsnear, "debug.sr.botsnear");
+    devprop_init(&a->prop_botdump, "debug.sr.botdump");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
     devprop_init(&a->prop_dummies, "debug.sr.dummies");

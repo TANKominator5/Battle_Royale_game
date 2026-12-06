@@ -159,7 +159,7 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
                     "colliders=%u grid_indices=%u grid_cell_max=%u houses=%d houses_town=%d-%d farms=%d doors=%d two_storey=%d bunkers=%d towers=%d gates=%d pad_slope_max_pct=%.1f "
                     "unreachable_sites=%d unreachable_doors=%d house_tris_lod0=%u house_tris_lod1=%u "
                     "audit_town_tris=%u audit_town_draws=%u comp_x=%.0f comp_z=%.0f comp_town_m=%.0f "
-                    "loot=%d loot_indoor=%d loot_compound=%d loot_outdoor=%d loot_t3=%d loot_bad=%d flight_paths=%d",
+                    "loot=%d loot_indoor=%d loot_compound=%d loot_outdoor=%d loot_t3=%d loot_bad=%d flight_paths=%d landing=%d landing_bad=%d",
                     (unsigned long long)m->seed, s->h_min, s->h_max, s->h_mean, s->water_pct,
                     s->slope_max_pct, s->slope_mean_pct, s->towns, s->compound, m->nroads, s->road_m,
                     s->road_grade_max_pct, "NESW"[m->coast_edge & 3], m->has_lake,
@@ -172,5 +172,5 @@ int stats_format(const Map *m, const MapStats *s, char *buf, int cap)
                     s->pad_slope_max_pct, s->unreachable_sites,
                     s->unreachable_doors, s->house_tris_lod0, s->house_tris_lod1, s->audit_town_tris, s->audit_town_draws,
                     s->comp_x, s->comp_z, s->comp_town_m, s->loot, s->loot_indoor, s->loot_compound, s->loot_outdoor,
-                    s->loot_t3, s->loot_bad, s->flight_paths);
+                    s->loot_t3, s->loot_bad, s->flight_paths, s->landing, s->landing_bad);
 }
