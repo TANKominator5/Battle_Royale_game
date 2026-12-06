@@ -429,19 +429,22 @@ static void app_apply_level(App *a)
     app_set_resolution(a, k_ladder[l->res][0], k_ladder[l->res][1], l->res);
     const int mode = l->half ? PACE_HALF : PACE_FULL;
     if (a->pacer.mode != mode) app_set_pace(a, mode);
+    /* Uncapped (user): no vsync wait; the panel still shows at most one frame per refresh. */
+    const int interval = (a->set.half == 2 && !l->half) ? 0 : SWAP_INTERVAL_DEFAULT;
+    if (a->swap_interval != interval) app_set_swap_interval(a, interval);
 }
 
 /* M28: settings -> quality ladder (from its best level), look sensitivity. */
 static void app_apply_settings(App *a)
 {
     const Settings *s = &a->set;
-    quality_setup(&a->q, s->auto_q, s->res, RES_LADDER_COUNT - 1, s->dist, VIEW_DIST_COUNT, s->half);
+    quality_setup(&a->q, s->auto_q, s->res, RES_LADDER_COUNT - 1, s->dist, VIEW_DIST_COUNT, s->half == 1);
     a->look_sens = k_look_sens[s->sens];
     app_apply_level(a);
     quality_restart(&a->q, clock_now_ns());
     audio_set_master(a->audio, k_sound_vol[s->sound]);
     LOGI("settings: auto quality %s, cap %s, %dx%d, %.0f m, look x%.2f, fps counter %s (%d quality levels)",
-         s->auto_q ? "on" : "off", s->half ? "28" : "57", k_ladder[s->res][0], k_ladder[s->res][1],
+         s->auto_q ? "on" : "off", s->half == 2 ? "uncapped" : (s->half ? "28" : "57"), k_ladder[s->res][0], k_ladder[s->res][1],
          k_view_dist[s->dist], a->look_sens, s->show_fps ? "on" : "off", a->q.n);
 }
 
@@ -459,7 +462,7 @@ static void app_settings_input(App *a)
     Settings *s = &a->set;
     int changed = 1;
     if (controls_pressed(c, BTN_SET0)) s->auto_q ^= 1u;
-    else if (controls_pressed(c, BTN_SET1)) s->half ^= 1u;
+    else if (controls_pressed(c, BTN_SET1)) s->half = (uint8_t)((s->half + 1) % 3);   /* 57 -> 28 -> uncapped */
     else if (controls_pressed(c, BTN_SET2)) s->res = (uint8_t)(s->res + 1 >= RES_LADDER_COUNT ? SET_RES_FIRST : s->res + 1);
     else if (controls_pressed(c, BTN_SET3)) s->dist = (uint8_t)((s->dist + 1) % VIEW_DIST_COUNT);
     else if (controls_pressed(c, BTN_SET4)) s->sens = (uint8_t)((s->sens + 1) % LOOK_SENS_COUNT);
@@ -479,7 +482,7 @@ static void app_settings_labels(App *a)
     sb_init(&sb, b[BTN_SET0].label, (int)sizeof b[BTN_SET0].label);
     sb_str(&sb, s->auto_q ? "ON" : "OFF");
     sb_init(&sb, b[BTN_SET1].label, (int)sizeof b[BTN_SET1].label);
-    sb_str(&sb, s->half ? "28 FPS" : "57 FPS");
+    sb_str(&sb, s->half == 2 ? "UNCAPPED" : (s->half ? "28 FPS" : "57 FPS"));
     sb_init(&sb, b[BTN_SET2].label, (int)sizeof b[BTN_SET2].label);
     sb_i32(&sb, k_ladder[s->res][0]);
     sb_str(&sb, " X ");
@@ -2576,7 +2579,7 @@ static void app_frame(App *a)
         sb_str(&sb, " - ");
         sb_i32(&sb, (int32_t)a->view_dist);
         sb_str(&sb, " M - ");
-        sb_str(&sb, a->pacer.mode == PACE_HALF ? "28 FPS" : "57 FPS");
+        sb_str(&sb, a->pacer.mode == PACE_HALF ? "28 FPS" : (a->swap_interval == 0 ? "UNCAPPED" : "57 FPS"));
         hud_settings(&a->rend.batch, a->egl.width, a->egl.height, a->set.auto_q, now);
     }
     if (scene == SCENE_PLAYER && a->match == MATCH_MENU && !a->settings_open) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);

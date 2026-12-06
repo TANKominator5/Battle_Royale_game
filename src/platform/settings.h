@@ -10,7 +10,7 @@
 
 typedef struct Settings {
     uint8_t auto_q;     /* adaptive quality on */
-    uint8_t half;       /* FPS cap: 0 = 57, 1 = 28 (locked half rate) */
+    uint8_t half;       /* FPS cap: 0 = 57, 1 = 28 (locked half rate), 2 = uncapped (swap interval 0, user) */
     uint8_t res;        /* RES ladder index (SET_RES_FIRST..RES_LADDER_COUNT-1) */
     uint8_t dist;       /* view distance index (VIEW_DIST_OPTIONS) */
     uint8_t sens;       /* look sensitivity index (LOOK_SENS_OPTIONS) */

@@ -56,7 +56,7 @@ int settings_load(Settings *s, const char *dir)
     if (magic != SETTINGS_MAGIC) return 0;
     const int n = b[4] == 1 ? 12 : (b[4] == 2 ? 13 : 0);     /* v1: no sound byte */
     if (!n || got != n || b[n - 1] != sum8(b, n - 1)) return 0;
-    if (b[5] > 1 || b[6] > 1 || b[7] < SET_RES_FIRST || b[7] >= RES_LADDER_COUNT || b[8] >= VIEW_DIST_COUNT ||
+    if (b[5] > 1 || b[6] > 2 || b[7] < SET_RES_FIRST || b[7] >= RES_LADDER_COUNT || b[8] >= VIEW_DIST_COUNT ||
         b[9] >= LOOK_SENS_COUNT || b[10] > 1 || (n == 13 && b[11] >= SOUND_VOL_COUNT))
         return 0;
     if (n == 13) s->sound = b[11];
