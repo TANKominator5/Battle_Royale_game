@@ -674,6 +674,7 @@ static void app_phase_buttons(App *a)
                       player_can_vault(&a->game.player, &a->world, a->game.yaw_deg);
         const char *lab = v ? "VAULT" : "JUMP";
         memcpy(a->controls.btn[BTN_JUMP].label, lab, strlen(lab) + 1);
+        a->controls.btn[BTN_JUMP].glyph = (uint8_t)((v ? UBI_VAULT : UBI_JUMP) + 1);
         a->controls.btn[BTN_JUMP].active = (uint8_t)v;
     }
     a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD ||
@@ -693,6 +694,7 @@ static void app_phase_buttons(App *a)
         }
         const char *lab = a->med_btn_cancel ? "CANCEL" : "MED";
         memcpy(mb->label, lab, strlen(lab) + 1);
+        mb->glyph = (uint8_t)(a->med_btn_cancel ? 0 : UBI_MED + 1);   /* CANCEL stays a word */
         mb->tint = a->med_btn_cancel ? MED_CANCEL_RGBA : 0u;
         if (a->med_btn_cancel) mb->value[0] = '\0';      /* the count comes back with MED */
         mb->active = (uint8_t)(!a->med_btn_cancel && a->med_open);
@@ -710,6 +712,7 @@ static void app_phase_buttons(App *a)
             mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[3];
             mb->ghost = 0;
             memcpy(mb->label, "X", 2);
+            mb->glyph = UBI_CLOSE + 1;
             static const ButtonId k_hide[] = { BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED, BTN_SLOT1, BTN_SLOT2,
                                                BTN_BAG, BTN_CROUCH, BTN_HELI_JUMP, BTN_CHUTE };
             for (size_t i = 0; i < sizeof k_hide / sizeof k_hide[0]; ++i) a->controls.btn[k_hide[i]].visible = 0;
@@ -1436,6 +1439,7 @@ static void app_update_input(App *a)
         ob->visible = (uint8_t)(door >= 0);
         if (door >= 0) {
             const char *lbl = a->game.door_open[door] ? "CLOSE" : "OPEN";
+            ob->glyph = (uint8_t)((a->game.door_open[door] ? UBI_DOOR_CLOSE : UBI_DOOR_OPEN) + 1);
             strncpy(ob->label, lbl, sizeof ob->label - 1);
             ob->label[sizeof ob->label - 1] = '\0';
         }

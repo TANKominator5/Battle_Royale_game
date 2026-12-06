@@ -19,7 +19,7 @@
 #include "mapfile.h"
 
 #define UIFILE_MAGIC        0x49554252u   /* "RBUI" read as little-endian u32 */
-#define UIFILE_VERSION      4u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring; v4: RGBA + map */
+#define UIFILE_VERSION      5u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring; v4: RGBA + map; v5: button icons */
 #define UI_ATLAS_W          256u          /* the UI part (fonts, shapes, icons): x 0..255 of the texture */
 #define UI_ATLAS_H          512u          /* v2: weapon silhouettes below y 256 */
 /* v4 (user after M31: live map + minimap): the texture is UI_TEX_W x UI_TEX_H RGBA8888; the UI
@@ -30,6 +30,17 @@
 #define UI_MAP_X            256u
 #define UI_MAP_Y            0u
 #define UI_MAP_S            256u
+/* v5 (user: icons instead of button text): white icons with a dark outline, UI_BTNICON_S
+ * square, UI_BTNICON_PER_ROW per row from (UI_BTNICON_X, UI_BTNICON_Y), UI_BTNICON_PITCH apart. */
+#define UI_BTNICON_X        256u
+#define UI_BTNICON_Y        256u
+#define UI_BTNICON_S        48u
+#define UI_BTNICON_PITCH    50u
+#define UI_BTNICON_PER_ROW  5u
+enum UiButtonIcon {
+    UBI_FIRE = 0, UBI_SCOPE, UBI_RELOAD, UBI_JUMP, UBI_VAULT, UBI_CROUCH, UBI_MED, UBI_BAG, UBI_PAUSE,
+    UBI_DOOR_OPEN, UBI_DOOR_CLOSE, UBI_CHUTE, UBI_EXIT, UBI_CLOSE, UBI_COUNT
+};
 #define UI_GLYPH_FIRST      32
 #define UI_GLYPH_COUNT      95
 

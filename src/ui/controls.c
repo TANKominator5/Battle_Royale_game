@@ -56,6 +56,18 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_SETTINGS], "SETTINGS", CTRL_SETTINGS);
     RECT(&c->btn[BTN_SET_BACK], "BACK",     CTRL_SET_BACK);
     c->btn[BTN_SETTINGS].visible = c->btn[BTN_SET_BACK].visible = 0;
+    /* Icons instead of words on the in-match buttons (user); menus keep their text. */
+    c->btn[BTN_FIRE].glyph = UBI_FIRE + 1;
+    c->btn[BTN_ADS].glyph = UBI_SCOPE + 1;
+    c->btn[BTN_RELOAD].glyph = UBI_RELOAD + 1;
+    c->btn[BTN_JUMP].glyph = UBI_JUMP + 1;
+    c->btn[BTN_MED].glyph = UBI_MED + 1;
+    c->btn[BTN_BAG].glyph = UBI_BAG + 1;
+    c->btn[BTN_PAUSE].glyph = UBI_PAUSE + 1;
+    c->btn[BTN_CROUCH].glyph = UBI_CROUCH + 1;
+    c->btn[BTN_OPEN].glyph = UBI_DOOR_OPEN + 1;
+    c->btn[BTN_HELI_JUMP].glyph = UBI_EXIT + 1;
+    c->btn[BTN_CHUTE].glyph = UBI_CHUTE + 1;
     for (int i = 0; i < SET_COUNT; ++i) {     /* value buttons of the settings page; labels set by the app */
         set_rect(&c->btn[BTN_SET0 + i], "", SET_COL0_X + (float)(i % SET_COLS) * SET_COL_DX, SET_ROW0_Y + (float)(i / SET_COLS) * SET_ROW_DY,
                  SET_BTN_W, SET_BTN_H);
@@ -276,6 +288,28 @@ static void draw_label(Batch *b, const Px *px, float cx, float cy, const char *l
     }
 }
 
+/* A button icon (ui.bin v5) of size s centred at (cx, cy), reference units. */
+static void draw_glyph(Batch *b, const Px *px, int g, float cx, float cy, float s, uint32_t col)
+{
+    const float tx = (float)(UI_BTNICON_X + (unsigned)(g % (int)UI_BTNICON_PER_ROW) * UI_BTNICON_PITCH);
+    const float ty = (float)(UI_BTNICON_Y + (unsigned)(g / (int)UI_BTNICON_PER_ROW) * UI_BTNICON_PITCH);
+    batch_textured(b, (cx - s * 0.5f) * px->kx, (cy - s * 0.5f) * px->ky, s * px->kx, s * px->ky, tx, ty,
+                   tx + (float)UI_BTNICON_S, ty + (float)UI_BTNICON_S, col);
+}
+
+/* The icon, and the value line (meds carried, bag load) under it if there is one. */
+static void draw_glyph_value(Batch *b, const Px *px, const UiButton *u, float cx, float cy, float size)
+{
+    const int two = u->value[0] != 0;
+    const float cap = CTRL_LABEL_CAP * 0.8f;
+    const float s = two ? size * 0.78f : size;
+    const float iy = two ? cy - cap * 0.75f : cy;
+    draw_glyph(b, px, u->glyph - 1, cx, iy, s, 0xFFFFFFF0u);
+    if (two)
+        batch_hud_text(b, cx * px->kx - batch_hud_text_width(b, cap * px->ky, u->value) * 0.5f, (iy + s * 0.5f + 1.0f) * px->ky,
+                       cap * px->ky, COL_TEXT, u->value);
+}
+
 static void draw_button(Batch *b, const Px *px, const UiButton *u)
 {
     const int held = u->owner != 0;
@@ -287,7 +321,8 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
         const float r = u->w * px->kx;
         batch_shape(b, SHAPE_DISC, u->x * px->kx, u->y * px->ky, r, fill);
         batch_shape(b, SHAPE_RING, u->x * px->kx, u->y * px->ky, r, edge);
-        draw_label(b, px, u->x, u->y, u->label, u->value, COL_TEXT);
+        if (u->glyph && b->hud_ready) draw_glyph_value(b, px, u, u->x, u->y, u->w * 1.2f);
+        else draw_label(b, px, u->x, u->y, u->label, u->value, COL_TEXT);
     } else {
         const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;
         batch_rect(b, x, y, w, h, fill);
@@ -298,6 +333,8 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
             const float cap = CTRL_LABEL_CAP * 0.75f * px->ky;
             batch_hud_text(b, x + (w - batch_hud_text_width(b, cap, u->value)) * 0.5f, y + h * 0.68f, cap, COL_TEXT, u->value);
             batch_hud_text(b, x + 3.0f * px->kx, y + 3.0f * px->ky, cap, 0xFFFFFF90u, u->label);
+        } else if (u->glyph && b->hud_ready) {
+            draw_glyph_value(b, px, u, u->x + u->w * 0.5f, u->y + u->h * 0.5f, (u->w < u->h ? u->w : u->h) * 0.72f);
         } else {
             draw_label(b, px, u->x + u->w * 0.5f, u->y + u->h * 0.5f, u->label, u->value, COL_TEXT);
         }

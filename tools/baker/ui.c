@@ -185,6 +185,128 @@ static double hm_at(const Map *m, double x, double z)
     return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
 
+/* v5: button icons, own designs as signed-distance shapes in a 0..1 box (y down). */
+typedef struct IcPrim { int type; double a, b, c, d, e, f; int cut; } IcPrim;
+enum { IC_SEG = 0, IC_DISC, IC_RING, IC_ARC, IC_BOX, IC_TRI };
+
+static double ic_seg(double px, double py, double ax, double ay, double bx, double by)
+{
+    const double vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+    double t = (wx * vx + wy * vy) / (vx * vx + vy * vy + 1e-12);
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    return sqrt((wx - vx * t) * (wx - vx * t) + (wy - vy * t) * (wy - vy * t));
+}
+
+static double ic_tri(double px, double py, const double *t)
+{
+    const double d0 = ic_seg(px, py, t[0], t[1], t[2], t[3]), d1 = ic_seg(px, py, t[2], t[3], t[4], t[5]);
+    const double d2 = ic_seg(px, py, t[4], t[5], t[0], t[1]);
+    double d = d0 < d1 ? d0 : d1;
+    d = d < d2 ? d : d2;
+    const double c0 = (t[2] - t[0]) * (py - t[1]) - (t[3] - t[1]) * (px - t[0]);
+    const double c1 = (t[4] - t[2]) * (py - t[3]) - (t[5] - t[3]) * (px - t[2]);
+    const double c2 = (t[0] - t[4]) * (py - t[5]) - (t[1] - t[5]) * (px - t[4]);
+    const int in = (c0 >= 0 && c1 >= 0 && c2 >= 0) || (c0 <= 0 && c1 <= 0 && c2 <= 0);
+    return in ? -d : d;
+}
+
+static double ic_prim(const IcPrim *p, double x, double y)
+{
+    switch (p->type) {
+    case IC_SEG:  return ic_seg(x, y, p->a, p->b, p->c, p->d) - p->e;
+    case IC_DISC: return sqrt((x - p->a) * (x - p->a) + (y - p->b) * (y - p->b)) - p->c;
+    case IC_RING: return fabs(sqrt((x - p->a) * (x - p->a) + (y - p->b) * (y - p->b)) - p->c) - p->d * 0.5;
+    case IC_ARC: {                              /* centre a,b radius c width d, angles e..f degrees (y down: 270 = up) */
+        double ang = atan2(y - p->b, x - p->a) * 57.29578;
+        if (ang < 0) ang += 360.0;
+        if (ang >= p->e && ang <= p->f)
+            return fabs(sqrt((x - p->a) * (x - p->a) + (y - p->b) * (y - p->b)) - p->c) - p->d * 0.5;
+        const double x0 = p->a + p->c * cos(p->e / 57.29578), y0 = p->b + p->c * sin(p->e / 57.29578);
+        const double x1 = p->a + p->c * cos(p->f / 57.29578), y1 = p->b + p->c * sin(p->f / 57.29578);
+        const double d0 = sqrt((x - x0) * (x - x0) + (y - y0) * (y - y0)), d1 = sqrt((x - x1) * (x - x1) + (y - y1) * (y - y1));
+        return (d0 < d1 ? d0 : d1) - p->d * 0.5;
+    }
+    case IC_BOX: {                              /* centre a,b half c,d corner e */
+        const double qx = fabs(x - p->a) - (p->c - p->e), qy = fabs(y - p->b) - (p->d - p->e);
+        const double ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+        return sqrt(ox * ox + oy * oy) + (qx > qy ? (qx < 0 ? qx : 0) : (qy < 0 ? qy : 0)) - p->e;
+    }
+    default: {
+        const double t[6] = { p->a, p->b, p->c, p->d, p->e, p->f };
+        return ic_tri(x, y, t);
+    }
+    }
+}
+
+#define SEG(x0, y0, x1, y1, r)   { IC_SEG, x0, y0, x1, y1, r, 0, 0 }
+#define DISC(x, y, r)            { IC_DISC, x, y, r, 0, 0, 0, 0 }
+#define RING(x, y, r, w)         { IC_RING, x, y, r, w, 0, 0, 0 }
+#define ARC(x, y, r, w, a0, a1)  { IC_ARC, x, y, r, w, a0, a1, 0 }
+#define BOX(x, y, hw, hh, rr)    { IC_BOX, x, y, hw, hh, rr, 0, 0 }
+#define TRI(a, b, c, d, e, f)    { IC_TRI, a, b, c, d, e, f, 0 }
+#define CUT_DISC(x, y, r)        { IC_DISC, x, y, r, 0, 0, 0, 1 }
+#define CUT_SEG(x0, y0, x1, y1, r) { IC_SEG, x0, y0, x1, y1, r, 0, 1 }
+
+typedef struct IcShape { int n; IcPrim p[12]; } IcShape;
+static const IcShape k_btn_icons[UBI_COUNT] = {
+    [UBI_FIRE]   = { 4, { SEG(0.5, 0.27, 0.5, 0.44, 0.13), BOX(0.5, 0.66, 0.13, 0.19, 0.02), BOX(0.5, 0.48, 0.15, 0.025, 0.01),
+                          BOX(0.5, 0.86, 0.15, 0.025, 0.01) } },                                    /* a round, tip up */
+    [UBI_SCOPE]  = { 6, { RING(0.5, 0.5, 0.30, 0.07), SEG(0.5, 0.10, 0.5, 0.36, 0.03), SEG(0.5, 0.64, 0.5, 0.90, 0.03),
+                          SEG(0.10, 0.5, 0.36, 0.5, 0.03), SEG(0.64, 0.5, 0.90, 0.5, 0.03), DISC(0.5, 0.5, 0.045) } },
+    [UBI_RELOAD] = { 2, { ARC(0.5, 0.52, 0.29, 0.10, 40.0, 320.0), TRI(0.60, 0.16, 0.88, 0.31, 0.60, 0.46) } },   /* circling arrow */
+    [UBI_JUMP]   = { 3, { SEG(0.5, 0.80, 0.5, 0.36, 0.065), TRI(0.24, 0.44, 0.76, 0.44, 0.5, 0.12), SEG(0.24, 0.90, 0.76, 0.90, 0.04) } },
+    [UBI_VAULT]  = { 3, { BOX(0.5, 0.78, 0.22, 0.10, 0.02), ARC(0.5, 0.66, 0.30, 0.07, 190.0, 330.0),
+                          TRI(0.66, 0.50, 0.90, 0.44, 0.82, 0.70) } },                              /* over the sill */
+    [UBI_CROUCH] = { 5, { DISC(0.60, 0.20, 0.095), SEG(0.54, 0.34, 0.40, 0.56, 0.075), SEG(0.40, 0.56, 0.66, 0.62, 0.07),
+                          SEG(0.66, 0.62, 0.58, 0.88, 0.065), SEG(0.52, 0.38, 0.70, 0.50, 0.05) } },
+    [UBI_MED]    = { 2, { BOX(0.5, 0.5, 0.30, 0.10, 0.02), BOX(0.5, 0.5, 0.10, 0.30, 0.02) } },     /* the medical cross */
+    [UBI_BAG]    = { 5, { BOX(0.5, 0.58, 0.27, 0.30, 0.09), ARC(0.5, 0.30, 0.12, 0.05, 180.0, 360.0), CUT_SEG(0.33, 0.58, 0.67, 0.58, 0.022),
+                          CUT_SEG(0.36, 0.72, 0.64, 0.72, 0.022), SEG(0.38, 0.29, 0.38, 0.32, 0.025) } },
+    [UBI_PAUSE]  = { 2, { BOX(0.37, 0.5, 0.075, 0.25, 0.02), BOX(0.63, 0.5, 0.075, 0.25, 0.02) } },
+    [UBI_DOOR_OPEN]  = { 5, { SEG(0.26, 0.10, 0.74, 0.10, 0.03), SEG(0.74, 0.10, 0.74, 0.90, 0.03), SEG(0.26, 0.10, 0.26, 0.90, 0.03),
+                              TRI(0.29, 0.13, 0.56, 0.25, 0.56, 0.80), TRI(0.29, 0.13, 0.56, 0.80, 0.29, 0.90) } },
+    [UBI_DOOR_CLOSE] = { 2, { BOX(0.5, 0.51, 0.23, 0.38, 0.02), CUT_DISC(0.63, 0.53, 0.04) } },
+    [UBI_CHUTE]  = { 6, { ARC(0.5, 0.64, 0.36, 0.09, 195.0, 345.0), SEG(0.16, 0.54, 0.47, 0.80, 0.022), SEG(0.84, 0.54, 0.53, 0.80, 0.022),
+                          SEG(0.38, 0.30, 0.49, 0.78, 0.02), SEG(0.62, 0.30, 0.51, 0.78, 0.02), DISC(0.5, 0.85, 0.07) } },
+    [UBI_EXIT]   = { 3, { SEG(0.5, 0.20, 0.5, 0.64, 0.065), TRI(0.24, 0.56, 0.76, 0.56, 0.5, 0.88), SEG(0.22, 0.12, 0.78, 0.12, 0.04) } },
+    [UBI_CLOSE]  = { 2, { SEG(0.26, 0.26, 0.74, 0.74, 0.075), SEG(0.74, 0.26, 0.26, 0.74, 0.075) } },
+};
+
+static void button_icons(uint8_t *tex)
+{
+    const int S = (int)UI_BTNICON_S;
+    const double out_px = 2.2;                   /* dark outline width */
+    for (int i = 0; i < UBI_COUNT; ++i) {
+        const IcShape *sh = &k_btn_icons[i];
+        const int ox = (int)(UI_BTNICON_X + (unsigned)(i % (int)UI_BTNICON_PER_ROW) * UI_BTNICON_PITCH);
+        const int oy = (int)(UI_BTNICON_Y + (unsigned)(i / (int)UI_BTNICON_PER_ROW) * UI_BTNICON_PITCH);
+        for (int y = 0; y < S; ++y)
+            for (int x = 0; x < S; ++x) {
+                double fill = 0, edge = 0;
+                for (int sy = 0; sy < 4; ++sy)
+                    for (int sx = 0; sx < 4; ++sx) {
+                        const double u = (x + (sx + 0.5) / 4.0) / S, v = (y + (sy + 0.5) / 4.0) / S;
+                        double d = 1e9, cut = 1e9;
+                        for (int k = 0; k < sh->n; ++k) {
+                            const double e = ic_prim(&sh->p[k], u, v);
+                            if (sh->p[k].cut) cut = cut < e ? cut : e;
+                            else d = d < e ? d : e;
+                        }
+                        if (-cut > d) d = -cut;          /* cut-outs */
+                        const double dpx = d * S;
+                        fill += dpx < 0.0 ? 1.0 : 0.0;
+                        edge += dpx < out_px ? 1.0 : 0.0;
+                    }
+                fill /= 16.0; edge /= 16.0;
+                uint8_t *t = tex + ((size_t)(oy + y) * UI_TEX_W + (size_t)(ox + x)) * 4;
+                const double a = edge, w = a > 0 ? fill / a : 0;   /* white inside the dark rim */
+                const double c = 0x16 + (255 - 0x16) * w;
+                t[0] = t[1] = t[2] = (uint8_t)(c + 0.5);
+                t[3] = (uint8_t)(a * 255.0 + 0.5);
+            }
+    }
+}
+
 static void map_picture(const Map *m, uint8_t *tex)
 {
     const int S = (int)UI_MAP_S;
@@ -322,6 +444,7 @@ int ui_write(const char *path, const Map *mp)
             t[3] = s2[1];
         }
     map_picture(mp, tex);
+    button_icons(tex);
     const OutSection sec[3] = {
         { UISEC_ATLAS, 1, UI_TEX_W * 4u, sizeof tex, tex },
         { UISEC_GLYPHS, UI_GLYPH_COUNT, UI_GLYPH_SIZE, sizeof glyphs, glyphs },
