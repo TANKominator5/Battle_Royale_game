@@ -374,6 +374,9 @@
 #define M1_BAR_WIDTH_PX          6      /* drawn width in render pixels */
 #define M1_HORIZON_FRAC          0.45f  /* from the top */
 
+#define HEAL_WRAP_HZ             1.5f   /* bandage: wraps per second (user after M31: healing animations) */
+#define HEAL_DAB_HZ              2.2f   /* first aid: hand movements per second */
+
 /* ---- Sound (M30) -------------------------------------------------------------- */
 #define AUDIO_FRAMES             512    /* per OpenSL buffer (23 ms at 22050 Hz), 2 queued */
 #define AUDIO_VOICES             16     /* one-shots mixed at once (the quietest is replaced) */

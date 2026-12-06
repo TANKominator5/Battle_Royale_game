@@ -28,6 +28,9 @@ typedef struct AnimState {
     float   dir;            /* +1 forwards, -1 backwards gait */
     uint8_t on_ground;
     float   ff, ch;         /* freefall / parachute pose weights */
+    float   hl;             /* healing pose weight */
+    uint8_t heal_kind;      /* ANIM_HEAL_* shown (kept while blending out) */
+    float   heal_t;         /* seconds into this healing action */
 } AnimState;
 
 typedef struct AnimInput {
@@ -39,7 +42,10 @@ typedef struct AnimInput {
     uint8_t face_view;      /* body always faces view_yaw (player, PUBG-style); else the travel direction */
     uint8_t freefall;       /* M21: spread belly-down */
     uint8_t chute;          /* M21: hanging under the canopy */
+    uint8_t heal;           /* healing (user after M31): ANIM_HEAL_* */
 } AnimInput;
+
+enum { ANIM_HEAL_NONE = 0, ANIM_HEAL_BANDAGE, ANIM_HEAL_FIRSTAID, ANIM_HEAL_SHOT };
 
 /* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */
 typedef struct AnimPose {

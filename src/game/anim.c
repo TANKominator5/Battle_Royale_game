@@ -128,6 +128,60 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     s->aim = approach(s->aim, in->aim ? 1.0f : 0.0f, 8.0f, dt);
     s->ff = approach(s->ff, in->freefall ? 1.0f : 0.0f, 3.0f, dt);
     s->ch = approach(s->ch, in->chute ? 1.0f : 0.0f, 3.0f, dt);
+    /* Healing (user after M31): the pose of the item in use; the weapon goes away meanwhile. */
+    if (in->heal && in->heal != s->heal_kind) { s->heal_kind = in->heal; s->heal_t = 0.0f; }
+    if (in->heal) s->heal_t += dt;
+    s->hl = approach(s->hl, in->heal ? 1.0f : 0.0f, 6.0f, dt);
+    if (s->hl <= 0.0f) s->heal_kind = ANIM_HEAL_NONE;
+}
+
+/* Healing poses (user after M31), blended in by s->hl over whatever the arms were doing.
+ *  bandage:   left forearm across the chest, the right hand circles round it (wrapping);
+ *  first aid: both hands busy at the chest, alternating dabs, leaning in, knees bent when still;
+ *  shot:      the syringe comes up, stabs into the left thigh and is pressed home. */
+static void heal_pose(const AnimState *s, float (*r)[3], AnimPose *o)
+{
+    const float a = s->hl, t = s->heal_t, still = 1.0f - clamp01(s->speed / 1.5f);
+    float set[ACT_PART_COUNT][3];
+    int use[ACT_PART_COUNT];
+    memset(use, 0, sizeof use);
+#define SET(p, y, x, z) do { set[p][0] = (y); set[p][1] = (x); set[p][2] = (z); use[p] = 1; } while (0)
+    if (s->heal_kind == ANIM_HEAL_BANDAGE) {
+        const float w = t * 6.2831853f * HEAL_WRAP_HZ, cw = cosf(w), sw = sinf(w);
+        SET(ACT_UARM_L, 10.0f, 22.0f, 6.0f);                  /* elbow by the side, forearm up across the chest */
+        SET(ACT_FARM_L, -58.0f, 100.0f, 0.0f);
+        SET(ACT_UARM_R, -8.0f, 28.0f + 10.0f * sw, -6.0f + 6.0f * cw);
+        SET(ACT_FARM_R, 52.0f + 10.0f * sw, 104.0f + 14.0f * cw, 0.0f);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -9.0f, a);
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -24.0f, a);
+    } else if (s->heal_kind == ANIM_HEAL_FIRSTAID) {
+        const float d = sinf(t * 6.2831853f * HEAL_DAB_HZ);
+        SET(ACT_UARM_L, 6.0f, 26.0f + 6.0f * d, 6.0f);        /* hands together at the chest */
+        SET(ACT_FARM_L, -40.0f, 96.0f - 6.0f * d, 0.0f);
+        SET(ACT_UARM_R, -6.0f, 26.0f - 6.0f * d, -6.0f);
+        SET(ACT_FARM_R, 40.0f, 96.0f + 6.0f * d, 0.0f);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -16.0f, a);
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -30.0f, a);
+        const float k = a * still * (1.0f - s->crouch);       /* knees bend over the kit when standing still */
+        r[ACT_THIGH_L][1] += 30.0f * k; r[ACT_THIGH_R][1] += 24.0f * k;
+        r[ACT_SHIN_L][1] -= 52.0f * k; r[ACT_SHIN_R][1] -= 44.0f * k;
+        o->root_y -= 0.14f * k;
+    } else if (s->heal_kind == ANIM_HEAL_SHOT) {
+        /* 0..0.35 s: raise the syringe; 0.35..0.55 s: stab into the left thigh; then press and hold. */
+        const float up = clamp01(t / 0.35f), stab = clamp01((t - 0.35f) / 0.2f);
+        const float press = t > 0.55f ? 3.0f * sinf((t - 0.55f) * 6.2831853f * 0.8f) : 0.0f;
+        SET(ACT_UARM_R, lerpf(-10.0f, 10.0f, stab), lerpf(lerpf(5.0f, 40.0f, up), 8.0f, stab), lerpf(-4.0f, 4.0f, stab));
+        SET(ACT_FARM_R, lerpf(30.0f, 70.0f, stab), lerpf(lerpf(20.0f, 110.0f, up), 46.0f + press, stab), 0.0f);
+        SET(ACT_UARM_L, 0.0f, 10.0f, -4.0f);                   /* the free hand by the hip */
+        SET(ACT_FARM_L, -30.0f, 40.0f, 0.0f);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -10.0f * stab - 4.0f, a);
+        r[ACT_CHEST][0] += 10.0f * stab * a;                   /* turns a little to the thigh */
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -32.0f * stab - 6.0f, a);
+    }
+#undef SET
+    for (int p = 0; p < ACT_PART_COUNT; ++p)
+        if (use[p]) for (int k = 0; k < 3; ++k) r[p][k] = lerpf(r[p][k], set[p][k], a);
+    if (a > 0.5f) o->hidden |= 1u << ACT_RIFLE;              /* the gun is put away while healing */
 }
 
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
@@ -206,6 +260,7 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
         r[ACT_CHEST][0] += 6.0f * a;
     }
     r[ACT_HEAD][1] = aim_pitch * 0.5f * s->aim - r[ACT_CHEST][1] * 0.5f;
+    if (s->hl > 0.0f) heal_pose(s, r, o);
     /* M21 freefall: belly down (the renderer tilts the body), arms and legs spread, head up. */
     if (s->ff > 0.0f) {
         const float a = s->ff;

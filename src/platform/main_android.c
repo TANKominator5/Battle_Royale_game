@@ -2273,6 +2273,8 @@ static void app_frame(App *a)
             ain.crouch = (uint8_t)(a->crouched || a->game.player.vaulting);   /* tucked over the sill */
             ain.freefall = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
             ain.chute = (uint8_t)(a->match == MATCH_DROP && a->descent.chute);
+            ain.heal = (uint8_t)(a->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : a->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
+                                 : a->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : ANIM_HEAL_NONE);
             anim_step(&a->panim, &ain, sdt);
         }
 #if SR_DEV_TOOLS

@@ -855,6 +855,8 @@ void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, 
         ai.on_ground = b->p.on_ground;
         ai.view_yaw = b->yaw;
         ai.aim = (uint8_t)(b->state == BS_ATTACK);
+        ai.heal = (uint8_t)(b->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : b->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
+                            : b->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : ANIM_HEAL_NONE);   /* user after M31 */
         ai.face_view = (uint8_t)(b->state == BS_ATTACK || b->scanning);
         anim_step(&b->anim, &ai, dt);
     }
