@@ -151,6 +151,7 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     /* PUBG-style: the body faces the camera; strafing is a little slower and
      * backpedalling slower still (sprint is forward only). */
     float speed = in->sprint ? PLAYER_SPRINT_SPEED : PLAYER_RUN_SPEED;
+    if (in->crouch && !in->sprint) speed *= PLAYER_CROUCH_FACTOR;
     const float len = sqrtf(f * f + s * s);
     if (len > 1e-4f) {
         const float fw = f / len;                                 /* 1 forward, 0 sideways, -1 back */

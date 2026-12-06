@@ -39,6 +39,12 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
 /* Drops the weapon in slot s at pos (no-op if empty). */
 void  inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg);
 
+/* Drops the worn helmet / vest / backpack (kind = IK_*); a backpack only if the
+ * load fits without it. Returns 1 if something was dropped. */
+int   inv_drop_gear(Inventory *v, LootState *l, int kind, const float pos[3], float yaw_deg);
+/* Drops the whole stack of an ammo / med item (in ground stacks of <= 255). */
+int   inv_drop_stack(Inventory *v, LootState *l, int item, const float pos[3], float yaw_deg);
+
 /* Nearest item within reach on the player's floor, preferring what lies in
  * front (fx, fz = facing). -1 if none. */
 int   loot_nearest(const LootState *l, float x, float y, float z, float fx, float fz, float reach);

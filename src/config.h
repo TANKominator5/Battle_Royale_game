@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m18"
+#define GAME_VERSION  "0.0.1-m19"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -94,6 +94,8 @@
 #define PLAYER_SPRINT_SPEED      6.6f   /* m/s while sprint-locked */
 #define PLAYER_SIDE_FACTOR       0.80f  /* strafing speed / forward speed (user: PUBG-style movement) */
 #define PLAYER_BACK_FACTOR       0.55f  /* backpedalling speed / forward speed */
+#define PLAYER_CROUCH_FACTOR     0.45f  /* crouched speed / standing speed (M19) */
+#define CAM_CROUCH_DROP_M        0.45f  /* the camera follows the head down when crouched */
 
 /* ---- Soldier (M15) ---- */
 #define ACTOR_LOD0_M             15.0f  /* near model below this camera distance */
@@ -160,12 +162,13 @@
 #define CTRL_JUMP                790.0f, 428.0f, 36.0f
 #define CTRL_MED                 300.0f, 420.0f, 36.0f
 /* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
-#define CTRL_SLOT1               372.0f, 392.0f, 92.0f, 62.0f   /* M18: up, the health bar sits below */
-#define CTRL_SLOT2               468.0f, 392.0f, 92.0f, 62.0f
+#define CTRL_SLOT1               372.0f, 392.0f, 92.0f, 64.0f   /* M18: up, the health bar sits below; M19: 64 tall */
+#define CTRL_SLOT2               468.0f, 392.0f, 92.0f, 64.0f
 #define CTRL_PICKUP              330.0f, 300.0f, 170.0f, 64.0f   /* below-left of the crosshair (M17) */
 #define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
 #define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
+#define CTRL_CROUCH              812.0f, 236.0f, 36.0f           /* M19: right edge above FIRE (tap = toggle) */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f

@@ -13,6 +13,9 @@
  * Usage:
  *   touch_inject <dev> cycles <n> [seed]   random 1..5 finger gestures
  *   touch_inject <dev> max <k>             hold k fingers ~1 s, then lift all
+ *   touch_inject <dev> two ax0 ay0 ax1 ay1 bx0 by0 bx1 by1 total_ms b_on_ms b_off_ms
+ *                                          finger A on a path for the whole gesture,
+ *                                          finger B down between b_on and b_off (M19)
  */
 #include <fcntl.h>
 #include <linux/input.h>
@@ -149,6 +152,37 @@ static void run_max(int k)
     frame(f);
 }
 
+/* M19: two fingers on scripted paths (2-touch rule checks). Finger A moves
+ * from (ax0, ay0) to (ax1, ay1) over the whole gesture; finger B is down from
+ * b_on to b_off ms, moving from (bx0, by0) to (bx1, by1). */
+static void run_two(const int *v, int total_ms, int b_on, int b_off)
+{
+    Finger f[MAX_FINGERS];
+    memset(f, 0, sizeof f);
+    const int frames = total_ms * 1000 / FRAME_US;
+    f[0].on = 1; f[0].id = g_next_id; g_next_id = g_next_id % 200 + 1; g_contacts++;
+    int b_id = 0;
+    for (int t = 0; t <= frames; ++t) {
+        const int ms = t * FRAME_US / 1000;
+        const float a = frames ? (float)t / (float)frames : 1.0f;
+        f[0].x = (int)(v[0] + (v[2] - v[0]) * a);
+        f[0].y = (int)(v[1] + (v[3] - v[1]) * a);
+        const int b_down = ms >= b_on && ms < b_off;
+        if (b_down && !f[1].on) { f[1].on = 1; f[1].id = b_id = g_next_id; g_next_id = g_next_id % 200 + 1; g_contacts++; }
+        if (!b_down && f[1].on) f[1].on = 0;
+        if (f[1].on) {
+            const float bb = b_off > b_on ? (float)(ms - b_on) / (float)(b_off - b_on) : 1.0f;
+            f[1].x = (int)(v[4] + (v[6] - v[4]) * bb);
+            f[1].y = (int)(v[5] + (v[7] - v[5]) * bb);
+        }
+        frame(f);
+    }
+    (void)b_id;
+    f[0].on = 0; f[1].on = 0;
+    frame(f);
+    frame(f);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 4) {
@@ -164,6 +198,12 @@ int main(int argc, char **argv)
     if (strcmp(argv[2], "cycles") == 0) {
         if (argc > 4) g_rng = (unsigned)strtoul(argv[4], NULL, 10) | 1u;
         run_cycles(n);
+    } else if (strcmp(argv[2], "two") == 0 && argc >= 14) {
+        int v[8];
+        for (int i = 0; i < 8; ++i) v[i] = atoi(argv[3 + i]);
+        run_two(v, atoi(argv[11]), atoi(argv[12]), atoi(argv[13]));
+        printf("INJECT DONE mode=two frames=%lu contacts=%lu\n", g_frames, g_contacts);
+        return 0;
     } else if (strcmp(argv[2], "max") == 0) {
         run_max(n);
     } else {

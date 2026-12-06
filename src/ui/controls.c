@@ -45,6 +45,7 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_OPEN],     "OPEN",    CTRL_OPEN);
     RECT(&c->btn[BTN_BAG],      "BAG",    CTRL_BAG);
     RECT(&c->btn[BTN_PAUSE],    "II",     CTRL_PAUSE);
+    CIRCLE(&c->btn[BTN_CROUCH], "CROUCH", CTRL_CROUCH);
     c->btn[BTN_FIRE].look_drag = 1;
     c->btn[BTN_PICKUP].visible = 0;           /* contextual: shown when loot is near (M17) */
     c->btn[BTN_OPEN].visible = 0;             /* contextual: shown next to a door (M13b) */
@@ -119,6 +120,13 @@ static void stick_set_knob(Joystick *s, float x, float y)
 
 static void on_down(Controls *c, const TouchEvent *ev)
 {
+    if (c->panel_open && ev->x >= c->panel_x && ev->x <= c->panel_x + c->panel_w &&
+        ev->y >= c->panel_y && ev->y <= c->panel_y + c->panel_h) {
+        c->panel_tap = 1;                                  /* the panel decides what it hit */
+        c->tap_x = ev->x;
+        c->tap_y = ev->y;
+        return;
+    }
     for (int i = BTN_COUNT - 1; i >= 0; --i) {             /* dev row first, then game buttons */
         UiButton *b = &c->btn[i];
         if (!button_hit(b, ev->x, ev->y)) continue;
@@ -180,6 +188,7 @@ void controls_update(Controls *c, InputState *in)
 {
     c->pressed_mask = 0;
     c->released_mask = 0;
+    c->panel_tap = 0;
     c->look_dx = c->look_dy = 0.0f;
 
     TouchEvent ev;

@@ -540,3 +540,18 @@ HUD (`ui/hud.c`, reference units): compass top centre (±60°, 15° ticks, N/NE/
 
 User request: different gun names, silhouettes on the HUD, guns identifiable on the ground, more than 5 types. `shared/weapon_shapes.h`: 11 own side profiles (4–8 boxes each). The baker rasterises them into ui.bin (256×512 LA88 now; 62×26 silhouettes with outline below y 256); the game extrudes the same boxes into the loot models (a gun lies on its side, ×1.35). Weapon slots show silhouette + name (slot number in the corner), the HUD shows the silhouette in hand + ammo. Loot roll tables per tier over 11 weapons (sniper and marksman rifles mostly tier 3). Self-tests (player 19/19, inventory 9/9) pass; 100-item stress (≈40 guns) 57.4 FPS, 13.3k tris; static loot VBO capped at 2,600 boxes (16-bit indices).
 
+## M19 — inventory panel, crouch, final controls, 2-touch check (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 2-touch rule | every action with ≤ 2 touches | `twotouch_test.ps1`, real injected touches: move + look, move + fire-drag, move + jump, sprint lock + look + fire (13 m hands-free), move + crouch on/off, move + open inventory — **6/6 PASS** | ✅ |
+| Touch targets | ≥ 64 px | buttons Ø72–104, slots 92×64, PICK UP 170×64, BAG 72×64, inventory cells 156×64 with 64×60 DROP (panel close 64×40; BAG also closes) | ✅ |
+| Frame rate | 57 | 57.4–59 FPS with the panel open over 100 items | ✅ |
+| Input robustness | no stuck pointers | touch_test 60 cycles + 10-finger hold: active 0, downs = ups | ✅ |
+| Lifecycle, release build | pass | PASS, VERIFY OK | ✅ |
+| Ergonomics | user | `docs/shots/M19_*.png` | ⏳ user |
+
+Inventory panel (`ui/inventory_ui.c`): BAG toggles it, the game keeps running; header with load/capacity and close; one cell per weapon (silhouette + name, the one in hand highlighted), worn helmet / vest / backpack ("WORN") and backpack stacks (count), each with a DROP button; long names shrink to fit. Drops go to the ground at your feet (stacks over 255 split); a backpack can only be dropped if the load fits without it. While the panel is open its rectangle takes the taps (PICK UP / OPEN hide under it).
+
+Crouch: tap toggle (right edge above FIRE), crouched speed ×0.45, camera 0.45 m lower with the crouch blend, JUMP from a crouch only stands up, sprint lock stands up. Weapon slots 64 tall.
+

@@ -46,6 +46,7 @@
 #include "render/renderer.h"
 #include "ui/controls.h"
 #include "ui/hud.h"
+#include "ui/inventory_ui.h"
 #include "ui/debug_overlay.h"
 #include "world/collide.h"
 #include "world/map.h"
@@ -87,6 +88,9 @@ typedef struct App {
     uint8_t    slot_dropped[2];
     int64_t    inv_cpu_acc_ns;      /* pickup search + inventory UI, per log window */
     float      match_t;             /* seconds since the player spawned (HUD timer) */
+    uint8_t    inv_open;            /* inventory panel shown (M19; the game keeps running) */
+    uint8_t    crouched;            /* crouch toggle (M19) */
+    uint32_t   jumps;               /* jump presses (dev: 2-touch tests) */
     float      hp;                  /* player health (damage arrives in M23) */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
@@ -134,7 +138,7 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     int      force_map_error;       /* dev: show the map error screen */
-    DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress;
+    DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress, prop_where;
     int64_t  loot_cpu_acc_ns;      /* loot marker build + submit, per log window */
     uint32_t loot_frames;
     float    cam_orbit;             /* dev: camera yaw offset around the player (look at the soldier) */
@@ -468,6 +472,12 @@ static void app_poll_devprops(App *a, int64_t now)
         LOGI("dummies -> %d", n);
     }
     if (devprop_changed(&a->prop_orbit, v)) a->cam_orbit = v[0] ? strtof(v, NULL) : 0.0f;   /* degrees */
+    if (devprop_changed(&a->prop_where, v) && v[0]) {     /* debug.sr.where <any new value>: log the player state */
+        const Player *pl = &a->game.player;
+        LOGI("where %s: pos %.2f %.2f %.2f yaw %.1f pitch %.1f ground %d crouch %d sprint %d jumps %u inv %d", v, pl->x, pl->y,
+             pl->z, a->game.yaw_deg, a->game.pitch_deg, pl->on_ground, a->crouched, a->controls.stick.sprint_lock,
+             a->jumps, a->inv_open);
+    }
     if (devprop_changed(&a->prop_armed, v)) a->armed = v[0] ? atoi(v) != 0 : 0;   /* debug.sr.armed 1 */
     if (devprop_changed(&a->prop_lootseed, v) && v[0] && a->world.info.ok)          /* debug.sr.lootseed N: re-roll */
         app_spawn_loot(a, (uint32_t)strtoul(v, NULL, 10));
@@ -677,6 +687,26 @@ static void app_update_inventory(App *a, const Controls *c)
         sbn->icon = (uint8_t)(v->weapon[k] ? item_weapon_index(v->weapon[k]) + 1 : 0);
         sbn->active = (uint8_t)(v->active == k);
     }
+    /* M19 inventory panel: BAG toggles it; taps on it drop things or close it. */
+    if (controls_pressed(c, BTN_BAG)) a->inv_open ^= 1u;
+    if (c->panel_tap && a->inv_open) {
+        InvEntry e;
+        const int act = invui_hit(v, c->tap_x, c->tap_y, &e);
+        if (act == INVUI_CLOSE) a->inv_open = 0;
+        else if (act == INVUI_DROP) {
+            if (e.kind == INVE_WEAPON) inv_drop_weapon(v, &a->game.loot, e.index, pos, a->game.yaw_deg);
+            else if (e.kind == INVE_GEAR) inv_drop_gear(v, &a->game.loot, e.index, pos, a->game.yaw_deg);
+            else inv_drop_stack(v, &a->game.loot, e.item, pos, a->game.yaw_deg);
+#if SR_DEV_TOOLS
+            LOGI("inventory: dropped %s", item_label(e.item));
+#endif
+        }
+    }
+    a->controls.panel_open = a->inv_open;
+    a->controls.panel_x = INVUI_X; a->controls.panel_y = INVUI_Y;
+    a->controls.panel_w = INVUI_W; a->controls.panel_h = INVUI_H;
+    a->controls.btn[BTN_BAG].active = a->inv_open;
+    if (a->inv_open) { pb->visible = 0; a->controls.btn[BTN_OPEN].visible = 0; }
     /* Backpack load on BAG: "62/150". */
     {
         UiButton *bb = &a->controls.btn[BTN_BAG];
@@ -718,7 +748,15 @@ static void app_update_input(App *a)
 #if SR_DEV_TOOLS
     if (controls_pressed(c, BTN_FIRE)) a->fire_ray_pending = 1;    /* dev ray readout (M12) */
 #endif
-    if (controls_pressed(c, BTN_JUMP)) a->gin.jump_pressed = 1;   /* latched */
+    /* M19 crouch: tap toggles; sprint lock or JUMP stands up (JUMP from a crouch only stands). */
+    if (controls_pressed(c, BTN_CROUCH)) a->crouched ^= 1u;
+    if (c->stick.sprint_lock) a->crouched = 0;
+    if (controls_pressed(c, BTN_JUMP)) {
+        if (a->crouched) a->crouched = 0;
+        else { a->gin.jump_pressed = 1; a->jumps++; }                  /* latched */
+    }
+    a->gin.crouch = a->crouched;
+    a->controls.btn[BTN_CROUCH].active = a->crouched;
     game_apply_look(&a->game, c->look_dx, c->look_dy);            /* per frame: low latency */
 
     a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
@@ -1022,6 +1060,8 @@ static void app_frame(App *a)
         anim_init(&a->panim, a->game.yaw_deg);
         app_spawn_loot(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);   /* new items every match */
         inv_reset(&a->inv);
+        a->inv_open = 0;
+        a->crouched = 0;
         a->match_t = 0.0f;
         a->hp = 100.0f;
     }
@@ -1043,6 +1083,7 @@ static void app_frame(App *a)
             ain.on_ground = pl->on_ground;
             ain.aim = (uint8_t)(controls_held(&a->controls, BTN_ADS) || controls_held(&a->controls, BTN_FIRE));
             ain.face_view = 1;                 /* PUBG-style: the body turns with the camera */
+            ain.crouch = a->crouched;
             anim_step(&a->panim, &ain, sdt);
         }
 #if SR_DEV_TOOLS
@@ -1112,7 +1153,8 @@ static void app_frame(App *a)
             feet[1] = pl->py + (pl->y - pl->py) * alpha;
             feet[2] = pl->pz + (pl->z - pl->pz) * alpha;
             CameraView cv;
-            camera_third_person(&cv, &a->world, feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg,
+            const float cam_feet[3] = { feet[0], feet[1] - CAM_CROUCH_DROP_M * a->panim.crouch, feet[2] };
+            camera_third_person(&cv, &a->world, cam_feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg,
                                 controls_held(&a->controls, BTN_ADS));
             tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
             fov = cv.fov_deg;
@@ -1191,6 +1233,7 @@ static void app_frame(App *a)
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
     }
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
+    if (a->inv_open && scene == SCENE_PLAYER) invui_draw(&a->rend.batch, a->egl.width, a->egl.height, &a->inv);
     a->hud_cpu_acc_ns += clock_thread_cpu_ns() - h0;
     a->hud_quads = a->rend.batch.quads - q0;
 #if SR_DEV_TOOLS
@@ -1203,7 +1246,7 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready) app_draw_overlay(a);
+    if (a->rend.ready && !a->inv_open) app_draw_overlay(a);   /* the inventory panel stays readable */
 #endif
     batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);
@@ -1431,6 +1474,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_armed, "debug.sr.armed");
     devprop_init(&a->prop_lootseed, "debug.sr.lootseed");
     devprop_init(&a->prop_lootstress, "debug.sr.lootstress");
+    devprop_init(&a->prop_where, "debug.sr.where");
     a->scene = SCENE_PLAYER;
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;

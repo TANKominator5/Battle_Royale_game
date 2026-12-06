@@ -540,15 +540,16 @@ Shooting, jumping, swapping or picking up interrupts a med; walking at 50% speed
 
 | Element | Rect / centre (x, y, size) |
 |---|---|
-| Floating joystick | zone x 0–380, y 180–480; base radius 70 |
+| Joystick (fixed, user) | centre (150, 370), radius 70, grab radius 125; sprint lock target 165 above |
 | Look drag | x 380–854 outside buttons; FIRE also drags to look |
 | FIRE | (752, 318) Ø104 |
 | ADS | (640, 250) Ø72 |
 | RELOAD | (652, 410) Ø72 |
 | JUMP | (790, 428) Ø72 |
-| Weapon slots 1 / 2 | (372, 404, 92×64) / (468, 404, 92×64). M3 fix: the original x 476/576 overlapped RELOAD |
+| Weapon slots 1 / 2 | (372, 392, 92×64) / (468, 392, 92×64): silhouette + name (M18), above the health bar |
+| CROUCH (toggle) | (812, 236) Ø72 (M19) |
 | USE MED (tap = best, long-press = choose) | (300, 420) Ø72 |
-| PICK UP (contextual) | (400, 240, 170×64). M3 fix: (540, 280) overlapped FIRE/ADS |
+| PICK UP (contextual) | (330, 300, 170×64), below-left of the crosshair (M17) |
 | BAG | (20, 96, 72×64) |
 | PAUSE | (16, 16, 64×64) |
 | Helicopter JUMP | (640, 300, 180×80) |
@@ -688,4 +689,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M16 | **done** | 150 baked loot points (116 indoor / 10 compound / 24 outdoor), map v7 re-locked (user approved); 20 item types rolled per match (~190 items with ammo beside weapons); 100 items on screen 57.4 FPS, loot CPU 0.04 ms | `M16: item tables, baked loot points, per-match roll, loot on the ground` |
 | M17 | **done** | PICK UP prompt (nearest item, in front first), 2 weapon slots (tap = in hand / put away, hold = drop), armour and backpack auto-equip with swap-drop, ammo/meds by capacity (partial pickups); 9/9 inventory self-tests; pickup + inventory 0.02 ms, 0 allocations | `M17: pickup, inventory, capacity, equip/drop/swap, prompt` |
 | M18 | **done** (+ 11 named weapons, silhouettes, ground models) | own HUD font (stroke font, upper + lower case, baked outline) + UI atlas in new ui.bin; HUD v1: compass, alive/timer, health bar, weapon + ammo, gear levels; 188 quads / 376 tris in the shared UI draw, HUD + controls 0.11 ms | `M18: HUD v1 + baked HUD font (ui.bin)` |
-| M19–M32 | pending | | |
+| M19 | **done** | inventory panel (BAG, 3×4 cells with 64-unit DROP buttons, game keeps running), CROUCH toggle (slower, camera lower), all targets ≥ 64 units; 2-touch rule verified with injected touches (6/6 gestures) | `M19: inventory panel, crouch, final controls, 2-touch check` |
+| M20–M32 | pending | | |

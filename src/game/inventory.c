@@ -111,6 +111,28 @@ void inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], floa
     if (v->active == s) v->active = v->weapon[s ^ 1] ? (uint8_t)(s ^ 1) : INV_NO_SLOT;
 }
 
+int inv_drop_gear(Inventory *v, LootState *l, int kind, const float pos[3], float yaw_deg)
+{
+    uint8_t *worn = kind == IK_HELMET ? &v->helmet : (kind == IK_VEST ? &v->vest : (kind == IK_PACK ? &v->pack : NULL));
+    if (!worn || !*worn) return 0;
+    if (kind == IK_PACK && inv_weight(v) > INV_CAP_NONE + 1e-3f) return 0;   /* the load would not fit */
+    drop_item(l, *worn, 1, pos, yaw_deg, 2);
+    *worn = ITEM_NONE;
+    return 1;
+}
+
+int inv_drop_stack(Inventory *v, LootState *l, int item, const float pos[3], float yaw_deg)
+{
+    if (item <= 0 || item >= ITEM_COUNT || !v->count[item]) return 0;
+    int k = 3;
+    while (v->count[item]) {                                   /* ground stacks hold at most 255 */
+        const int n = v->count[item] > 255 ? 255 : v->count[item];
+        drop_item(l, item, n, pos, yaw_deg, k++);
+        v->count[item] = (uint16_t)(v->count[item] - n);
+    }
+    return 1;
+}
+
 int loot_nearest(const LootState *l, float x, float y, float z, float fx, float fz, float reach)
 {
     int best = -1;

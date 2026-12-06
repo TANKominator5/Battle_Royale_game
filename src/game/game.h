@@ -18,6 +18,7 @@ typedef struct GameInput {
     float    move_x, move_y;       /* -1..1 (stick) */
     uint8_t  fire_held;
     uint8_t  sprint;               /* sprint lock: forward at PLAYER_SPRINT_SPEED */
+    uint8_t  crouch;               /* crouched: slower (M19) */
     uint8_t  jump_pressed;         /* latched edge */
 } GameInput;
 
