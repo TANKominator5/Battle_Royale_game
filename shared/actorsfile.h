@@ -17,7 +17,7 @@
 #include "mapfile.h"
 
 #define ACTORSFILE_MAGIC    0x43414252u   /* "RBAC" read as little-endian u32 */
-#define ACTORSFILE_VERSION  3u            /* v2 (M20): + helicopter; v3 (M21): + parachute */
+#define ACTORSFILE_VERSION  4u            /* v2 (M20): + helicopter; v3 (M21): + parachute; v4: parachute parts 0/1 */
 #define ACTORS_MESH_UNITS   1024.0f
 
 enum ActorsSectionId {
@@ -26,7 +26,8 @@ enum ActorsSectionId {
     ACTSEC_SOLDIER_L1 = 3,
     ACTSEC_SOLDIER_L2 = 4,
     ACTSEC_HELI       = 5,  /* helicopter (M20): parts ACT_HELI_* */
-    ACTSEC_CHUTE      = 6   /* parachute (M21): canopy + lines, part 0; drawn two-sided */
+    ACTSEC_CHUTE      = 6   /* parachute (M21): part 0 canopy + upper line ends, part 1 lower line ends +
+                             * risers (v4); drawn two-sided */
 };
 
 /* Helicopter parts and rotor axes (rest pose, metres; facing -Z). */

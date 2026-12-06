@@ -459,8 +459,9 @@ static void helicopter(AMesh *m)
     box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.07, 6.15 - 0.70, 0.22, 2.20 + 0.07, 6.15 + 0.70, C_DARK);
 }
 
-/* ---- the parachute (M21): dark canopy band + 8 suspension lines (two-sided) ---- */
-static void beam(AMesh *m, int part, const double p0[3], const double p1[3], double w, const double *rgb)
+/* ---- the parachute (M21): canopy, lines and risers (two-sided). Part 0 = canopy and the upper
+ * line ends, part 1 = the lower line ends and the risers on the harness (they follow the body). ---- */
+static void beam(AMesh *m, int part0, int part1, const double p0[3], const double p1[3], double w, const double *rgb)
 {
     /* Two crossed thin quads along p0 -> p1 (drawn two-sided). */
     const double d[3] = { p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2] };
@@ -471,7 +472,7 @@ static void beam(AMesh *m, int part, const double p0[3], const double p1[3], dou
         const double q[4][3] = { { p0[0] - o[0], p0[1] - o[1], p0[2] - o[2] }, { p0[0] + o[0], p0[1] + o[1], p0[2] + o[2] },
                                  { p1[0] + o[0], p1[1] + o[1], p1[2] + o[2] }, { p1[0] - o[0], p1[1] - o[1], p1[2] - o[2] } };
         uint32_t v[4];
-        for (int j = 0; j < 4; ++j) v[j] = vtx(m, part, q[j], n, rgb);
+        for (int j = 0; j < 4; ++j) v[j] = vtx(m, j < 2 ? part0 : part1, q[j], n, rgb);
         tri(m, v[0], v[1], v[2]);
         tri(m, v[0], v[2], v[3]);
     }
@@ -514,6 +515,30 @@ static void canopy_point(int i, int j, int top, double out[3], double n[3])
     n[0] = sgn * sin(a); n[1] = sgn * cos(a); n[2] = j == 0 ? -0.35 : (j == CN_CHORD - 1 ? 0.25 : 0.0);
 }
 
+/* Skin normal at span index ii for the quad starting at i: radial, tilted across the span by
+ * the cell's puff (rising from the rib, falling into the next), exaggerated so each cell
+ * reads as a filled tube - one half lit, one half shaded (reference video). */
+static void puff_normal(int i, int ii, int top, double n[3])
+{
+    const double PI = 3.14159265358979, A = 56.0 * PI / 180.0, R = 4.3;
+    const double a = -A + 2.0 * A * (double)ii / (double)CN_SEG;
+    const double sub = (double)(ii - (i / CN_SUB) * CN_SUB) / (double)CN_SUB;   /* 0..1 inside the quad's cell */
+    const double amp = top ? 0.11 : -0.05;
+    const double slope = 1.8 * amp * PI * cos(PI * sub) * (double)CN_CELLS / (2.0 * A) / R;
+    const double sgn = top ? 1.0 : -1.0;
+    n[0] = sgn * (sin(a) - slope * cos(a));
+    n[1] = sgn * (cos(a) + slope * sin(a));
+    n[2] = 0.0;
+}
+
+static void quad4n(AMesh *m, const double p[4][3], const double n[4][3], const double *rgb)
+{
+    uint32_t v[4];
+    for (int k = 0; k < 4; ++k) v[k] = vtx(m, 0, p[k], n[k], rgb);
+    tri(m, v[0], v[1], v[2]);
+    tri(m, v[0], v[2], v[3]);
+}
+
 static void parachute(AMesh *m)
 {
     static const double C_A[3] = { 62, 66, 70 }, C_B[3] = { 104, 110, 82 };  /* slate / olive cells: the shading reads */
@@ -527,10 +552,12 @@ static void parachute(AMesh *m)
                 canopy_point(i + 1, j, top, p[1], tmp);
                 canopy_point(i + 1, j + 1, top, p[2], tmp);
                 canopy_point(i, j + 1, top, p[3], tmp);
-                double nn[3];
-                canopy_point(i, j, top, tmp, nn);
-                nn[2] = 0.0;
-                quad4(m, p[0], p[1], p[2], p[3], nn, top ? col : C_UNDER);
+                double nv[4][3];
+                puff_normal(i, i, top, nv[0]);
+                puff_normal(i, i + 1, top, nv[1]);
+                puff_normal(i, i + 1, top, nv[2]);
+                puff_normal(i, i, top, nv[3]);
+                quad4n(m, (const double (*)[3])p, (const double (*)[3])nv, top ? col : C_UNDER);
             }
         }
         for (int e = 0; e < 2; ++e) {                     /* open mouths at the front, closed tail */
@@ -563,12 +590,12 @@ static void parachute(AMesh *m)
                 double a[3];
                 canopy_point(i, j, 0, a, tmp);
                 const double riser[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
-                beam(m, 0, a, riser, 0.018, C_LINE);
+                beam(m, 0, 1, a, riser, 0.018, C_LINE);
             }
     for (int side = 0; side < 2; ++side) {               /* risers: webbing down to the harness */
         const double t0[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
         const double t1[3] = { side ? 0.17 : -0.17, ACT_CHUTE_ANCHOR_Y - 0.05, 0.0 };
-        beam(m, 0, t0, t1, 0.03, C_UNDER);
+        beam(m, 1, 1, t0, t1, 0.03, C_UNDER);
     }
 }
 

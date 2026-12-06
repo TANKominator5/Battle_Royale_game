@@ -1917,7 +1917,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         }
         memcpy(list[n].pos, feet, sizeof list[n].pos);
         list[n].yaw_deg = a->panim.body_yaw;
-        list[n].pitch_deg = a->match == MATCH_DROP ? FALL_TILT_DEG * a->panim.ff : 0.0f;   /* belly down (M21) */
+        list[n].pitch_deg = 0.0f;                           /* the descent tilts the body in its pose (anim.c) */
         if (a->match == MATCH_DEAD) {                       /* M23: falls forward onto the ground */
             const float k = a->dead_t / 0.6f > 1.0f ? 1.0f : a->dead_t / 0.6f;
             list[n].pitch_deg = 86.0f * k * k;
@@ -1926,13 +1926,9 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         list[n].bones = bones[n];
         list[n].tint = tint[n];
         ++n;
-        if (a->match == MATCH_DROP && a->descent.chute) {   /* the canopy unfolds from the shoulders */
+        if (a->match == MATCH_DROP && a->descent.chute) {   /* flies up the lines, fills, swings and banks */
             float *bn = bones[n];
-            const float k = 0.15f + 0.85f * a->descent.open, sy = 0.35f + 0.65f * a->descent.open;
-            const float ay = ACT_CHUTE_ANCHOR_Y * ACTORS_MESH_UNITS;
-            memset(bn, 0, sizeof bones[n]);
-            bn[0] = k; bn[5] = sy; bn[10] = k;
-            bn[7] = ay - sy * ay;
+            anim_chute_bones(&a->panim, bn);
             for (int t = 0; t < ACT_PART_COUNT * 4; ++t) tint[n][t] = 1.0f;
             memcpy(list[n].pos, feet, sizeof list[n].pos);
             list[n].mesh = ACTOR_CHUTE;
@@ -1950,6 +1946,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
             bn[0] = k; bn[5] = sy; bn[10] = k;
             bn[7] = ay - sy * ay - 1.3f * c * U;          /* sinks ... */
             bn[11] = -3.5f * c * U;                       /* ... and falls forward, away from the camera */
+            memcpy(bn + 12, bn, 12 * sizeof(float));      /* the risers (part 1) move with it, as before */
             for (int t = 0; t < ACT_PART_COUNT * 4; ++t) tint[n][t] = 1.0f;
             memcpy(list[n].pos, a->land_pos, sizeof list[n].pos);
             list[n].mesh = ACTOR_CHUTE;
@@ -2275,6 +2272,12 @@ static void app_frame(App *a)
             ain.chute = (uint8_t)(a->match == MATCH_DROP && a->descent.chute);
             ain.heal = (uint8_t)(a->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : a->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
                                  : a->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : ANIM_HEAL_NONE);
+            if (a->match == MATCH_DROP) {      /* the descent pose follows the stick (reference video) */
+                ain.steer_f = -a->gin.move_y;
+                ain.steer_s = a->gin.move_x;
+                ain.chute_open = a->descent.open;
+                ain.drop_h = a->descent.height;
+            }
             anim_step(&a->panim, &ain, sdt);
         }
 #if SR_DEV_TOOLS
@@ -2392,8 +2395,9 @@ static void app_frame(App *a)
                 /* Freefall / parachute: behind and above, further back once the canopy is out (M21). */
                 const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
                 const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
-                const float dist = DROP_CAM_DIST_M + (CHUTE_CAM_DIST_M - DROP_CAM_DIST_M) * a->descent.open;
-                const float ty = feet[1] + 1.0f + 3.8f * a->descent.open;   /* aim between soldier and canopy */
+                const float ou = 1.0f - a->descent.open, op = 1.0f - ou * ou * ou;   /* the opening jolts it back */
+                const float dist = DROP_CAM_DIST_M + (CHUTE_CAM_DIST_M - DROP_CAM_DIST_M) * op;
+                const float ty = feet[1] + 1.0f + 3.8f * op;   /* aim between soldier and canopy */
                 tv.cam[0] = feet[0] - fx * dist;
                 tv.cam[1] = ty - fy * dist;
                 tv.cam[2] = feet[2] - fz * dist;
