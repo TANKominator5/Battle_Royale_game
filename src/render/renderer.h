@@ -38,6 +38,10 @@ typedef struct Renderer {
     DoorsGL        doors;           /* dynamic door leaves (M13b) */
     LootGL         loot;            /* loot on the ground (M16) */
     FxGL           fx;              /* gun in hand, flash, tracers, puffs (M22) */
+    GLuint         tex_sight;       /* iron sights of the gun in hand (M22c, sights.bin; texture 3 of 3) */
+    int            sight_loaded;    /* which gun's picture is in tex_sight (-1 none) */
+    struct AAsset *sights_asset;    /* sights.bin, kept open (mapped, uncompressed in the APK) */
+    const uint8_t *sights_img;      /* SIGHT_COUNT pictures of SIGHT_BYTES, or NULL */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif
@@ -52,6 +56,9 @@ void renderer_gl_lost(Renderer *r);
 /* Terrain upload from the baked map; call after renderer_gl_init. */
 int  renderer_terrain_init(Renderer *r, World *w, AAssetManager *am, const GlCaps *caps, int force_565);
 void renderer_gl_shutdown(Renderer *r);
+
+/* M22c: makes tex_sight hold weapon w's iron sights (uploads on a change). 0 if unavailable. */
+int  renderer_sight_use(Renderer *r, int w);
 
 void renderer_frame_begin(Renderer *r);
 void renderer_frame_end(Renderer *r);

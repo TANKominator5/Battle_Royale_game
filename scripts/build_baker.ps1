@@ -22,7 +22,7 @@ $exe = Join-Path $out 'baker.exe'
 
 # vcvars64.bat calls vswhere.exe itself, so its folder must be on PATH.
 $env_setup = "set `"PATH=%PATH%;$(Split-Path $vswhere)`" && call `"$vcvars`" >nul"
-$cmd = "$env_setup && cl /nologo /std:c11 /O2 /fp:precise /W4 /WX /D_CRT_SECURE_NO_WARNINGS " +
+$cmd = "$env_setup && cl /nologo /std:c11 /O2 /fp:precise /openmp /W4 /WX /D_CRT_SECURE_NO_WARNINGS " +
        "/I`"$shared`" /I`"$gamesrc`" /Fo`"$out\\`" /Fe`"$exe`" $files"
 Write-Host '== cl (MSVC x64) baker'
 Invoke-Tool 'cmd.exe' @('/c', $cmd)

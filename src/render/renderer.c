@@ -1,6 +1,8 @@
 /* Survive Royale - renderer GL object lifetime (see renderer.h). */
 #include "render/renderer.h"
 
+#include "sightsfile.h"
+
 #include <string.h>
 
 #include "platform/clock.h"
@@ -78,6 +80,48 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     return tex;
 }
 
+/* M22c: sights.bin stays open for the process (mapped); pictures are uploaded on weapon change. */
+static void load_sights(Renderer *r, AAssetManager *am)
+{
+    if (r->sights_img || !am) return;
+    AAsset *a = AAssetManager_open(am, "sights.bin", AASSET_MODE_BUFFER);
+    if (!a) { LOGE("sights: sights.bin not found (vector iron sights)"); return; }
+    const uint8_t *d = (const uint8_t *)AAsset_getBuffer(a);
+    const uint32_t len = (uint32_t)AAsset_getLength(a);
+    const char *err = container_validate(d, len, SIGHTSFILE_MAGIC, SIGHTSFILE_VERSION);
+    uint32_t o = 0, sz = 0, cnt = 0, st = 0;
+    if (!err && (!container_find_section(d, SIGSEC_IMAGES, &o, &sz, &cnt, &st) || cnt != SIGHT_COUNT ||
+                 st != SIGHT_BYTES || sz < (uint32_t)SIGHT_COUNT * SIGHT_BYTES)) err = "image section bad";
+    if (err) { LOGE("sights: %s", err); AAsset_close(a); return; }
+    r->sights_asset = a;
+    r->sights_img = d + o;
+    LOGI("sights: %d baked iron sights (%dx%d)", SIGHT_COUNT, SIGHT_W, SIGHT_H);
+}
+
+int renderer_sight_use(Renderer *r, int w)
+{
+    if (!r->ready || !r->sights_img || w < 0 || w >= SIGHT_COUNT) return 0;
+    if (!r->tex_sight) {
+        glGenTextures(1, &r->tex_sight);
+        glBindTexture(GL_TEXTURE_2D, r->tex_sight);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, SIGHT_W, SIGHT_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        r->sight_loaded = -1;
+    }
+    if (r->sight_loaded != w) {
+        glBindTexture(GL_TEXTURE_2D, r->tex_sight);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIGHT_W, SIGHT_H, GL_RGBA, GL_UNSIGNED_BYTE,
+                        r->sights_img + (size_t)w * SIGHT_BYTES);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        r->sight_loaded = w;
+    }
+    return 1;
+}
+
 int renderer_gl_init(Renderer *r, const GlCaps *caps, AAssetManager *am)
 {
     (void)caps;
@@ -103,6 +147,9 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps, AAssetManager *am)
     if (!doors_gl_init(&r->doors)) LOGE("doors init failed");
     if (!loot_gl_init(&r->loot)) LOGE("loot markers init failed");
     if (!fx_gl_init(&r->fx)) LOGE("fx init failed");
+    load_sights(r, am);
+    r->tex_sight = 0;
+    r->sight_loaded = -1;
 
     r->ready = 1;
     const int errors = gl_check_errors("renderer_gl_init");
@@ -125,6 +172,8 @@ void renderer_gl_lost(Renderer *r)
     doors_gl_lost(&r->doors);
     loot_gl_lost(&r->loot);
     fx_gl_lost(&r->fx);
+    r->tex_sight = 0;
+    r->sight_loaded = -1;
     detail_tex_lost(&r->detail);
     actors_gl_lost(&r->actors);
     r->prog_ui = 0;
@@ -143,6 +192,10 @@ void renderer_gl_shutdown(Renderer *r)
         doors_gl_shutdown(&r->doors);
         loot_gl_shutdown(&r->loot);
         fx_gl_shutdown(&r->fx);
+        if (r->tex_sight) glDeleteTextures(1, &r->tex_sight);
+        if (r->sights_asset) AAsset_close(r->sights_asset);
+        r->sights_asset = NULL;
+        r->sights_img = NULL;
         actors_gl_shutdown(&r->actors);
         glDeleteTextures(1, &r->tex_ui);
         glDeleteProgram(r->prog_ui);

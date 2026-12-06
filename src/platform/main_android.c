@@ -37,6 +37,7 @@
 #include "game/game.h"
 #include "game/inventory.h"
 #include "game/weapons.h"
+#include "sightsfile.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
 #include "platform/egl.h"
@@ -1626,6 +1627,17 @@ static void app_frame(App *a)
         hs.vest = inv_level(v->vest);
         hs.pack = inv_level(v->pack);
         if (a->gear_override) { hs.helmet = a->gear[0]; hs.vest = a->gear[1]; hs.pack = a->gear[2]; }
+        if (hs.sight == 1 && renderer_sight_use(&a->rend, hs.weapon_icon)) {
+            /* M22c: the baked iron sight picture: left half + mirrored right half, jumping with the recoil */
+            const float kx = (float)a->egl.width / (float)DISPLAY_REF_W, ky = (float)a->egl.height / (float)DISPLAY_REF_H;
+            const float y0 = (SIGHT_REF_Y0 - hs.kick * 5.0f) * ky, hh = (480.0f - SIGHT_REF_Y0) * ky + hs.kick * 5.0f * ky;
+            const float hw = (427.0f - SIGHT_REF_X0) * kx;
+            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, 427.0f * kx - hw, y0, hw, hh,
+                        0.0f, 0.0f, (float)SIGHT_W, (float)SIGHT_H, 0xFFFFFFFFu);
+            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, 427.0f * kx, y0, hw, hh,
+                        (float)SIGHT_W, 0.0f, 0.0f, (float)SIGHT_H, 0xFFFFFFFFu);
+            hs.iron_baked = 1;
+        }
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
     }
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);

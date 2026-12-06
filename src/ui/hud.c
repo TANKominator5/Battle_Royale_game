@@ -153,7 +153,8 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
 
-    if (st->mode == HUD_GROUND && st->sight) sight_view(b, &p, st->sight, st->weapon_icon, st->kick);
+    if (st->mode == HUD_GROUND && st->sight && !(st->sight == 1 && st->iron_baked))
+        sight_view(b, &p, st->sight, st->weapon_icon, st->kick);
     if (st->mode == HUD_GROUND && !st->sight) {           /* hip crosshair: the gap shows the spread */
         const float cx = 427.0f, cy = 240.0f, g = st->crosshair;
         if (g < 0.0f) {

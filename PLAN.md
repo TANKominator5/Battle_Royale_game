@@ -697,4 +697,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M21d | **done** | window vault (JUMP reads VAULT next to a window), more detailed loot models | `M21d: window vault, better loot models` |
 | M22 | **done** | 11 guns with own fire mode, spread and recoil; hitscan; reload; SCOPE button (no over-the-shoulder ADS) with iron sights on every gun and red dot / 2x / 4x sights as loot; gun model in hand; flash, tracers, impact puffs; full-auto 57.4 FPS | `M22: weapons, sights, recoil` |
 | M22b | **done** | iron sights redrawn, one design per gun (shaded vector art, round apertures) | `M22b: unique iron sights` |
+| M22c | **done** | realistic iron sights: baked 3D renders per gun (sights.bin, texture 3 of 3) | `M22c: realistic baked iron sights` |
 | M23–M32 | pending | | |

@@ -658,3 +658,12 @@ User feedback: the iron sights looked horrible; make them better and unique per 
 - The sight jumps with each shot's recoil punch.
 - All 11 captured on the phone: `docs/shots/M22b_iron_sights.png`. Frame rate unchanged (57.4). 2-touch: one run failed the inventory case after the dev-give test, three reruns (with and without a gun in hand) PASS; release VERIFY OK.
 
+### M22c — realistic iron sights, baked (2026-12-06)
+
+User feedback: the vector sights still looked cartoonish; make them more realistic.
+
+- The baker renders each gun's sight picture offline (`tools/baker/sights.c`, `--sights-out assets/sights.bin`, `--sight-bmp N file` for a preview): own 3D designs from signed-distance primitives (rounded boxes, cylinders, spheres with holes and notches), ray-marched with parkerized / anodised / stainless / cerakote / polymer / wood materials, grain, worn bright edges, sun high and slightly ahead (faces toward the eye fall into shade), sky + ground ambient, soft shadows, ambient occlusion, metal reflections, 2x2 supersampling and depth of field focused on the front sight. Rows render in parallel (MSVC /openmp; output is per-pixel deterministic). ~25 s for all 11.
+- `shared/sightsfile.h`: 11 pictures, 256 x 512 RGBA, the left half of each symmetric view (the game mirrors it), covering x 203..427, y 40..480 reference units.
+- Game: `sights.bin` stays mapped (uncompressed in the APK); one 256 x 512 texture (texture 3 of 3) is updated with the gun in hand's picture when it changes; the HUD draws it in two quads (+2 draw calls while looking through iron sights). The vector sights (`ui/sights.c`) remain as the fallback if sights.bin is missing.
+- Budgets: PSS 11.5 MB (the mapped sights.bin 5.7 MB is counted after its CRC check), APK 12.0 MB (≤ 30), 57.4 FPS. 2-touch, lifecycle, release VERIFY OK. Screens: `docs/shots/M22c_*.png`.
+

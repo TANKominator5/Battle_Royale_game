@@ -80,6 +80,11 @@ float batch_hud_text(Batch *b, float x, float y, float cap, uint32_t rgba, const
 float batch_hud_text_width(const Batch *b, float cap, const char *text);
 /* Weapon silhouette i (0..UI_ICON_COUNT-1) fitted into the box, centred. */
 void  batch_icon(Batch *b, int i, float x, float y, float w, float h, uint32_t rgba);
+/* Flushes, draws one quad with another texture (texel rect u0..u1 x v0..v1 of a
+ * tw x th texture; u0 > u1 mirrors), flushes again and restores the UI texture.
+ * Costs two draw calls (M22c baked iron sights). */
+void  batch_image(Batch *b, RenderCounters *rc, GLuint tex, int tw, int th, float x, float y, float w, float h,
+                  float u0, float v0, float u1, float v1, uint32_t rgba);
 /* Uses a new texture (e.g. the ui.bin atlas) from now on. */
 void  batch_set_texture(Batch *b, GLuint tex, int tex_w, int tex_h, float white_u, float white_v);
 

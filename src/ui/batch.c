@@ -186,6 +186,22 @@ float batch_text(Batch *b, float x, float y, float scale, uint32_t rgba, const c
     return x;
 }
 
+void batch_image(Batch *b, RenderCounters *rc, GLuint tex, int tw, int th, float x, float y, float w, float h,
+                 float u0, float v0, float u1, float v1, uint32_t rgba)
+{
+    batch_flush(b, rc);
+    const GLuint t0 = b->tex;
+    const float w0 = b->tex_w, h0 = b->tex_h;
+    b->tex = tex;
+    b->tex_w = (float)tw;
+    b->tex_h = (float)th;
+    batch_textured(b, x, y, w, h, u0, v0, u1, v1, rgba);
+    batch_flush(b, rc);
+    b->tex = t0;
+    b->tex_w = w0;
+    b->tex_h = h0;
+}
+
 void batch_set_texture(Batch *b, GLuint tex, int tex_w, int tex_h, float white_u, float white_v)
 {
     b->tex = tex;
