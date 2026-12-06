@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m22c"
+#define GAME_VERSION  "0.0.1-m23"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -168,6 +168,23 @@
 #define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
 #define PLAYER_HEIGHT_M          1.80f
 #define LOOT_SCOPE_PCT           18     /* M22: share of weapon spots that hold a sight instead */
+/* Damage and healing (M23, PLAN.md 7.1-7.2). */
+#define SOLDIER_HIT_R            0.32f  /* hit cylinder */
+#define SOLDIER_HIT_H            1.80f
+#define SOLDIER_HIT_CROUCH_H     1.25f
+#define HURT_SHOW_S              1.6f   /* damage direction arc on screen */
+#define MED_CAP_SMALL            75.0f  /* bandage / first-aid kit cap */
+#define MED_BANDAGE_S            4.0f
+#define MED_BANDAGE_HP           10.0f
+#define MED_FIRSTAID_S           6.0f
+#define MED_SHOT_S               4.0f
+#define MED_SHOT_HP              40.0f
+#define MED_SHOT_OVER_S          20.0f
+#define MED_MOVE_FACTOR          0.45f  /* walking speed while using a med */
+#define FALL_SAFE_MPS            9.5f   /* landing faster than this hurts (about a 4.6 m drop) */
+#define FALL_DMG_PER_MPS         9.0f
+#define HITMARK_S                0.22f
+#define DUMMY_RESPAWN_S          4.0f   /* dev targets */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */
 #define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */

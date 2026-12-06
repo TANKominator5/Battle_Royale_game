@@ -20,6 +20,7 @@ typedef struct GameInput {
     uint8_t  sprint;               /* sprint lock: forward at PLAYER_SPRINT_SPEED */
     uint8_t  crouch;               /* crouched: slower (M19) */
     uint8_t  jump_pressed;         /* latched edge */
+    uint8_t  healing;              /* M23: using a med - slower */
 } GameInput;
 
 typedef struct Player {
@@ -29,6 +30,7 @@ typedef struct Player {
     uint8_t  on_ground;
     uint8_t  blocked;              /* last step refused (slope / water / edge) */
     uint8_t  vaulting;             /* climbing through a window (user after M21c) */
+    float    impact;               /* M23: falling speed at the last landing (m/s), read and cleared by the caller */
     float    vault_t;
     float    vault_from[3], vault_to[3];
 } Player;

@@ -23,6 +23,7 @@ typedef struct Inventory {
     uint8_t  scope[2];           /* M22: fitted sight (ITEM_SCOPE_*) or 0 = iron sights */
     uint8_t  active;             /* 0 / 1, or INV_NO_SLOT = empty hands */
     uint8_t  helmet, vest, pack; /* worn ITEM_* or ITEM_NONE */
+    uint16_t helmet_dur, vest_dur;   /* M23: armour durability left */
     uint16_t count[ITEM_COUNT];  /* stacked ammo and meds */
 } Inventory;
 

@@ -667,3 +667,20 @@ User feedback: the vector sights still looked cartoonish; make them more realist
 - Game: `sights.bin` stays mapped (uncompressed in the APK); one 256 x 512 texture (texture 3 of 3) is updated with the gun in hand's picture when it changes; the HUD draws it in two quads (+2 draw calls while looking through iron sights). The vector sights (`ui/sights.c`) remain as the fallback if sights.bin is missing.
 - Budgets: PSS 11.5 MB (the mapped sights.bin 5.7 MB is counted after its CRC check), APK 12.0 MB (≤ 30), 57.4 FPS. 2-touch, lifecycle, release VERIFY OK. Screens: `docs/shots/M22c_*.png`.
 
+## M23 — damage, armour, hit marker, damage direction, meds, death (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate | no change | 57.4 FPS with 6 targets and firing | ✅ |
+| Allocations | 0 | fixed state only (Health, 4-slot indicator ring) | ✅ |
+| Self-tests | pass | damage 14/14 (falloff, head x2 / sniper x2.5, vest 40% + wear, break, bandage cap 75, first-aid 75, health shot +40/20 s, head / legs / crouch hit zones); map, player, inventory, weapons 0 failures | ✅ |
+| Heal rules | user | | ⏳ user |
+| 2-touch, lifecycle, release | pass | PASS / PASS / VERIFY OK | ✅ |
+
+- `game/damage.c`: base x falloff x zone x (1 - armour); helmet guards the head, vest the torso; durability wears by the damage before reduction, the item breaks at 0; dropped armour keeps its durability. Soldier hit test: vertical cylinder (crouch lowers it), zones head > 1.5 m, legs < 0.9 m.
+- Meds on MED: the best for the HP (first-aid kit at <= 45, else bandage under 75, health shot above); tap again to stop; firing, jumping, sprint lock or being hit interrupts; walking at 45% while healing. HUD: name + progress, the health-shot boost as gold ahead of the HP bar.
+- Fall damage above 9.5 m/s at landing (about a 4.6 m drop), 9 HP per m/s more.
+- Hit marker (white, yellow headshot, red kill), damage direction arcs on a radius-90 ring (1.6 s).
+- Death: the soldier falls, "YOU DIED", time survived, PLAY -> start screen.
+- Targets until the bots (M24): dev dummies take hits and respawn after 4 s. Dev: `debug.sr.hurt "damage bearing [zone]"`, `debug.sr.give "item count"` adds bag items.
+

@@ -37,6 +37,7 @@
 #include "game/game.h"
 #include "game/inventory.h"
 #include "game/weapons.h"
+#include "game/damage.h"
 #include "sightsfile.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
@@ -106,7 +107,12 @@ typedef struct App {
     float      menu_t;
     uint8_t    crouched;            /* crouch toggle (M19) */
     uint32_t   jumps;               /* jump presses (dev: 2-touch tests) */
-    float      hp;                  /* player health (damage arrives in M23) */
+    float      hp;                  /* mirror of health.hp for the HUD */
+    Health     health;              /* M23: HP, meds, damage directions */
+    float      hitmark_t;           /* hit marker on screen */
+    uint8_t    hitmark_kill, hitmark_head;
+    float      dead_t;              /* seconds since death (MATCH_DEAD) */
+    uint8_t    w_med;               /* latched MED press */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
     int        viz;                 /* touch debug view */
@@ -153,6 +159,7 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
+    DevProp  prop_hurt;           /* debug.sr.hurt "damage bearing [zone]": a shot from that world bearing (M23) */
     DevProp  prop_give;           /* debug.sr.give "weapon_item [scope_item]": loaded gun in hand + ammo (M22) */
     int      force_map_error;       /* dev: show the map error screen */
     DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress, prop_where;
@@ -163,6 +170,7 @@ typedef struct App {
     float    dum_c[3];
     float    dum_pos[DEV_DUMMIES_MAX][3], dum_prev[DEV_DUMMIES_MAX][3];
     float    dum_vy[DEV_DUMMIES_MAX], dum_ang[DEV_DUMMIES_MAX], dum_timer[DEV_DUMMIES_MAX];
+    float    dum_hp[DEV_DUMMIES_MAX], dum_dead[DEV_DUMMIES_MAX];   /* M23: shootable targets */
     AnimState dum_anim[DEV_DUMMIES_MAX];
     int64_t  act_cpu_acc_ns;        /* soldier pose + bones + draw submission, per log window */
     uint32_t act_n, act_frames;
@@ -356,6 +364,9 @@ static void app_new_match(App *a, uint32_t seed)
     a->land_t = 1e3f;
     weapon_reset(&a->wctl);
     a->hp = 100.0f;
+    health_reset(&a->health);
+    a->hitmark_t = 0.0f;
+    a->dead_t = 0.0f;
     a->heli_jump = 0;
 }
 
@@ -399,7 +410,7 @@ static void app_phase_buttons(App *a)
                                        BTN_BAG, BTN_PAUSE, BTN_CROUCH };
     const int ground = a->match == MATCH_GROUND;
     for (size_t i = 0; i < sizeof k_game / sizeof k_game[0]; ++i) a->controls.btn[k_game[i]].visible = (uint8_t)ground;
-    a->controls.btn[BTN_PLAY].visible = (uint8_t)(a->match == MATCH_MENU && a->world.info.ok);
+    a->controls.btn[BTN_PLAY].visible = (uint8_t)((a->match == MATCH_MENU && a->world.info.ok) || (a->match == MATCH_DEAD && a->dead_t > 1.5f));
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
@@ -413,7 +424,8 @@ static void app_phase_buttons(App *a)
         memcpy(a->controls.btn[BTN_JUMP].label, lab, strlen(lab) + 1);
         a->controls.btn[BTN_JUMP].active = (uint8_t)v;
     }
-    a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
+    a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD);
+    a->controls.btn[BTN_MED].active = (uint8_t)(a->health.med != 0);
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
         a->controls.btn[BTN_OPEN].visible = 0;
@@ -458,6 +470,7 @@ static void dummy_place(App *a, int i, float dt)
 static void dummies_step(App *a, float dt)
 {
     for (int i = 0; i < a->ndummies; ++i) {
+        if (a->dum_dead[i] > 0.0f && (a->dum_dead[i] -= dt) <= 0.0f) a->dum_hp[i] = 100.0f;   /* respawn */
         memcpy(a->dum_prev[i], a->dum_pos[i], sizeof a->dum_pos[i]);
         dummy_place(a, i, dt);
         AnimInput in;
@@ -546,7 +559,7 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
-    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) { player_selftest(); inventory_selftest(); weapons_selftest(); }
+    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) { player_selftest(); inventory_selftest(); weapons_selftest(); damage_selftest(); }
     if (devprop_changed(&a->prop_raybench, v) && v[0] && atoi(v)) app_raybench(a);
     if (devprop_changed(&a->prop_dummies, v)) {           /* debug.sr.dummies N: animated soldiers (M15) */
         int n = v[0] ? atoi(v) : 0;
@@ -558,6 +571,8 @@ static void app_poll_devprops(App *a, int64_t now)
             a->dum_ang[i] = (float)i * 1.047f;
             a->dum_vy[i] = 0.0f;
             a->dum_timer[i] = 0.3f * (float)i;
+            a->dum_hp[i] = 100.0f;
+            a->dum_dead[i] = 0.0f;
             anim_init(&a->dum_anim[i], i == 0 ? 180.0f : (float)(i * 60));
             dummy_place(a, i, 0.0f);
             memcpy(a->dum_prev[i], a->dum_pos[i], sizeof a->dum_pos[i]);
@@ -627,6 +642,15 @@ static void app_poll_devprops(App *a, int64_t now)
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
         }
     }
+    if (devprop_changed(&a->prop_hurt, v) && v[0] && a->match == MATCH_GROUND) {
+        char *q = NULL;
+        const float dmg = strtof(v, &q), brg = strtof(q, &q);
+        const char *zq = q;
+        int zone = (int)strtol(zq, &q, 10);
+        if (q == zq) zone = ZONE_TORSO;
+        const float lost = damage_take(&a->health, &a->inv, dmg, zone, brg);
+        LOGI("hurt -> %.1f lost, hp %.1f, helmet dur %u vest dur %u", lost, a->health.hp, a->inv.helmet_dur, a->inv.vest_dur);
+    }
     if (devprop_changed(&a->prop_give, v) && v[0]) {     /* debug.sr.give "weapon [scope]" */
         char *q = NULL;
         const int wpn = (int)strtol(v, &q, 10);
@@ -642,6 +666,9 @@ static void app_poll_devprops(App *a, int64_t now)
             iv->pack = ITEM_PACK3;
             iv->count[k_items[wpn].ammo] = (uint16_t)(iv->count[k_items[wpn].ammo] + 120);
             LOGI("give -> %s scope %d", item_label(wpn), iv->scope[slot]);
+        } else if (wpn > 0 && wpn < ITEM_COUNT) {           /* "item count": meds, ammo, sights into the bag */
+            a->inv.count[wpn] = (uint16_t)(a->inv.count[wpn] + (sc > 0 ? sc : 1));
+            LOGI("give -> %d x %s", sc > 0 ? sc : 1, item_label(wpn));
         }
     }
     if (devprop_changed(&a->prop_drop, v) && v[0] && a->world.info.ok) {   /* debug.sr.drop "x z h" */
@@ -870,6 +897,11 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_FIRE)) a->w_fire_pressed = 1;        /* M22: consumed by the next sim step */
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
+    if (controls_pressed(c, BTN_MED)) a->w_med = 1;
+    if (a->match == MATCH_DEAD && controls_pressed(c, BTN_PLAY)) {    /* M23: back to the start screen */
+        a->match = MATCH_MENU;
+        a->game.player_spawned = 0;
+    }
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
     if (a->match == MATCH_DROP && controls_pressed(c, BTN_CHUTE) && !a->descent.chute) {
@@ -970,6 +1002,64 @@ static float ground_below(const World *w, float x, float y, float z)
     return f > g ? f : g;
 }
 
+#define RAY_HIT_SOLDIER 9
+
+/* M23: a shot against the soldiers in front of the first wall (dev dummies now; bots from M24). */
+static void app_shot_soldiers(App *a, const float o[3], const float d[3], float max_t, float to[3], int *kind)
+{
+#if SR_DEV_TOOLS
+    int best = -1, zone = 0;
+    float bt = max_t;
+    for (int i = 0; i < a->ndummies; ++i) {
+        if (a->dum_hp[i] <= 0.0f) continue;
+        float t;
+        int z;
+        if (soldier_ray(o, d, a->dum_pos[i], i == 3 ? 1.0f : 0.0f, bt, &t, &z)) { best = i; bt = t; zone = z; }
+    }
+    if (best < 0) return;
+    const Inventory *v = &a->inv;
+    const int w = item_weapon_index(v->weapon[v->active]);
+    a->dum_hp[best] -= damage_base(w, bt, zone);         /* dummies wear no armour */
+    for (int i = 0; i < 3; ++i) to[i] = o[i] + d[i] * bt;
+    *kind = RAY_HIT_SOLDIER;
+    a->hitmark_t = HITMARK_S;
+    a->hitmark_head = (uint8_t)(zone == ZONE_HEAD);
+    a->hitmark_kill = 0;
+    if (a->dum_hp[best] <= 0.0f) { a->dum_hp[best] = 0.0f; a->dum_dead[best] = DUMMY_RESPAWN_S; a->hitmark_kill = 1; }
+#else
+    (void)a; (void)o; (void)d; (void)max_t; (void)to; (void)kind;
+#endif
+}
+
+/* M23: meds, fall damage, death (one sim step on the ground). */
+static void app_health_step(App *a, float sdt)
+{
+    Player *pl = &a->game.player;
+    Health *h = &a->health;
+    if (pl->impact > FALL_SAFE_MPS) {                    /* fall damage: no armour, no direction */
+        h->hp -= (pl->impact - FALL_SAFE_MPS) * FALL_DMG_PER_MPS;
+        if (h->hp < 0.0f) h->hp = 0.0f;
+        health_cancel(h);
+    }
+    pl->impact = 0.0f;
+    if (a->w_med) {
+        if (h->med) health_cancel(h);                    /* tap MED again to stop */
+        else health_use(h, &a->inv);
+    }
+    if (h->med && (a->gin.jump_pressed || a->controls.stick.sprint_lock)) health_cancel(h);
+    health_step(h, &a->inv, sdt);
+    if (a->hitmark_t > 0.0f) a->hitmark_t -= sdt;
+    a->hp = h->hp;
+    if (h->hp <= 0.0f && a->match == MATCH_GROUND) {     /* death */
+        a->match = MATCH_DEAD;
+        a->dead_t = 0.0f;
+        a->wctl.scoped = 0;
+        a->inv_open = 0;
+        a->controls.stick.sprint_lock = 0;
+        LOGI("match: died after %.1f s", a->match_t);
+    }
+}
+
 /* M22: weapon controller + hitscan for one sim step on the ground. */
 static void app_weapon_step(App *a, float sdt)
 {
@@ -1010,12 +1100,14 @@ static void app_weapon_step(App *a, float sdt)
         const float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         for (int i = 0; i < 3; ++i) d[i] /= dl;
         RayHit hit;
-        const int kind = world_raycast(&a->world, o, d, SHOT_RANGE_M, MAP_COLL_SHOT, 1, &hit);
+        int kind = world_raycast(&a->world, o, d, SHOT_RANGE_M, MAP_COLL_SHOT, 1, &hit);
         float to[3];
         if (kind != RAY_HIT_NONE) memcpy(to, hit.pos, sizeof to);
         else for (int i = 0; i < 3; ++i) to[i] = o[i] + d[i] * SHOT_RANGE_M;
+        app_shot_soldiers(a, o, d, kind != RAY_HIT_NONE ? hit.t : SHOT_RANGE_M, to, &kind);
         const float *from = have_muzzle ? muzzle : o;
-        if (k < 3) fx_shot(&a->rend.fx, from, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
+        if (kind == RAY_HIT_SOLDIER) { if (k < 3) fx_shot(&a->rend.fx, from, to, 0, 0); }   /* no dust on a body */
+        else if (k < 3) fx_shot(&a->rend.fx, from, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
         else if (kind != RAY_HIT_NONE) {                 /* extra pellets: puff only */
             float t2[3];
             memcpy(t2, to, sizeof t2);
@@ -1023,6 +1115,7 @@ static void app_weapon_step(App *a, float sdt)
         }
     }
     fx_flash(&a->rend.fx);
+    health_cancel(&a->health);                           /* firing interrupts healing */
     a->game.pitch_deg += so.kick_pitch;
     if (a->game.pitch_deg > LOOK_PITCH_LIMIT) a->game.pitch_deg = LOOK_PITCH_LIMIT;
     a->game.yaw_deg += so.kick_yaw;
@@ -1082,6 +1175,11 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         memcpy(list[n].pos, feet, sizeof list[n].pos);
         list[n].yaw_deg = a->panim.body_yaw;
         list[n].pitch_deg = a->match == MATCH_DROP ? FALL_TILT_DEG * a->panim.ff : 0.0f;   /* belly down (M21) */
+        if (a->match == MATCH_DEAD) {                       /* M23: falls forward onto the ground */
+            const float k = a->dead_t / 0.6f > 1.0f ? 1.0f : a->dead_t / 0.6f;
+            list[n].pitch_deg = 86.0f * k * k;
+            list[n].pos[1] -= 0.95f * k * k;
+        }
         list[n].bones = bones[n];
         list[n].tint = tint[n];
         ++n;
@@ -1121,6 +1219,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     }
 #if SR_DEV_TOOLS
     for (int i = 0; i < a->ndummies; ++i) {
+        if (a->dum_hp[i] <= 0.0f) continue;              /* M23: shot down, respawning */
         float p[3];
         for (int k = 0; k < 3; ++k) p[k] = a->dum_prev[i][k] + (a->dum_pos[i][k] - a->dum_prev[i][k]) * alpha;
         AnimPose pose;
@@ -1340,7 +1439,7 @@ static void app_frame(App *a)
             const int eject = flight_step(&a->flight, (float)SIM_DT_NS / 1.0e9f);   /* flies on after the jump */
             if (a->match == MATCH_FLIGHT && (eject || a->heli_jump)) app_eject(a);
         }
-        if (a->game.player_spawned && (a->match == MATCH_DROP || a->match == MATCH_GROUND)) {
+        if (a->game.player_spawned && (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD)) {
             const float sdt = (float)SIM_DT_NS / 1.0e9f;
             Player *pl = &a->game.player;
             if (a->match == MATCH_DROP) {
@@ -1351,15 +1450,20 @@ static void app_frame(App *a)
                     a->land_yaw = a->panim.body_yaw;
                     LOGI("match: landed at %.0f %.1f %.0f after %.1f s", pl->x, pl->y, pl->z, a->match_t);
                 }
+            } else if (a->match == MATCH_DEAD) {
+                pl->px = pl->x; pl->py = pl->y; pl->pz = pl->z;
             } else {
+                a->gin.healing = (uint8_t)(a->health.med != 0);
                 player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
                 app_weapon_step(a, sdt);
+                app_health_step(a, sdt);
                 if (a->land_t < LAND_BLEND_S) {          /* tilt the view up while the camera comes in */
                     const float k = sdt / (LAND_BLEND_S - a->land_t + sdt);
                     a->game.pitch_deg += (LAND_PITCH_DEG - a->game.pitch_deg) * k;
                 }
                 if (a->land_t < 100.0f) a->land_t += sdt;
             }
+            if (a->match == MATCH_DEAD) a->dead_t += sdt;
             if (a->match != MATCH_GROUND) {       /* the sight eases out while not on the ground */
                 WeaponInput wi;
                 ShotOut so;
@@ -1383,7 +1487,7 @@ static void app_frame(App *a)
         dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
-        a->w_fire_pressed = a->w_reload = a->w_scope = 0;
+        a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
         if (a->match != MATCH_MENU) a->match_t += (float)SIM_DT_NS / 1.0e9f;   /* the timer starts at PLAY */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
@@ -1435,7 +1539,7 @@ static void app_frame(App *a)
         float fov = VIEW_FOV_DEG;
         float feet[3] = { 0.0f, 0.0f, 0.0f };
         const int player_view = scene == SCENE_PLAYER && a->game.player_spawned &&
-                                (a->match == MATCH_DROP || a->match == MATCH_GROUND);
+                                (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD);
         const int air_view = scene == SCENE_PLAYER && (a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
         float far_m = FAR_PLANE_M;
         int max_draws = TERRAIN_MAX_DRAWS;
@@ -1614,6 +1718,15 @@ static void app_frame(App *a)
         }
         hs.crosshair = -1.0f;
         hs.kick = a->wctl.punch;
+        hs.boost = a->health.boost;
+        hs.med = a->health.med;
+        hs.med_k = a->health.med ? a->health.use_t / a->health.use_len : 0.0f;
+        hs.hitmark = a->hitmark_t > 0.0f ? (a->hitmark_kill ? 3 : (a->hitmark_head ? 2 : 1)) : 0;
+        for (int i = 0; i < 4; ++i) {
+            hs.hurt_rel[i] = a->health.hurt_dir[i] - a->game.yaw_deg;
+            hs.hurt_a[i] = a->health.hurt_t[i] > 0.0f ? a->health.hurt_t[i] / HURT_SHOW_S : 0.0f;
+        }
+        hs.dead = a->match == MATCH_DEAD;
         if (wpn) {                                          /* gap = the spread cone at the screen */
             WeaponInput ci;
             memset(&ci, 0, sizeof ci);
@@ -1876,6 +1989,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_tp, "debug.sr.tp");
     devprop_init(&a->prop_drop, "debug.sr.drop");
     devprop_init(&a->prop_give, "debug.sr.give");
+    devprop_init(&a->prop_hurt, "debug.sr.hurt");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
     devprop_init(&a->prop_dummies, "debug.sr.dummies");

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "game/damage.h"
 
 void inv_reset(Inventory *v)
 {
@@ -140,10 +141,17 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
     }
     case IK_HELMET: case IK_VEST: case IK_PACK: {
         uint8_t *worn = d->kind == IK_HELMET ? &v->helmet : (d->kind == IK_VEST ? &v->vest : &v->pack);
+        uint16_t *dur = d->kind == IK_HELMET ? &v->helmet_dur : (d->kind == IK_VEST ? &v->vest_dur : NULL);
         const int old = *worn;
+        const uint16_t old_dur = dur ? *dur : 0;
+        const uint8_t new_dur = it->rounds;                       /* armour on the ground: durability (0 = new) */
         take(l, idx);
         *worn = (uint8_t)item;
-        if (old) drop_item(l, old, 1, pos, yaw_deg, 1);
+        if (dur) *dur = (uint16_t)(new_dur ? new_dur : armour_max(item));
+        if (old) {
+            LootItem *o = drop_item(l, old, 1, pos, yaw_deg, 1);
+            if (o && dur) o->rounds = (uint8_t)(old_dur > 255 ? 255 : old_dur);
+        }
         return PICK_ALL;
     }
     default: {                                                     /* ammo, meds: as much as fits */
@@ -173,7 +181,11 @@ int inv_drop_gear(Inventory *v, LootState *l, int kind, const float pos[3], floa
     uint8_t *worn = kind == IK_HELMET ? &v->helmet : (kind == IK_VEST ? &v->vest : (kind == IK_PACK ? &v->pack : NULL));
     if (!worn || !*worn) return 0;
     if (kind == IK_PACK && inv_weight(v) > INV_CAP_NONE + 1e-3f) return 0;   /* the load would not fit */
-    drop_item(l, *worn, 1, pos, yaw_deg, 2);
+    LootItem *o = drop_item(l, *worn, 1, pos, yaw_deg, 2);
+    if (o && kind != IK_PACK) {
+        const uint16_t d = kind == IK_HELMET ? v->helmet_dur : v->vest_dur;
+        o->rounds = (uint8_t)(d > 255 ? 255 : (d ? d : 1));
+    }
     *worn = ITEM_NONE;
     return 1;
 }

@@ -191,6 +191,7 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
      * backpedalling slower still (sprint is forward only). */
     float speed = in->sprint ? PLAYER_SPRINT_SPEED : PLAYER_RUN_SPEED;
     if (in->crouch && !in->sprint) speed *= PLAYER_CROUCH_FACTOR;
+    if (in->healing) speed *= MED_MOVE_FACTOR;
     const float len = sqrtf(f * f + s * s);
     if (len > 1e-4f) {
         const float fw = f / len;                                 /* 1 forward, 0 sideways, -1 back */
@@ -231,7 +232,7 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     } else {
         p->vy -= GRAVITY * dt;
         p->y += p->vy * dt;
-        if (p->y <= ground) { p->y = ground; p->vy = 0.0f; p->on_ground = 1; }
+        if (p->y <= ground) { p->impact = -p->vy; p->y = ground; p->vy = 0.0f; p->on_ground = 1; }
     }
 }
 

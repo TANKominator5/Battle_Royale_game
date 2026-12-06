@@ -38,6 +38,14 @@ typedef struct HudState {
     float       crosshair;         /* hip crosshair gap, reference units (<0 = dot only) */
     float       kick;              /* recoil punch (degrees): the sight jumps */
     int         iron_baked;        /* the caller drew the baked iron sight picture (M22c) */
+    /* M23 */
+    float       boost;             /* health-shot HP still to come */
+    int         med;               /* med in use (ITEM_*), 0 = none */
+    float       med_k;             /* its progress 0..1 */
+    int         hitmark;           /* 0 none, 1 hit, 2 headshot, 3 kill */
+    float       hurt_rel[4];       /* damage directions relative to the view (deg, clockwise) */
+    float       hurt_a[4];         /* their strength 0..1 */
+    int         dead;              /* the death screen */
     int         helmet, vest, pack;   /* levels 0..3 */
 } HudState;
 

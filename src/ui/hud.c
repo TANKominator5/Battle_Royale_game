@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "core/strbuf.h"
+#include "game/items.h"
 #include "ui/font.h"
 #include "ui/sights.h"
 #include "uifile.h"
@@ -147,6 +148,41 @@ static void sight_view(Batch *b, const Px *p, int sight, int weapon, float kick)
     }
 }
 
+/* Quad in reference units (corners TL, TR, BL, BR), one colour. */
+static void quad(Batch *b, const Px *p, const float x[4], const float y[4], uint32_t c)
+{
+    const float xs[4] = { x[0] * p->kx, x[1] * p->kx, x[2] * p->kx, x[3] * p->kx };
+    const float ys[4] = { y[0] * p->ky, y[1] * p->ky, y[2] * p->ky, y[3] * p->ky };
+    const uint32_t cs[4] = { c, c, c, c };
+    batch_quad4(b, xs, ys, cs);
+}
+
+/* M23: hit marker (an X round the aim point), damage arcs on a radius-90 ring. */
+static void combat_marks(Batch *b, const Px *p, const HudState *st)
+{
+    const float cx = 427.0f, cy = 240.0f;
+    if (st->hitmark) {
+        const uint32_t c = st->hitmark == 3 ? 0xE8402EFFu : (st->hitmark == 2 ? 0xF2C14EFFu : 0xF4F4F0F0u);
+        for (int k = 0; k < 4; ++k) {
+            const float sx = (k & 1) ? 1.0f : -1.0f, sy = (k & 2) ? 1.0f : -1.0f, r0 = 7.0f, r1 = 15.0f, t = 1.3f;
+            const float x[4] = { cx + sx * r0 - t, cx + sx * r0 + t, cx + sx * r1 - t, cx + sx * r1 + t };
+            const float y[4] = { cy + sy * r0 + t, cy + sy * r0 - t, cy + sy * r1 + t, cy + sy * r1 - t };
+            quad(b, p, x, y, c);
+        }
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (st->hurt_a[i] <= 0.0f) continue;
+        const uint32_t c = 0xC0392B00u | (uint32_t)(200.0f * st->hurt_a[i]);
+        const float a0 = st->hurt_rel[i] * 0.017453293f;
+        for (int s = -2; s < 2; ++s) {                     /* four segments, about 40 degrees */
+            const float u0 = a0 + (float)s * 0.17f, u1 = u0 + 0.17f;
+            const float x[4] = { cx + sinf(u0) * 98.0f, cx + sinf(u1) * 98.0f, cx + sinf(u0) * 86.0f, cx + sinf(u1) * 86.0f };
+            const float y[4] = { cy - cosf(u0) * 98.0f, cy - cosf(u1) * 98.0f, cy - cosf(u0) * 86.0f, cy - cosf(u1) * 86.0f };
+            quad(b, p, x, y, c);
+        }
+    }
+}
+
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
 {
     Px p;
@@ -169,6 +205,20 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     }
 
     compass(b, &p, st->yaw_deg);
+    if (st->dead) {                                       /* M23: death screen */
+        rect(b, &p, 0.0f, 150.0f, 854.0f, 130.0f, 0x0C100EB0u);
+        text_centre(b, &p, 427.0f, 170.0f, 34.0f, 0xE8402EFFu, "YOU DIED");
+        char line[40], clk[12];
+        StrBuf sb;
+        clock_text(clk, (int)sizeof clk, st->time_s);
+        sb_init(&sb, line, (int)sizeof line);
+        sb_str(&sb, "SURVIVED ");
+        sb_str(&sb, clk);
+        text_centre(b, &p, 427.0f, 222.0f, 14.0f, COL_TEXT, line);
+        text_centre(b, &p, 427.0f, 250.0f, 11.0f, COL_DIM, "TAP PLAY FOR A NEW MATCH");
+        return;
+    }
+    if (st->mode == HUD_GROUND) combat_marks(b, &p, st);
 
     /* Alive / timer, top right. */
     {
@@ -220,6 +270,17 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         float hp = st->hp < 0.0f ? 0.0f : (st->hp > 100.0f ? 100.0f : st->hp);
         rect(b, &p, x0 - 2.0f, y0 - 2.0f, bw + 4.0f, bh + 4.0f, 0x10141290u);
         rect(b, &p, x0, y0, bw * hp / 100.0f, bh, hp < 25.0f ? COL_HP_LOW : COL_HP);
+        if (st->boost > 0.0f) {                           /* health shot still working: gold, ahead of the bar */
+            float bx = bw * st->boost / 100.0f;
+            if (bx > bw * (100.0f - hp) / 100.0f) bx = bw * (100.0f - hp) / 100.0f;
+            rect(b, &p, x0 + bw * hp / 100.0f, y0 + bh - 4.0f, bx, 4.0f, 0xF2C14EE0u);
+        }
+        if (st->med) {                                    /* using a med: name + progress above the bar */
+            const char *nm = st->med == ITEM_BANDAGE ? "BANDAGE" : (st->med == ITEM_FIRSTAID ? "FIRST AID" : "HEALTH SHOT");
+            text_centre(b, &p, 427.0f, 300.0f, 13.0f, COL_TEXT, nm);
+            rect(b, &p, 367.0f, 318.0f, 120.0f, 5.0f, 0x10141290u);
+            rect(b, &p, 367.0f, 318.0f, 120.0f * (st->med_k > 1.0f ? 1.0f : st->med_k), 5.0f, 0x6CD06CFFu);
+        }
         for (int k = 1; k < 10; ++k) rect(b, &p, x0 + bw * (float)k / 10.0f - 0.75f, y0, 1.5f, bh, 0x10141280u);
     }
 
