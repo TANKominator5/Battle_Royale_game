@@ -96,6 +96,13 @@ float damage_take(Health *h, Inventory *v, float dmg, int zone, float src_bearin
     return taken;
 }
 
+static void med_start(Health *h, int m)
+{
+    h->med = m;
+    h->use_t = 0.0f;
+    h->use_len = m == ITEM_FIRSTAID ? MED_FIRSTAID_S : (m == ITEM_BANDAGE ? MED_BANDAGE_S : MED_SHOT_S);
+}
+
 int health_use(Health *h, const Inventory *v)
 {
     if (h->med || h->hp <= 0.0f || h->hp >= 100.0f) return 0;
@@ -107,10 +114,24 @@ int health_use(Health *h, const Inventory *v)
     }
     if (!m && v->count[ITEM_HEALTHSHOT] && h->boost <= 0.0f) m = ITEM_HEALTHSHOT;
     if (!m) return 0;
-    h->med = m;
-    h->use_t = 0.0f;
-    h->use_len = m == ITEM_FIRSTAID ? MED_FIRSTAID_S : (m == ITEM_BANDAGE ? MED_BANDAGE_S : MED_SHOT_S);
+    med_start(h, m);
     return m;
+}
+
+int health_can_use(const Health *h, const Inventory *v, int item)
+{
+    if (h->med || h->hp <= 0.0f) return 0;
+    if (item != ITEM_BANDAGE && item != ITEM_FIRSTAID && item != ITEM_HEALTHSHOT) return 0;
+    if (!v->count[item]) return 0;
+    if (item == ITEM_HEALTHSHOT) return h->hp < 100.0f && h->boost <= 0.0f;
+    return h->hp < MED_CAP_SMALL;                          /* bandage, first-aid kit */
+}
+
+int health_use_item(Health *h, const Inventory *v, int item)
+{
+    if (!health_can_use(h, v, item)) return 0;
+    med_start(h, item);
+    return 1;
 }
 
 void health_cancel(Health *h) { h->med = 0; h->use_t = 0.0f; }
@@ -185,6 +206,38 @@ int damage_selftest(void)
     health_use(&h, &v);
     for (int i = 0; i < 60 * 25; ++i) health_step(&h, &v, 1.0f / 60.0f);
     f += dexpect(fabsf(h.hp - 100.0f) < 0.05f, "health shot +40 over 20 s, cap 100");
+    /* the med picker: the player chooses (health_use_item) */
+    health_reset(&h);
+    inv_reset(&v);
+    v.count[ITEM_BANDAGE] = 2; v.count[ITEM_FIRSTAID] = 1; v.count[ITEM_HEALTHSHOT] = 1;
+    h.hp = 40.0f;
+    f += dexpect(health_use_item(&h, &v, ITEM_BANDAGE) == 1 && h.med == ITEM_BANDAGE, "pick: bandage at 40 HP (kit not forced)");
+    f += dexpect(health_use_item(&h, &v, ITEM_FIRSTAID) == 0 && h.med == ITEM_BANDAGE, "pick: nothing else while one is in use");
+    for (int i = 0; i < 300; ++i) health_step(&h, &v, 1.0f / 60.0f);
+    f += dexpect(fabsf(h.hp - 50.0f) < 0.01f && v.count[ITEM_BANDAGE] == 1 && v.count[ITEM_FIRSTAID] == 1,
+                 "pick: the chosen bandage is the one used");
+    f += dexpect(health_use_item(&h, &v, ITEM_HEALTHSHOT) == 1, "pick: health shot at 50 HP");
+    health_cancel(&h);
+    f += dexpect(h.med == 0 && v.count[ITEM_HEALTHSHOT] == 1, "pick: cancel keeps the item");
+    h.hp = 75.0f;
+    f += dexpect(!health_can_use(&h, &v, ITEM_BANDAGE) && health_use_item(&h, &v, ITEM_BANDAGE) == 0, "pick: no bandage at 75 HP");
+    f += dexpect(health_use_item(&h, &v, ITEM_FIRSTAID) == 0, "pick: no first-aid kit at 75 HP");
+    h.hp = 74.0f;
+    f += dexpect(health_use_item(&h, &v, ITEM_FIRSTAID) == 1, "pick: first-aid kit at 74 HP");
+    health_cancel(&h);
+    h.hp = 99.0f;
+    f += dexpect(health_can_use(&h, &v, ITEM_HEALTHSHOT) && !health_can_use(&h, &v, ITEM_BANDAGE), "pick: at 99 HP only the health shot");
+    h.hp = 100.0f;
+    f += dexpect(health_use_item(&h, &v, ITEM_HEALTHSHOT) == 0, "pick: no health shot at 100 HP");
+    h.hp = 60.0f; h.boost = 10.0f;
+    f += dexpect(health_use_item(&h, &v, ITEM_HEALTHSHOT) == 0, "pick: no second health shot while one works");
+    h.boost = 0.0f;
+    v.count[ITEM_FIRSTAID] = 0;
+    f += dexpect(health_use_item(&h, &v, ITEM_FIRSTAID) == 0, "pick: none in the bag");
+    v.count[ITEM_RIFLE] = 1;
+    f += dexpect(health_use_item(&h, &v, ITEM_RIFLE) == 0 && health_use_item(&h, &v, ITEM_NONE) == 0, "pick: not a med");
+    h.hp = 0.0f;
+    f += dexpect(health_use_item(&h, &v, ITEM_BANDAGE) == 0, "pick: not when dead");
     /* hit zones */
     const float feet[3] = { 0.0f, 0.0f, 10.0f }, o[3] = { 0.0f, 1.7f, 0.0f }, dz[3] = { 0.0f, 0.0f, 1.0f };
     float t;

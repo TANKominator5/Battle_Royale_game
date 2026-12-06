@@ -71,6 +71,8 @@
 
 enum { SCENE_PLAYER = 0, SCENE_M4 = 1, SCENE_M3 = 2, SCENE_FLY = 3 };
 
+enum { PANEL_NONE = 0, PANEL_INV, PANEL_MAP, PANEL_MED };   /* the one panel that takes taps (Controls.panel_*) */
+
 typedef struct App {
     struct android_app *android;
     EglState   egl;
@@ -176,7 +178,12 @@ typedef struct App {
     int64_t    prev_done_ns;        /* last frame's swap return (quality interval) */
     int64_t    fps_t0;
     int        fps_frames, fps_shown;
-    uint8_t    w_med;               /* latched MED press */
+    uint8_t    w_med;               /* latched CANCEL press (MED while a med is in use) */
+    uint8_t    w_med_item;          /* med chosen in the med column, started by the next sim step */
+    uint8_t    med_open;            /* the med column above MED is shown (user after M31) */
+    uint8_t    med_btn_cancel;      /* MED is laid out as CANCEL this frame */
+    uint8_t    panel_kind;          /* PANEL_*: what controls.panel_* routed taps to this frame */
+    int        medcol_cnt[HUD_MEDS];   /* med counts the column's touch area was laid out with */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
     int        viz;                 /* touch debug view */
@@ -573,7 +580,8 @@ static void app_new_match(App *a, uint32_t seed)
     memset(&a->descent, 0, sizeof a->descent);
     memset(a->slot_hold, 0, sizeof a->slot_hold);
     memset(a->slot_dropped, 0, sizeof a->slot_dropped);
-    a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+    a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = a->w_med_item = 0;
+    a->med_open = 0;
     a->gin.jump_pressed = 0;
     a->gin.healing = 0;
     a->hitmark_kill = a->hitmark_head = 0;
@@ -667,10 +675,30 @@ static void app_phase_buttons(App *a)
     }
     a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT || a->match == MATCH_DEAD ||
                                        a->match == MATCH_OVER);
-    a->controls.btn[BTN_MED].active = (uint8_t)(a->health.med != 0);
+    {   /* med picker (user after M31): MED opens the column; while a med is in use it is CANCEL under the ring */
+        UiButton *mb = &a->controls.btn[BTN_MED];
+        a->med_btn_cancel = (uint8_t)(ground && a->health.med != 0);
+        if (a->med_btn_cancel) a->med_open = 0;
+        if (a->med_btn_cancel && !a->inv_open) {           /* centre, under the ring */
+            const float r[4] = { CTRL_MED_CANCEL };
+            mb->shape = BTN_SHAPE_RECT;
+            mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[3];
+        } else {                                           /* its own place (CANCEL there while the bag is open) */
+            const float r[3] = { CTRL_MED };
+            mb->shape = BTN_SHAPE_CIRCLE;
+            mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[2];
+        }
+        const char *lab = a->med_btn_cancel ? "CANCEL" : "MED";
+        memcpy(mb->label, lab, strlen(lab) + 1);
+        mb->tint = a->med_btn_cancel ? MED_CANCEL_RGBA : 0u;
+        if (a->med_btn_cancel) mb->value[0] = '\0';      /* the count comes back with MED */
+        mb->active = (uint8_t)(!a->med_btn_cancel && a->med_open);
+        if (!ground || a->paused || a->settings_open) a->med_open = 0;
+    }
     {   /* map: the minimap is the button; on the open map the same button is its X */
         const int can = (a->match == MATCH_FLIGHT || a->match == MATCH_DROP || a->match == MATCH_GROUND) && a->mapui.ready;
         if (!can || a->inv_open) a->map_open = 0;
+        if (a->map_open) a->med_open = 0;
         UiButton *mb = &a->controls.btn[BTN_MAP];
         mb->visible = (uint8_t)can;
         mb->shape = BTN_SHAPE_RECT;
@@ -711,6 +739,13 @@ static void app_phase_buttons(App *a)
         app_settings_labels(a);
         a->controls.hide_stick = 1;
         a->inv_open = 0;
+    }
+    /* A panel closed above (pause, settings, phase change) stops taking taps now, not after the next
+     * inventory update (which the pause menu skips): its area would swallow the menu buttons. */
+    if ((a->panel_kind == PANEL_INV && !a->inv_open) || (a->panel_kind == PANEL_MAP && !a->map_open) ||
+        (a->panel_kind == PANEL_MED && !a->med_open)) {
+        a->controls.panel_open = 0;
+        a->panel_kind = PANEL_NONE;
     }
 }
 
@@ -1222,7 +1257,8 @@ static void app_update_inventory(App *a, const Controls *c)
     }
     /* M19 inventory panel: BAG toggles it; taps on it drop things or close it. */
     if (controls_pressed(c, BTN_BAG)) a->inv_open ^= 1u;
-    if (c->panel_tap && a->map_open) {                     /* map: a tap sets the marker, a tap on it clears it */
+    /* Taps go to the panel the touch was routed to (laid out last frame), whatever opened or closed since. */
+    if (c->panel_tap && a->panel_kind == PANEL_MAP && a->map_open) {   /* map: a tap sets the marker, a tap on it clears it */
         float wx, wz;
         if (mapui_full_to_world(c->tap_x, c->tap_y, &wx, &wz)) {
             const float k = MAPFULL_S / 1000.0f, dx = (wx - a->marker_x) * k, dz = (wz - a->marker_z) * k;
@@ -1230,7 +1266,7 @@ static void app_update_inventory(App *a, const Controls *c)
             else { a->marker = 1; a->marker_x = wx; a->marker_z = wz; }
         }
     }
-    if (c->panel_tap && a->inv_open) {
+    if (c->panel_tap && a->panel_kind == PANEL_INV && a->inv_open) {
         InvEntry e;
         const int act = invui_hit(v, c->tap_x, c->tap_y, &e);
         if (act == INVUI_CLOSE) a->inv_open = 0;
@@ -1245,12 +1281,59 @@ static void app_update_inventory(App *a, const Controls *c)
 #endif
         }
     }
-    a->controls.panel_open = a->inv_open || a->map_open;
+    /* Med picker (user after M31): MED opens / closes the column of the meds in the bag; a tap on a
+     * usable slot starts that med and closes it; MED is CANCEL while one is in use. */
+    {
+        int cnt[HUD_MEDS], total = 0;
+        for (int i = 0; i < HUD_MEDS; ++i) { cnt[i] = (int)v->count[ITEM_BANDAGE + i]; total += cnt[i]; }
+        if (c->panel_tap && a->panel_kind == PANEL_MED && a->med_open) {
+            const int hit = hud_medcol_hit(a->medcol_cnt, c->tap_x, c->tap_y);
+            if (hit == HUD_MEDCOL_CLOSE) {
+                a->med_open = 0;
+            } else if (hit >= 0 && health_can_use(&a->health, v, ITEM_BANDAGE + hit)) {
+                a->w_med_item = (uint8_t)(ITEM_BANDAGE + hit);
+                a->med_open = 0;
+                if (a->controls.stick.sprint_lock) {       /* choosing a med stops the auto-run (it would cancel it) */
+                    Joystick *js = &a->controls.stick;
+                    js->sprint_lock = 0;
+                    js->out_x = js->out_y = 0.0f;
+                    js->knob_x = js->base_x;
+                    js->knob_y = js->base_y;
+                    a->gin.sprint = 0;
+                    a->gin.move_x = a->gin.move_y = 0.0f;
+                }
+            }                                              /* greyed slot or a gap: nothing */
+        }
+        if (controls_pressed(c, BTN_MED)) {
+            if (a->med_btn_cancel) a->w_med = 1;           /* CANCEL */
+            else if (a->med_open) a->med_open = 0;
+            else if (total > 0) { a->med_open = 1; a->inv_open = 0; a->map_open = 0; }
+        }
+        /* the bag or the map opening (or a med starting) closes the column */
+        if (total == 0 || a->health.med || a->w_med_item || a->map_open || a->inv_open || a->match != MATCH_GROUND)
+            a->med_open = 0;
+        UiButton *mb = &a->controls.btn[BTN_MED];
+        if (!a->med_btn_cancel) {                          /* MED shows how many meds you carry */
+            StrBuf sb;
+            sb_init(&sb, mb->value, (int)sizeof mb->value);
+            sb_u32(&sb, (uint32_t)total);
+            mb->active = a->med_open;
+        }
+        memcpy(a->medcol_cnt, cnt, sizeof cnt);
+        if (a->med_open || a->med_btn_cancel) pb->visible = 0;   /* PICK UP sits under the column / CANCEL */
+    }
+    a->controls.panel_open = a->inv_open || a->map_open || a->med_open;
+    a->panel_kind = a->map_open ? PANEL_MAP : (a->inv_open ? PANEL_INV : (a->med_open ? PANEL_MED : PANEL_NONE));
     if (a->map_open) {
         a->controls.panel_x = MAPFULL_X; a->controls.panel_y = MAPFULL_Y;
         a->controls.panel_w = MAPFULL_S; a->controls.panel_h = MAPFULL_S;
         pb->visible = 0;
         a->controls.btn[BTN_OPEN].visible = 0;
+    } else if (a->med_open) {
+        float r[4];
+        hud_medcol_rect(a->medcol_cnt, r);
+        a->controls.panel_x = r[0]; a->controls.panel_y = r[1];
+        a->controls.panel_w = r[2]; a->controls.panel_h = r[3];
     } else {
         a->controls.panel_x = INVUI_X; a->controls.panel_y = INVUI_Y;
         a->controls.panel_w = INVUI_W; a->controls.panel_h = INVUI_H;
@@ -1295,7 +1378,6 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_FIRE)) a->w_fire_pressed = 1;        /* M22: consumed by the next sim step */
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
-    if (controls_pressed(c, BTN_MED)) a->w_med = 1;
     if (a->settings_open) {                                /* M28 settings page */
         app_settings_input(a);
         return;
@@ -1306,7 +1388,7 @@ static void app_update_input(App *a)
             a->settings_open = 1;
         } else if (controls_pressed(c, BTN_RESUME)) {
             a->paused = 0;
-            a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+            a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = a->w_med_item = 0;
             a->gin.jump_pressed = 0;
             LOGI("match: resumed");
         } else if (controls_pressed(c, BTN_RESTART)) {
@@ -1655,10 +1737,8 @@ static void app_health_step(App *a, float sdt)
         health_cancel(h);
     }
     pl->impact = 0.0f;
-    if (a->w_med) {
-        if (h->med) health_cancel(h);                    /* tap MED again to stop */
-        else health_use(h, &a->inv);
-    }
+    if (a->w_med && h->med) health_cancel(h);            /* CANCEL */
+    if (a->w_med_item && !h->med) health_use_item(h, &a->inv, a->w_med_item);   /* chosen in the med column */
     if (h->med && (a->gin.jump_pressed || a->controls.stick.sprint_lock)) health_cancel(h);
     health_step(h, &a->inv, sdt);
     if (h->med && !a->snd_med) sfx(a, h->med == ITEM_HEALTHSHOT ? SND_SYRINGE : SND_BANDAGE, 0.6f, 1.0f);   /* M30 */
@@ -2188,7 +2268,7 @@ static void app_frame(App *a)
         dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
-        a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+        a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = a->w_med_item = 0;
         if (a->match != MATCH_MENU && a->world.info.ok) {   /* M24: bots land, loot and roam from PLAY on */
             const int64_t b0 = clock_thread_cpu_ns();
             float pp[3] = { a->game.player.x, a->game.player.y, a->game.player.z };
@@ -2516,6 +2596,12 @@ static void app_frame(App *a)
         hs.boost = a->health.boost;
         hs.med = a->health.med;
         hs.med_k = a->health.med ? a->health.use_t / a->health.use_len : 0.0f;
+        hs.med_left = a->health.med ? a->health.use_len - a->health.use_t : 0.0f;
+        hs.med_open = a->med_open && a->controls.btn[BTN_MED].visible;
+        for (int i = 0; i < HUD_MEDS; ++i) {
+            hs.med_count[i] = (int)v->count[ITEM_BANDAGE + i];
+            hs.med_usable[i] = health_can_use(&a->health, v, ITEM_BANDAGE + i);
+        }
         hs.hitmark = a->hitmark_t > 0.0f ? (a->hitmark_kill ? 3 : (a->hitmark_head ? 2 : 1)) : 0;
         for (int i = 0; i < 4; ++i) {
             hs.hurt_rel[i] = a->health.hurt_dir[i] - a->game.yaw_deg;
@@ -2899,6 +2985,10 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
         const int up = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP;
         if (key == AKEYCODE_BACK && a->map_open && !a->paused && !a->settings_open) {   /* the map closes first */
             if (up) a->map_open = 0;
+            return 1;
+        }
+        if (key == AKEYCODE_BACK && a->med_open && !a->paused && !a->settings_open) {   /* so does the med column */
+            if (up) a->med_open = 0;
             return 1;
         }
         if ((key == AKEYCODE_BACK || key == AKEYCODE_MENU) && a->settings_open) {   /* M28 */

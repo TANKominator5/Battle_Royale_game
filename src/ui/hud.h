@@ -18,6 +18,14 @@
 
 enum { HUD_GROUND = 0, HUD_FLIGHT, HUD_DROP };
 
+/* Med picker: the column's slots are the meds with a count > 0, bandage at the
+ * bottom (index i = ITEM_BANDAGE + i). Shared by drawing and the touch code. */
+enum { HUD_MEDS = 3, HUD_MEDCOL_CLOSE = HUD_MEDS };
+/* Bounding box (x, y, w, h, reference units) of the column for these counts; 0 if empty. */
+int  hud_medcol_rect(const int count[HUD_MEDS], float r[4]);
+/* What a tap at (x, y) hits: med index 0..2, HUD_MEDCOL_CLOSE (the arrow), or -1. */
+int  hud_medcol_hit(const int count[HUD_MEDS], float x, float y);
+
 typedef struct HudState {
     int         mode;              /* HUD_*: what the current match phase shows */
     float       auto_jump_s;       /* helicopter: seconds until the auto-eject */
@@ -58,6 +66,11 @@ typedef struct HudState {
     int         helmet, vest, pack;   /* levels 0..3 */
     int         marker;            /* the player's map marker: shown on the compass */
     float       marker_bearing;    /* degrees, 0 = north */
+    /* med picker (user after M31): index i = item ITEM_BANDAGE + i */
+    int         med_open;          /* the med column above MED is shown */
+    int         med_count[HUD_MEDS];   /* meds in the bag */
+    int         med_usable[HUD_MEDS];  /* could be started now (else greyed) */
+    float       med_left;          /* seconds left of the med in use */
 } HudState;
 
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *s);

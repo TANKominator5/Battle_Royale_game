@@ -413,4 +413,28 @@
 #define MAPUI_ROAD_TOL_M         1.5f   /* road polylines simplified to runs within this */
 #define MAP_MARKER_HIT           14.0f  /* a tap this close to the marker clears it (reference units) */
 
+/* ---- Med picker (user after M31): MED opens a column of the meds you carry ---- */
+/* Slots stack upwards from just above MED, one per med in the bag (bandage at the
+ * bottom, then first-aid kit, then health shot), with a collapse arrow on top.
+ * While a med is in use: a progress ring with the seconds left, its name and
+ * MED turned into CANCEL under it. Reference units (854x480). */
+#define MEDCOL_X                 272.0f /* column left edge: over MED, just clear of the joystick grab circle */
+#define MEDCOL_BOTTOM            376.0f /* bottom of the lowest slot (MED's top is 384) */
+#define MEDCOL_SLOT              64.0f  /* square slots: each one touch target */
+#define MEDCOL_GAP               6.0f
+#define MEDCOL_HEAD_H            26.0f  /* the collapse arrow above the slots (tap = close) */
+#define MEDCOL_RGBA              0x101412C0u   /* slot fill */
+#define MEDCOL_EDGE_RGBA         0xF4F4F0B0u   /* usable slot outline */
+#define MEDCOL_OFF_RGBA          0xF4F4F040u   /* greyed: cannot be used now (e.g. bandage at 75 HP) */
+#define MEDRING_X                427.0f /* progress ring centre: just under the crosshair */
+#define MEDRING_Y                276.0f
+#define MEDRING_R                28.0f
+#define MEDRING_W                5.0f   /* ring thickness */
+#define MEDRING_SEGS             48     /* quads in the full ring */
+#define MEDRING_RGBA             0x6CD06CFFu   /* progress */
+#define MEDRING_TRACK_RGBA       0x10141290u   /* the part still to go */
+#define MEDRING_TEXT_Y           312.0f /* "APPLYING BANDAGE" (cap top) */
+#define CTRL_MED_CANCEL          362.0f, 330.0f, 130.0f, 56.0f   /* MED while a med is in use (PICK UP is hidden then) */
+#define MED_CANCEL_RGBA          0xE8782CD0u   /* the orange CANCEL */
+
 #endif /* SR_CONFIG_H */
