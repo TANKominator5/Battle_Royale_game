@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m26"
+#define GAME_VERSION  "0.0.1-m27"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -319,6 +319,10 @@
 #define CTRL_PLAY                307.0f, 330.0f, 240.0f, 80.0f   /* M20 start screen */
 #define CTRL_HELI_JUMP           640.0f, 300.0f, 180.0f, 80.0f   /* M20 helicopter (PLAN section 8) */
 #define CTRL_CHUTE               610.0f, 372.0f, 190.0f, 76.0f   /* M21 freefall: open the parachute early */
+#define CTRL_RESUME              307.0f, 190.0f, 240.0f, 76.0f   /* M27 pause menu */
+#define CTRL_HOME                207.0f, 300.0f, 200.0f, 76.0f   /* M27 pause menu + end screens */
+#define CTRL_RESTART             447.0f, 300.0f, 200.0f, 76.0f
+#define END_BUTTONS_AFTER_S      1.5f   /* M27: HOME / RESTART appear this long after the end */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f

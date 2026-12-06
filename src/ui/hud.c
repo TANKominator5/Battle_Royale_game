@@ -183,12 +183,93 @@ static void combat_marks(Batch *b, const Px *p, const HudState *st)
     }
 }
 
+/* "#7 OF 21" style rank, "2 KILLS", the clock: one line. */
+static void stats_line(char *out, int cap, const HudState *st, int with_place)
+{
+    char num[12], clk[12];
+    StrBuf sb, sn;
+    sb_init(&sb, out, cap);
+    if (with_place) {
+        sb_str(&sb, "#");
+        sb_init(&sn, num, (int)sizeof num);
+        sb_u32(&sn, (uint32_t)(st->place < 1 ? 1 : st->place));
+        sb_str(&sb, num);
+        sb_str(&sb, " OF ");
+        sb_init(&sn, num, (int)sizeof num);
+        sb_u32(&sn, (uint32_t)st->players);
+        sb_str(&sb, num);
+        sb_str(&sb, "   ");
+    }
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)(st->kills < 0 ? 0 : st->kills));
+    sb_str(&sb, num);
+    sb_str(&sb, st->kills == 1 ? " KILL   " : " KILLS   ");
+    clock_text(clk, (int)sizeof clk, st->time_s);
+    sb_str(&sb, clk);
+}
+
+static void end_screen(Batch *b, const Px *p, const HudState *st)
+{
+    char line[64], sub[48];
+    rect(b, p, 0.0f, 132.0f, 854.0f, 150.0f, 0x0C100EC0u);
+    const char *title = st->result == 1 ? "WINNER" : (st->result == 2 ? "YOU SURVIVED" : "ELIMINATED");
+    const uint32_t col = st->result ? 0xF2C14EFFu : 0xE8402EFFu;
+    text_centre(b, p, 427.0f, 150.0f, 36.0f, col, title);
+    stats_line(line, (int)sizeof line, st, st->result != 2);
+    text_centre(b, p, 427.0f, 206.0f, 15.0f, COL_TEXT, line);
+    sub[0] = '\0';
+    StrBuf sb;
+    sb_init(&sb, sub, (int)sizeof sub);
+    if (st->result == 1) {
+        sb_str(&sb, "LAST ONE STANDING");
+    } else if (st->result == 2) {
+        char num[12];
+        StrBuf sn;
+        sb_init(&sn, num, (int)sizeof num);
+        sb_u32(&sn, (uint32_t)st->bots_left);
+        sb_str(&sb, "TIME UP - ");
+        sb_str(&sb, num);
+        sb_str(&sb, st->bots_left == 1 ? " BOT LEFT" : " BOTS LEFT");
+    } else if (st->fell) {
+        sb_str(&sb, "KILLED BY THE FALL");
+    } else if (st->killer) {
+        sb_str(&sb, "KILLED BY A BOT WITH ");
+        sb_str(&sb, st->killer);
+    }
+    if (sub[0]) text_centre(b, p, 427.0f, 240.0f, 12.0f, COL_DIM, sub);
+}
+
+static void pause_screen(Batch *b, const Px *p, const HudState *st)
+{
+    char line[64], num[12], clk[12];
+    rect(b, p, 0.0f, 0.0f, 854.0f, 480.0f, 0x0C100EA8u);
+    text_centre(b, p, 427.0f, 92.0f, 36.0f, COL_TEXT, "PAUSED");
+    StrBuf sb, sn;
+    sb_init(&sb, line, (int)sizeof line);
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)st->alive);
+    sb_str(&sb, num);
+    sb_str(&sb, " ALIVE   ");
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)(st->kills < 0 ? 0 : st->kills));
+    sb_str(&sb, num);
+    sb_str(&sb, st->kills == 1 ? " KILL   " : " KILLS   ");
+    clock_text(clk, (int)sizeof clk, st->time_left < 0.0f ? 0.0f : st->time_left);
+    sb_str(&sb, clk);
+    sb_str(&sb, " LEFT");
+    text_centre(b, p, 427.0f, 146.0f, 13.0f, COL_DIM, line);
+}
+
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
 {
     Px p;
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
 
+    if (st->paused) {                                     /* M27 pause menu: the buttons are drawn by the controls */
+        pause_screen(b, &p, st);
+        return;
+    }
     if (st->mode == HUD_GROUND && st->sight && !(st->sight == 1 && st->iron_baked))
         sight_view(b, &p, st->sight, st->weapon_icon, st->kick);
     if (st->mode == HUD_GROUND && !st->sight) {           /* hip crosshair: the gap shows the spread */
@@ -205,35 +286,8 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     }
 
     compass(b, &p, st->yaw_deg);
-    if (st->result) {                                     /* end screen: WINNER / YOU SURVIVED */
-        rect(b, &p, 0.0f, 150.0f, 854.0f, 130.0f, 0x0C100EB0u);
-        text_centre(b, &p, 427.0f, 170.0f, 34.0f, 0xF2C14EFFu, st->result == 1 ? "WINNER" : "YOU SURVIVED");
-        char line[48], clk[12], kn[12];
-        StrBuf sb;
-        clock_text(clk, (int)sizeof clk, st->time_s);
-        sb_init(&sb, line, (int)sizeof line);
-        sb_str(&sb, clk);
-        sb_str(&sb, "  -  ");
-        StrBuf sk;
-        sb_init(&sk, kn, (int)sizeof kn);
-        sb_u32(&sk, (uint32_t)st->kills);
-        sb_str(&sb, kn);
-        sb_str(&sb, st->kills == 1 ? " KILL" : " KILLS");
-        text_centre(b, &p, 427.0f, 222.0f, 14.0f, COL_TEXT, line);
-        text_centre(b, &p, 427.0f, 250.0f, 11.0f, COL_DIM, "TAP PLAY FOR A NEW MATCH");
-        return;
-    }
-    if (st->dead) {                                       /* M23: death screen */
-        rect(b, &p, 0.0f, 150.0f, 854.0f, 130.0f, 0x0C100EB0u);
-        text_centre(b, &p, 427.0f, 170.0f, 34.0f, 0xE8402EFFu, "YOU DIED");
-        char line[40], clk[12];
-        StrBuf sb;
-        clock_text(clk, (int)sizeof clk, st->time_s);
-        sb_init(&sb, line, (int)sizeof line);
-        sb_str(&sb, "SURVIVED ");
-        sb_str(&sb, clk);
-        text_centre(b, &p, 427.0f, 222.0f, 14.0f, COL_TEXT, line);
-        text_centre(b, &p, 427.0f, 250.0f, 11.0f, COL_DIM, "TAP PLAY FOR A NEW MATCH");
+    if (st->result || st->dead) {                         /* M27 end screens: WINNER / YOU SURVIVED / ELIMINATED */
+        end_screen(b, &p, st);
         return;
     }
     if (st->mode == HUD_GROUND) combat_marks(b, &p, st);

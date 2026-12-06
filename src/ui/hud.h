@@ -49,6 +49,12 @@ typedef struct HudState {
     int         result;            /* end screen: 1 WINNER, 2 YOU SURVIVED */
     int         kills;             /* bots the player killed */
     float       time_left;         /* seconds to the 10:00 end */
+    /* M27 */
+    int         paused;            /* the pause menu */
+    int         place, players;    /* end screens: rank (1 = last alive) of players */
+    int         bots_left;         /* YOU SURVIVED: bots still alive */
+    const char *killer;            /* ELIMINATED: the killer's gun, NULL = none / unknown */
+    int         fell;              /* ELIMINATED by fall damage */
     int         helmet, vest, pack;   /* levels 0..3 */
 } HudState;
 

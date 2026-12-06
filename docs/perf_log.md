@@ -747,3 +747,17 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 - Stuck escalation now also covers INVESTIGATE / CHASE / FLEE (road route, then the hidden hop).
 - Dev: `botkill N` now means "until N bots are left"; `botdump` adds hints, duels, hunt, fallback guns.
 
+## M27 — timer, end screens, Home / Restart, reset (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 5 restarts: PSS growth | ≤ 0.5 MB | run 1: restart 1 → 5 16,787 → 16,709 KB (−0.08 MB); run 2: 19,950 → 17,219 KB (−2.7 MB). The first match warms up once (+4.7 MB in run 1: town meshes, sight texture, GL buffers first touched), after that it does not grow | ✅ |
+| Restart | ≤ 1 s | new match ready in **2.3–3.3 ms** (loot roll + bots + flight), next frame is the helicopter | ✅ |
+| Full match | user | YOU SURVIVED at 10:00, ELIMINATED, WINNER, HOME all reached on the phone; clock stops at the end | ⏳ |
+| 2-touch, lifecycle, release | pass | PASS; PASS (PSS 18.8 MB); VERIFY OK | ✅ |
+
+- **Pause menu**: the II button (now also in the helicopter and in the air), the BACK key and the MENU key open it during a match; losing focus (a call, the notification shade, home) pauses too. The simulation, bots and clock stop; the look is ignored; RESUME / RESTART / HOME. BACK on an end screen goes home; BACK on the start screen still closes the game.
+- **End screens**: WINNER (#1 of 21, kills, time, "last one standing"), YOU SURVIVED (kills, 10:00, bots left), ELIMINATED (rank = 1 + bots alive at death, kills, time, "killed by a bot with <gun>" or "killed by the fall"). HOME and RESTART appear 1.5 s after the end. The dev overlay is hidden under menus and end screens.
+- **Reset**: a new match also closes every door, clears tracers, puffs and the muzzle flash, the descent, weapon-slot holds, latched button presses, sprint lock, vault and hit-marker state (loot, inventory, bots, health, weapon were already reset).
+- Shots: `docs/shots/M27_pause.png`, `M27_survived.png`, `M27_eliminated.png`, `M27_winner.png`, `M27_home.png`.
+

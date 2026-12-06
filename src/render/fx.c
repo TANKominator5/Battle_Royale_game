@@ -94,6 +94,15 @@ void fx_set_held(FxGL *f, int weapon_item, int scope_item, const float bone[12],
     f->held_yaw = yaw_deg;
 }
 
+void fx_clear(FxGL *f)
+{
+    memset(f->tracer, 0, sizeof f->tracer);
+    memset(f->puff, 0, sizeof f->puff);
+    f->tracer_next = f->puff_next = 0;
+    f->flash_t = 0.0f;
+    f->muzzle_ok = 0;
+}
+
 void fx_update(FxGL *f, float dt)
 {
     if (f->flash_t > 0.0f) f->flash_t -= dt;

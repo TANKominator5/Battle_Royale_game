@@ -119,6 +119,10 @@ typedef struct App {
     uint8_t    hitmark_kill, hitmark_head;
     float      dead_t;              /* seconds since death (MATCH_DEAD) or the end (MATCH_OVER) */
     int        result;              /* MATCH_OVER: 1 WINNER (last bot down), 2 YOU SURVIVED (10:00) */
+    uint8_t    paused;              /* M27: pause menu (II, BACK, focus loss); the simulation stops */
+    uint8_t    fell;                /* M27: the death was fall damage */
+    int        place;               /* M27: rank at the end (1 + bots alive at death) */
+    int        killer_item;         /* M27: the killer bot's gun, 0 = none */
     uint8_t    w_med;               /* latched MED press */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
@@ -384,11 +388,46 @@ static void app_new_match(App *a, uint32_t seed)
     a->dead_t = 0.0f;
     a->result = 0;
     a->heli_jump = 0;
+    /* M27: nothing of the last match survives a restart */
+    a->paused = 0;
+    a->fell = 0;
+    a->place = 0;
+    a->killer_item = 0;
+    memset(a->game.door_angle, 0, sizeof a->game.door_angle);   /* every door closed again */
+    memset(a->game.door_open, 0, sizeof a->game.door_open);
+    memset(a->game.coll_off, 0, sizeof a->game.coll_off);
+    memset(&a->descent, 0, sizeof a->descent);
+    memset(a->slot_hold, 0, sizeof a->slot_hold);
+    memset(a->slot_dropped, 0, sizeof a->slot_dropped);
+    a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+    a->gin.jump_pressed = 0;
+    a->gin.healing = 0;
+    a->hitmark_kill = a->hitmark_head = 0;
+    a->controls.stick.sprint_lock = 0;
+    a->cam_last_ok = 0;
+    a->game.player.vaulting = 0;
+    fx_clear(&a->rend.fx);
+}
+
+/* M27 HOME: back to the start screen with a fresh island behind it. */
+static void app_go_home(App *a)
+{
+    app_new_match(a, (uint32_t)clock_now_ns() ^ 0x40E1u);
+    a->match = MATCH_MENU;
+    a->game.player_spawned = 0;
+    LOGI("match: home");
+}
+
+/* M27: the pause menu is offered while a match is being played. */
+static int app_can_pause(const App *a)
+{
+    return a->match == MATCH_FLIGHT || a->match == MATCH_DROP || a->match == MATCH_GROUND;
 }
 
 /* PLAY: into the helicopter on this match's flight path. */
 static void app_start_flight(App *a)
 {
+    const int64_t t0 = clock_now_ns();
     const uint32_t seed = (uint32_t)clock_now_ns() ^ 0x5EEDF00Du;
     app_new_match(a, seed);
     flight_start(&a->flight, &a->world, seed >> 3);
@@ -398,6 +437,7 @@ static void app_start_flight(App *a)
     a->game.pitch_deg = -12.0f;
     LOGI("match: flight path %d of %d, auto-eject after %.0f m (%.1f s)", a->flight.path, a->world.nflight,
          a->flight.eject_s, a->flight.eject_s / FLIGHT_SPEED_MPS);
+    LOGI("match: new match ready in %.1f ms", ns_to_ms(clock_now_ns() - t0));
 }
 
 /* JUMP (or the auto-eject): the player leaves the helicopter. */
@@ -426,7 +466,13 @@ static void app_phase_buttons(App *a)
                                        BTN_BAG, BTN_PAUSE, BTN_CROUCH };
     const int ground = a->match == MATCH_GROUND;
     for (size_t i = 0; i < sizeof k_game / sizeof k_game[0]; ++i) a->controls.btn[k_game[i]].visible = (uint8_t)ground;
-    a->controls.btn[BTN_PLAY].visible = (uint8_t)((a->match == MATCH_MENU && a->world.info.ok) || ((a->match == MATCH_DEAD || a->match == MATCH_OVER) && a->dead_t > 1.5f));
+    const int ended = (a->match == MATCH_DEAD || a->match == MATCH_OVER) && a->dead_t > END_BUTTONS_AFTER_S;
+    a->controls.btn[BTN_PLAY].visible = (uint8_t)(a->match == MATCH_MENU && a->world.info.ok);
+    a->controls.btn[BTN_PAUSE].visible = (uint8_t)app_can_pause(a);    /* M27: also in the helicopter and the air */
+    a->controls.btn[BTN_RESUME].visible = 0;
+    a->controls.btn[BTN_HOME].visible = (uint8_t)ended;
+    a->controls.btn[BTN_RESTART].visible = (uint8_t)ended;
+    a->controls.btn[BTN_RESTART].active = 1;
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
@@ -446,6 +492,16 @@ static void app_phase_buttons(App *a)
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
         a->controls.btn[BTN_OPEN].visible = 0;
+        a->inv_open = 0;
+    }
+    if (a->paused) {                                       /* M27: only the pause menu */
+        for (int i = 0; i < BTN_DEV_RES; ++i) a->controls.btn[i].visible = 0;
+        a->controls.btn[BTN_RESUME].visible = 1;
+        a->controls.btn[BTN_RESUME].active = 1;
+        a->controls.btn[BTN_HOME].visible = 1;
+        a->controls.btn[BTN_RESTART].visible = 1;
+        a->controls.btn[BTN_RESTART].active = 0;
+        a->controls.hide_stick = 1;
         a->inv_open = 0;
     }
 }
@@ -992,9 +1048,30 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
     if (controls_pressed(c, BTN_MED)) a->w_med = 1;
-    if ((a->match == MATCH_DEAD || a->match == MATCH_OVER) && controls_pressed(c, BTN_PLAY)) {   /* back to the start screen */
-        a->match = MATCH_MENU;
-        a->game.player_spawned = 0;
+    if (a->paused) {                                       /* M27 pause menu */
+        if (controls_pressed(c, BTN_RESUME)) {
+            a->paused = 0;
+            a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
+            a->gin.jump_pressed = 0;
+            LOGI("match: resumed");
+        } else if (controls_pressed(c, BTN_RESTART)) {
+            a->paused = 0;
+            app_start_flight(a);
+        } else if (controls_pressed(c, BTN_HOME)) {
+            app_go_home(a);
+        }
+        return;                                            /* nothing else reacts while paused */
+    }
+    if (a->match == MATCH_DEAD || a->match == MATCH_OVER) {   /* M27 end screens */
+        if (controls_pressed(c, BTN_RESTART)) { app_start_flight(a); return; }
+        if (controls_pressed(c, BTN_HOME)) { app_go_home(a); return; }
+    }
+    if (app_can_pause(a) && controls_pressed(c, BTN_PAUSE)) {
+        a->paused = 1;
+        a->wctl.scoped = 0;
+        a->controls.stick.sprint_lock = 0;
+        LOGI("match: paused");
+        return;
     }
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
@@ -1035,7 +1112,7 @@ static void app_update_input(App *a)
             const float f = weapon_scope_fov(iv->weapon[iv->active], iv->scope[iv->active]);
             k = 1.0f + (f / VIEW_FOV_DEG - 1.0f) * a->wctl.scope_k;
         }
-        game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
+        if (!a->paused) game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
     }
 
     a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
@@ -1157,6 +1234,7 @@ static void app_health_step(App *a, float sdt)
     Health *h = &a->health;
     if (pl->impact > FALL_SAFE_MPS) {                    /* fall damage: no armour, no direction */
         h->hp -= (pl->impact - FALL_SAFE_MPS) * FALL_DMG_PER_MPS;
+        if (h->hp <= 0.0f) a->fell = 1;
         if (h->hp < 0.0f) h->hp = 0.0f;
         health_cancel(h);
     }
@@ -1172,6 +1250,12 @@ static void app_health_step(App *a, float sdt)
     if (h->hp <= 0.0f && a->match == MATCH_GROUND) {     /* death */
         a->match = MATCH_DEAD;
         a->dead_t = 0.0f;
+        a->place = 1 + bots_alive(&a->bots);
+        {
+            const int k = a->bots.player_killed_by;
+            const Inventory *kv = k >= 0 && k < a->bots.n ? &a->bots.b[k].inv : NULL;
+            a->killer_item = kv && kv->active != INV_NO_SLOT ? kv->weapon[kv->active] : 0;
+        }
         a->wctl.scoped = 0;
         a->inv_open = 0;
         a->controls.stick.sprint_lock = 0;
@@ -1179,6 +1263,7 @@ static void app_health_step(App *a, float sdt)
     } else if (a->match == MATCH_GROUND && (a->match_t >= MATCH_LEN_S ||
                                             (bots_alive(&a->bots) == 0 && a->bots.n > 0))) {
         a->result = a->match_t >= MATCH_LEN_S ? 2 : 1;   /* WINNER: every bot down; SURVIVED: alive at 10:00 */
+        a->place = 1;
         a->match = MATCH_OVER;
         a->dead_t = 0.0f;
         a->wctl.scoped = 0;
@@ -1598,6 +1683,7 @@ static void app_frame(App *a)
     a->sim_prev_ns = t_start;
     if (dt < 0) dt = 0;
     if (dt > DT_CLAMP_NS) dt = DT_CLAMP_NS;
+    if (a->paused) dt = 0;                 /* M27: the match stands still under the pause menu */
     a->sim_acc_ns += dt;
     int steps = 0;
     const int64_t sim0 = clock_thread_cpu_ns();
@@ -1676,7 +1762,8 @@ static void app_frame(App *a)
             a->bot_cpu_acc_ns += clock_thread_cpu_ns() - b0;
             a->bot_cpu_steps++;
         }
-        if (a->match != MATCH_MENU) a->match_t += (float)SIM_DT_NS / 1.0e9f;   /* the timer starts at PLAY */
+        if (a->match != MATCH_MENU && a->match != MATCH_DEAD && a->match != MATCH_OVER)
+            a->match_t += (float)SIM_DT_NS / 1.0e9f;      /* the timer starts at PLAY and stops at the end (M27) */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
     }
@@ -1930,6 +2017,13 @@ static void app_frame(App *a)
         hs.result = a->match == MATCH_OVER ? a->result : 0;
         hs.kills = a->bots.kills_by_player;
         hs.time_left = MATCH_LEN_S - a->match_t;
+        hs.paused = a->paused;
+        if (a->paused) hs.sight = 0;                       /* no sight picture under the pause menu */
+        hs.place = a->place;
+        hs.players = 1 + a->bots.n;
+        hs.bots_left = bots_alive(&a->bots);
+        hs.killer = a->killer_item ? item_label(a->killer_item) : NULL;
+        hs.fell = a->fell;
         if (wpn) {                                          /* gap = the spread cone at the screen */
             WeaponInput ci;
             memset(&ci, 0, sizeof ci);
@@ -1970,7 +2064,9 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready && !a->inv_open && a->match != MATCH_MENU) app_draw_overlay(a);   /* panel and title stay readable */
+    if (a->rend.ready && !a->inv_open && !a->paused && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
+        a->match != MATCH_OVER)
+        app_draw_overlay(a);                                   /* menus and end screens stay readable */   /* panel and title stay readable */
 #endif
     batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);
@@ -2102,6 +2198,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_LOST_FOCUS:
         a->focused = 0;
+        if (app_can_pause(a) && !a->paused) { a->paused = 1; LOGI("match: paused (focus lost)"); }
         app_release_touches(a);           /* e.g. notification shade: no UP will come */
         break;
     case APP_CMD_RESUME:
@@ -2135,10 +2232,22 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
         /* Unhandled MENU makes NativeActivity open an empty options panel
          * ("AtchDlg") that steals focus and pauses the game (found in M1).
          * Consume it; a later milestone maps it to the pause menu. */
-        if (key == AKEYCODE_MENU) return 1;
-        if (key == AKEYCODE_BACK && AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP)
-            LOGI("back pressed: finishing (pause menu arrives in a later milestone)");
-        return 0;   /* system default: back finishes the activity */
+        const int up = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP;
+        if (key == AKEYCODE_MENU || (key == AKEYCODE_BACK && a->match != MATCH_MENU)) {
+            /* M27: in a match BACK / MENU open and close the pause menu; on an end screen BACK goes home */
+            if (up) {
+                if (app_can_pause(a)) {
+                    a->paused = (uint8_t)!a->paused;
+                    if (a->paused) { a->wctl.scoped = 0; a->controls.stick.sprint_lock = 0; }
+                    LOGI("match: %s (key)", a->paused ? "paused" : "resumed");
+                } else if (key == AKEYCODE_BACK && (a->match == MATCH_DEAD || a->match == MATCH_OVER)) {
+                    app_go_home(a);
+                }
+            }
+            return 1;
+        }
+        if (key == AKEYCODE_BACK && up) LOGI("back pressed on the start screen: finishing");
+        return 0;   /* system default: back on the start screen finishes the activity */
     }
     if (type == AINPUT_EVENT_TYPE_MOTION) return input_on_motion(&a->input, e);
     return 0;

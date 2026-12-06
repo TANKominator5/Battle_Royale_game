@@ -703,4 +703,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M25 | **done** | perception (150 m, 110° cone, line of sight), INVESTIGATE / CHASE / ATTACK (react, bursts, strafe, reload) / FLEE (heal), bots shoot the player and each other; 4 fighting 57.4 FPS, AI ≤ 0.36 ms | `M25: bot perception and combat` |
 | M25b | **done** | playtest fixes: loot clusters (~550 items), bots loot by need and fight back, 10:00 SURVIVED / WINNER screens + countdown, KILLS counter | `M25b: loot, bots fight back, match end` |
 | M26 | **done** | AI LOD, hints, far duels, HUNT / last-bot rule (fallback gun), 20-bot match 57.3–57.9 FPS, 1% ≥ 31, CPU ≤ 2.8 ms — VC5 | `M26: hints, far duels, last-bot hunt, 20-bot gate` |
+| M27 | **done** | pause menu (II / BACK / focus loss: RESUME, RESTART, HOME), WINNER / YOU SURVIVED / ELIMINATED screens (rank, kills, time, cause), HOME / RESTART, full match reset; restarts +0.0 MB PSS after the first match, new match ready in 2–3 ms | `M27: pause menu, end screens, restart and reset` |
 | M27–M32 | pending | | |
