@@ -629,3 +629,23 @@ User feedback: make jumping in and out through windows possible; improve the loo
 | 100 loot items on screen | 57.4 FPS, 16.0k tris ✅ |
 | 2-touch, lifecycle, release build | PASS / PASS / VERIFY OK ✅ |
 
+## M22 — weapons: hitscan, fire rate, reload, sights, per-gun recoil, flash, tracer (2026-12-06)
+
+User decisions for M22: no over-the-shoulder ADS; a **SCOPE** button instead; **red dot, 2x and 4x** sights as loot; **iron sights on every gun**; **every gun its own recoil**.
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Full-auto frame rate | 57 | **57.4 FPS, 0 missed of 126 presents** holding FIRE with the RAPTOR | ✅ |
+| Weapon CPU | ≤ 0.2 ms | sim step incl. weapon + rays 0.05 ms (overlay SIM) | ✅ |
+| Programs / blending | ≤ 4; blend only flash + tracer | world + unlit reused (4 total); additive blend only for flash and tracers | ✅ |
+| Self-tests | pass | weapons 7/7 (600 rpm auto, climb, recovery, reload, semi, sight, FOV order); inventory +5 (sight onto gun, bag, FIT swap, shotgun red dot only, dropped gun keeps magazine + sight); map, player 0 failures | ✅ |
+| 2-touch, lifecycle, release | pass | PASS / PASS / VERIFY OK | ✅ |
+| Weapon feel | user | screenshots `docs/shots/M22_*.png` | ⏳ user |
+
+- **Guns** (`game/weapons.c`): the 11 weapons from PLAN 7.1 with fire mode (semi / auto / pump-bolt), RPM, magazine, reload time, hip and sight spread (×1.5 moving, ×2.5 in the air, ×0.8 crouched, bloom), and their own recoil: kick, climb over a burst, random side kick, steady drift left or right, the share that recovers after the burst, recovery speed and view punch. Guns are found empty; R reloads from the bag (auto when the magazine runs dry). Firing ends the sprint lock.
+- **Hitscan**: from the camera (past the player) or the eye through a sight, cone spread, `world_raycast` against SHOT colliders and terrain, 400 m; shotguns 12 pellets. Damage comes in M23.
+- **Sights**: SCOPE toggles; the camera eases to the eye (0.14 s), the soldier hides, the view narrows: iron sights (per gun 42–55° FOV), red dot (4° tighter), 2x (30°), 4x (15°); look speed scales with the zoom. HUD overlays: iron rear notch + front post, red dot housing ring + dot, 2x/4x black lens mask (quarter-circle textures in ui.bin v3) with cross / chevron + drop marks. Sights: red dot fits all; 2x SMG and up; 4x rifles, LMG, marksman, sniper. A picked-up sight goes onto a gun without one, else into the bag (FIT in the inventory panel swaps it on). A dropped gun keeps its magazine and sight. 18% of weapon spots hold a sight instead.
+- **Visuals** (`render/fx.c`): the gun in hand is its own model from `weapon_shapes.h` posed by the rifle bone (with the fitted sight); muzzle flash, tracers (380 m/s streaks), impact puffs (dust / chips). ≤ 3 draws.
+- **HUD**: rounds loaded / in the bag, RELOADING bar, hip crosshair whose gap shows the spread.
+- Dev: `debug.sr.give "weapon_item [scope_item]"` puts a loaded gun in hand with 120 rounds (items: 1 VIPER .. 11 LONGBOW; sights 27 red dot, 28 2x, 29 4x).
+

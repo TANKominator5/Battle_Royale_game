@@ -20,6 +20,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/game/items.c \
                     ../src/game/loot.c \
                     ../src/game/inventory.c \
+                    ../src/game/weapons.c \
                     ../src/game/flight.c \
                     ../src/render/frame.c \
                     ../src/render/gl_util.c \
@@ -41,6 +42,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/render/doors.c \
                     ../src/render/actors.c \
                     ../src/render/loot_markers.c \
+                    ../src/render/fx.c \
                     ../src/game/camera.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src $(LOCAL_PATH)/../shared
 

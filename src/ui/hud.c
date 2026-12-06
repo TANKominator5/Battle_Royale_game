@@ -6,6 +6,7 @@
 #include "config.h"
 #include "core/strbuf.h"
 #include "ui/font.h"
+#include "uifile.h"
 
 #define COL_TEXT     0xF4F4F0FFu
 #define COL_DIM      0xF4F4F0A0u
@@ -91,11 +92,82 @@ static void gear_icon(Batch *b, const Px *p, float x, float y, const char *lette
     text_centre(b, p, x + 15.0f, y + 4.0f, 13.0f, level ? COL_TEXT : COL_DIM, t);
 }
 
+/* A quarter texture (UI_MASK / UI_RING) mirrored into a full circle of radius r at (cx, cy). */
+static void circle4(Batch *b, const Px *p, float cx, float cy, float r, int tx, int ty, uint32_t c)
+{
+    const float S = (float)UI_QUARTER_S, x0 = (float)tx, y0 = (float)ty;
+    for (int q = 0; q < 4; ++q) {
+        const int right = q & 1, bottom = q >> 1;
+        const float u0 = right ? x0 + S : x0, u1 = right ? x0 : x0 + S;
+        const float v0 = bottom ? y0 + S : y0, v1 = bottom ? y0 : y0 + S;
+        batch_textured(b, (right ? cx : cx - r) * p->kx, (bottom ? cy : cy - r) * p->ky, r * p->kx, r * p->ky,
+                       u0, v0, u1, v1, c);
+    }
+}
+
+/* Sight overlays (M22, user: iron sights on every gun, red dot, 2x, 4x). */
+static void sight_view(Batch *b, const Px *p, int sight)
+{
+    const float cx = 427.0f, cy = 240.0f;
+    const uint32_t metal = 0x1C1E20FFu, reticle = 0x101010F0u;
+    if (sight == 1) {                                     /* iron sights: rear notch + front post (tip = aim point) */
+        rect(b, p, cx - 74.0f, cy + 14.0f, 64.0f, 54.0f, metal);
+        rect(b, p, cx + 10.0f, cy + 14.0f, 64.0f, 54.0f, metal);
+        rect(b, p, cx - 74.0f, cy + 68.0f, 148.0f, 40.0f, metal);
+        rect(b, p, cx - 3.0f, cy, 6.0f, 108.0f, 0x2A2C2EFFu);
+        rect(b, p, cx - 1.0f, cy, 2.0f, 3.0f, 0xF2C14EFFu); /* a dot of paint on the post */
+    } else if (sight == 2) {                              /* red dot: housing ring, mount, the dot */
+        circle4(b, p, cx, cy, 118.0f, UI_RING_X, UI_RING_Y, 0x2A2C2EF0u);
+        rect(b, p, cx - 70.0f, cy + 112.0f, 140.0f, 22.0f, 0x2A2C2EFFu);
+        rect(b, p, cx - 5.0f, cy - 5.0f, 10.0f, 10.0f, 0xFF303050u);
+        rect(b, p, cx - 2.5f, cy - 2.5f, 5.0f, 5.0f, 0xFF3030FFu);
+    } else if (sight >= 3) {                              /* 2x / 4x: black outside the lens */
+        const float r = 222.0f;
+        circle4(b, p, cx, cy, r, UI_MASK_X, UI_MASK_Y, 0x000000FFu);
+        rect(b, p, 0.0f, 0.0f, cx - r, 480.0f, 0x000000FFu);
+        rect(b, p, cx + r, 0.0f, 854.0f - (cx + r), 480.0f, 0x000000FFu);
+        rect(b, p, cx - r, 0.0f, 2.0f * r, cy - r, 0x000000FFu);
+        rect(b, p, cx - r, cy + r, 2.0f * r, 480.0f - (cy + r), 0x000000FFu);
+        if (sight == 3) {                                 /* 2x: fine cross with a gap, thicker lower post */
+            rect(b, p, cx - r + 16.0f, cy - 0.75f, r - 26.0f, 1.5f, reticle);
+            rect(b, p, cx + 10.0f, cy - 0.75f, r - 26.0f, 1.5f, reticle);
+            rect(b, p, cx - 0.75f, cy - r + 16.0f, 1.5f, r - 26.0f, reticle);
+            rect(b, p, cx - 2.0f, cy + 10.0f, 4.0f, r - 26.0f, reticle);
+            rect(b, p, cx - 1.5f, cy - 1.5f, 3.0f, 3.0f, 0xE03028FFu);
+        } else {                                          /* 4x: chevron and bullet-drop marks */
+            for (int k = 0; k < 7; ++k) {
+                const float d = (float)k * 1.6f;
+                rect(b, p, cx - 1.0f - d - 1.6f, cy + 1.0f + d, 1.6f + 1.6f, 1.8f, 0xD03020FFu);
+                rect(b, p, cx - 1.0f + d, cy + 1.0f + d, 1.6f + 1.6f, 1.8f, 0xD03020FFu);
+            }
+            rect(b, p, cx - r + 16.0f, cy - 0.75f, r - 40.0f, 1.5f, reticle);
+            rect(b, p, cx + 24.0f, cy - 0.75f, r - 40.0f, 1.5f, reticle);
+            rect(b, p, cx - 0.75f, cy + 30.0f, 1.5f, r - 46.0f, reticle);
+            for (int k = 1; k <= 4; ++k)                  /* range marks */
+                rect(b, p, cx - (14.0f - 2.5f * (float)k), cy + 26.0f + 24.0f * (float)k, 2.0f * (14.0f - 2.5f * (float)k), 1.5f, reticle);
+        }
+    }
+}
+
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
 {
     Px p;
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
+
+    if (st->mode == HUD_GROUND && st->sight) sight_view(b, &p, st->sight);
+    if (st->mode == HUD_GROUND && !st->sight) {           /* hip crosshair: the gap shows the spread */
+        const float cx = 427.0f, cy = 240.0f, g = st->crosshair;
+        if (g < 0.0f) {
+            rect(b, &p, cx - 1.5f, cy - 1.5f, 3.0f, 3.0f, 0xFFFFFFC0u);
+        } else {
+            rect(b, &p, cx - 1.0f, cy - 1.0f, 2.0f, 2.0f, 0xFFFFFFC0u);
+            rect(b, &p, cx - g - 8.0f, cy - 1.0f, 8.0f, 2.0f, 0xFFFFFFC0u);
+            rect(b, &p, cx + g, cy - 1.0f, 8.0f, 2.0f, 0xFFFFFFC0u);
+            rect(b, &p, cx - 1.0f, cy - g - 8.0f, 2.0f, 8.0f, 0xFFFFFFC0u);
+            rect(b, &p, cx - 1.0f, cy + g, 2.0f, 8.0f, 0xFFFFFFC0u);
+        }
+    }
 
     compass(b, &p, st->yaw_deg);
 
@@ -152,19 +224,26 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         for (int k = 1; k < 10; ++k) rect(b, &p, x0 + bw * (float)k / 10.0f - 0.75f, y0, 1.5f, bh, 0x10141280u);
     }
 
-    /* Weapon in hand (silhouette) and its ammo in the bag, bottom right between RELOAD and JUMP. */
+    /* Weapon in hand (silhouette), rounds loaded / in the bag, bottom right between RELOAD and JUMP. */
     if (st->weapon && st->weapon[0]) {
-        char n[8] = "";
+        char n[16] = "";
         if (st->ammo >= 0) {
             StrBuf s2;
             sb_init(&s2, n, (int)sizeof n);
+            sb_u32(&s2, (uint32_t)(st->mag < 0 ? 0 : st->mag));
+            sb_str(&s2, "/");
             sb_u32(&s2, (uint32_t)st->ammo);
+        }
+        if (st->reload_k > 0.0f) {                        /* reload progress above the weapon */
+            text_centre(b, &p, 700.0f, 424.0f, 11.0f, 0xF2C14EFFu, "RELOADING");
+            rect(b, &p, 650.0f, 440.0f, 100.0f, 4.0f, 0x10141290u);
+            rect(b, &p, 650.0f, 440.0f, 100.0f * st->reload_k, 4.0f, 0xF2C14EFFu);
         }
         const float iw = 72.0f, wa = n[0] ? text_w(b, &p, 17.0f, n) + 6.0f : 0.0f, x = 700.0f - (iw + wa) * 0.5f;
         rect(b, &p, x - 4.0f, 448.0f, iw + wa + 8.0f, 28.0f, 0x10141260u);
         if (st->weapon_icon >= 0) batch_icon(b, st->weapon_icon, x * p.kx, 449.0f * p.ky, iw * p.kx, 26.0f * p.ky, 0xFFFFFFF0u);
         else text(b, &p, x, 456.0f, 12.0f, COL_DIM, st->weapon);
-        if (n[0]) text(b, &p, x + iw + 6.0f, 453.0f, 17.0f, st->ammo ? COL_TEXT : COL_HP_LOW, n);
+        if (n[0]) text(b, &p, x + iw + 6.0f, 453.0f, 17.0f, (st->mag > 0 || st->ammo > 0) ? COL_TEXT : COL_HP_LOW, n);
     }
 
     /* Gear, bottom left. */

@@ -27,7 +27,7 @@ typedef struct InvEntry {
     int can_drop;
 } InvEntry;
 
-enum { INVUI_NONE = 0, INVUI_DROP, INVUI_CLOSE, INVUI_INSIDE };
+enum { INVUI_NONE = 0, INVUI_DROP, INVUI_CLOSE, INVUI_INSIDE, INVUI_FIT };
 
 void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v);
 

@@ -36,6 +36,7 @@
 #include "game/flight.h"
 #include "game/game.h"
 #include "game/inventory.h"
+#include "game/weapons.h"
 #include "platform/clock.h"
 #include "platform/devprops.h"
 #include "platform/egl.h"
@@ -95,6 +96,10 @@ typedef struct App {
     Flight     flight;
     Descent    descent;             /* freefall + parachute (M21) */
     float      land_t;              /* seconds since landing (camera ease-in, canopy collapse); large = done */
+    WeaponCtl  wctl;                /* M22: fire, reload, sight, recoil */
+    uint8_t    w_fire_pressed, w_reload, w_scope;   /* latched button edges for the next sim step */
+    float      cam_last[3];         /* last rendered camera (hitscan origin) */
+    int        cam_last_ok;
     float      land_pos[3], land_yaw;
     uint8_t    heli_jump;           /* JUMP pressed in the helicopter (latched until a sim step) */
     float      menu_t;
@@ -147,6 +152,7 @@ typedef struct App {
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
     DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
+    DevProp  prop_give;           /* debug.sr.give "weapon_item [scope_item]": loaded gun in hand + ammo (M22) */
     int      force_map_error;       /* dev: show the map error screen */
     DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress, prop_where;
     int64_t  loot_cpu_acc_ns;      /* loot marker build + submit, per log window */
@@ -347,6 +353,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->crouched = 0;
     a->match_t = 0.0f;
     a->land_t = 1e3f;
+    weapon_reset(&a->wctl);
     a->hp = 100.0f;
     a->heli_jump = 0;
 }
@@ -397,6 +404,7 @@ static void app_phase_buttons(App *a)
     a->controls.btn[BTN_HELI_JUMP].active = 1;
     a->controls.btn[BTN_CHUTE].visible = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
     a->controls.btn[BTN_CHUTE].active = 1;
+    a->controls.btn[BTN_ADS].active = a->wctl.scoped;    /* M22: SCOPE is gold while looking through the sight */
     {   /* JUMP becomes VAULT next to a window (user after M21c) */
         const int v = ground && a->game.player_spawned &&
                       player_can_vault(&a->game.player, &a->world, a->game.yaw_deg);
@@ -537,7 +545,7 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_maptest, v) && v[0] && atoi(v) != 0)
         map_selftest(a->android->activity->assetManager, "map.bin");
     if (devprop_changed(&a->prop_mapfail, v)) a->force_map_error = v[0] ? (atoi(v) != 0) : 0;
-    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) { player_selftest(); inventory_selftest(); }
+    if (devprop_changed(&a->prop_slopetest, v) && v[0] && atoi(v)) { player_selftest(); inventory_selftest(); weapons_selftest(); }
     if (devprop_changed(&a->prop_raybench, v) && v[0] && atoi(v)) app_raybench(a);
     if (devprop_changed(&a->prop_dummies, v)) {           /* debug.sr.dummies N: animated soldiers (M15) */
         int n = v[0] ? atoi(v) : 0;
@@ -616,6 +624,23 @@ static void app_poll_devprops(App *a, int64_t now)
             anim_init(&a->panim, a->game.yaw_deg);
             a->land_t = 1e3f;
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
+        }
+    }
+    if (devprop_changed(&a->prop_give, v) && v[0]) {     /* debug.sr.give "weapon [scope]" */
+        char *q = NULL;
+        const int wpn = (int)strtol(v, &q, 10);
+        const int sc = (int)strtol(q, &q, 10);
+        if (item_weapon_index(wpn) >= 0) {
+            Inventory *iv = &a->inv;
+            const int slot = iv->active != INV_NO_SLOT ? iv->active : 0;
+            const WeaponDef *wd = &k_weapons[item_weapon_index(wpn)];
+            iv->weapon[slot] = (uint8_t)wpn;
+            iv->mag[slot] = wd->mag;
+            iv->scope[slot] = (uint8_t)(inv_scope_fits(wpn, sc) ? sc : 0);
+            iv->active = (uint8_t)slot;
+            iv->pack = ITEM_PACK3;
+            iv->count[k_items[wpn].ammo] = (uint16_t)(iv->count[k_items[wpn].ammo] + 120);
+            LOGI("give -> %s scope %d", item_label(wpn), iv->scope[slot]);
         }
     }
     if (devprop_changed(&a->prop_drop, v) && v[0] && a->world.info.ok) {   /* debug.sr.drop "x z h" */
@@ -800,7 +825,9 @@ static void app_update_inventory(App *a, const Controls *c)
         InvEntry e;
         const int act = invui_hit(v, c->tap_x, c->tap_y, &e);
         if (act == INVUI_CLOSE) a->inv_open = 0;
-        else if (act == INVUI_DROP) {
+        else if (act == INVUI_FIT) {
+            inv_fit_scope(v, e.item);                      /* M22: sight from the bag onto the gun in hand */
+        } else if (act == INVUI_DROP) {
             if (e.kind == INVE_WEAPON) inv_drop_weapon(v, &a->game.loot, e.index, pos, a->game.yaw_deg);
             else if (e.kind == INVE_GEAR) inv_drop_gear(v, &a->game.loot, e.index, pos, a->game.yaw_deg);
             else inv_drop_stack(v, &a->game.loot, e.item, pos, a->game.yaw_deg);
@@ -839,6 +866,9 @@ static void app_update_input(App *a)
     a->gin.move_y = c->stick.out_y;
     a->gin.sprint = c->stick.sprint_lock;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+    if (controls_pressed(c, BTN_FIRE)) a->w_fire_pressed = 1;        /* M22: consumed by the next sim step */
+    if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
+    if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
     if (a->match == MATCH_DROP && controls_pressed(c, BTN_CHUTE) && !a->descent.chute) {
@@ -871,7 +901,15 @@ static void app_update_input(App *a)
     }
     a->gin.crouch = a->crouched;
     a->controls.btn[BTN_CROUCH].active = a->crouched;
-    game_apply_look(&a->game, c->look_dx, c->look_dy);            /* per frame: low latency */
+    {   /* per frame: low latency; slower through a magnified sight */
+        const Inventory *iv = &a->inv;
+        float k = 1.0f;
+        if (a->wctl.scope_k > 0.0f && iv->active != INV_NO_SLOT && iv->weapon[iv->active]) {
+            const float f = weapon_scope_fov(iv->weapon[iv->active], iv->scope[iv->active]);
+            k = 1.0f + (f / VIEW_FOV_DEG - 1.0f) * a->wctl.scope_k;
+        }
+        game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
+    }
 
     a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
     a->in_cpu_n++;
@@ -931,6 +969,66 @@ static float ground_below(const World *w, float x, float y, float z)
     return f > g ? f : g;
 }
 
+/* M22: weapon controller + hitscan for one sim step on the ground. */
+static void app_weapon_step(App *a, float sdt)
+{
+    const Player *pl = &a->game.player;
+    WeaponInput wi;
+    memset(&wi, 0, sizeof wi);
+    wi.fire_held = a->gin.fire_held;
+    wi.fire_pressed = a->w_fire_pressed;
+    wi.reload_pressed = a->w_reload;
+    wi.scope_pressed = a->w_scope;
+    wi.can_fire = (uint8_t)(a->match == MATCH_GROUND && a->game.player_spawned && !a->inv_open && !pl->vaulting);
+    wi.moving = (uint8_t)(a->gin.move_x * a->gin.move_x + a->gin.move_y * a->gin.move_y > 0.04f);
+    wi.in_air = (uint8_t)!pl->on_ground;
+    wi.crouched = a->crouched;
+    ShotOut so;
+    weapon_step(&a->wctl, &a->inv, &wi, sdt, &a->game.pitch_deg, &a->game.yaw_deg, &so);
+    if (!so.fired) return;
+    a->controls.stick.sprint_lock = 0;                   /* firing ends the sprint */
+    const float yr = a->game.yaw_deg * 0.017453293f, pr = a->game.pitch_deg * 0.017453293f;
+    const float fw[3] = { sinf(yr) * cosf(pr), sinf(pr), -cosf(yr) * cosf(pr) };
+    const float rt[3] = { cosf(yr), 0.0f, sinf(yr) };
+    const float up[3] = { rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0] };
+    float o[3];
+    if (a->wctl.scope_k > 0.5f || !a->cam_last_ok) {     /* through the sight: from the eye */
+        o[0] = pl->x; o[1] = pl->y + SCOPE_EYE_Y_M - SCOPE_EYE_CROUCH_M * a->panim.crouch; o[2] = pl->z;
+    } else {                                             /* third person: from the camera, past the player */
+        memcpy(o, a->cam_last, sizeof o);
+        const float t0 = (pl->x - o[0]) * fw[0] + (pl->y + 1.4f - o[1]) * fw[1] + (pl->z - o[2]) * fw[2] - 0.3f;
+        if (t0 > 0.0f) for (int i = 0; i < 3; ++i) o[i] += fw[i] * t0;
+    }
+    float muzzle[3];
+    const int have_muzzle = fx_muzzle(&a->rend.fx, muzzle) && a->wctl.scope_k < 0.5f;
+    const float sp = so.spread_deg * 0.017453293f;
+    for (int k = 0; k < so.fired; ++k) {
+        const float r = sp * sqrtf(0.5f * (weapon_rand(&a->wctl) + 1.0f)), ang = 3.1415927f * weapon_rand(&a->wctl);
+        const float ox = tanf(r) * cosf(ang), oy = tanf(r) * sinf(ang);
+        float d[3] = { fw[0] + rt[0] * ox + up[0] * oy, fw[1] + rt[1] * ox + up[1] * oy, fw[2] + rt[2] * ox + up[2] * oy };
+        const float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        for (int i = 0; i < 3; ++i) d[i] /= dl;
+        RayHit hit;
+        const int kind = world_raycast(&a->world, o, d, SHOT_RANGE_M, MAP_COLL_SHOT, 1, &hit);
+        float to[3];
+        if (kind != RAY_HIT_NONE) memcpy(to, hit.pos, sizeof to);
+        else for (int i = 0; i < 3; ++i) to[i] = o[i] + d[i] * SHOT_RANGE_M;
+        const float *from = have_muzzle ? muzzle : o;
+        if (k < 3) fx_shot(&a->rend.fx, from, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
+        else if (kind != RAY_HIT_NONE) {                 /* extra pellets: puff only */
+            float t2[3];
+            memcpy(t2, to, sizeof t2);
+            fx_shot(&a->rend.fx, t2, to, 1, kind == RAY_HIT_TERRAIN ? 1 : 2);
+        }
+    }
+    fx_flash(&a->rend.fx);
+    a->game.pitch_deg += so.kick_pitch;
+    if (a->game.pitch_deg > LOOK_PITCH_LIMIT) a->game.pitch_deg = LOOK_PITCH_LIMIT;
+    a->game.yaw_deg += so.kick_yaw;
+    while (a->game.yaw_deg >= 360.0f) a->game.yaw_deg -= 360.0f;
+    while (a->game.yaw_deg < 0.0f) a->game.yaw_deg += 360.0f;
+}
+
 static void app_draw_soldiers(App *a, int draw_player, const float feet[3], float alpha, const TerrainView *tv, int heli)
 {
     static float bones[2 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 12];
@@ -970,6 +1068,16 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
             if (gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
         anim_bones(&pose, sk, bones[n]);
         actors_gear_tint(tint[n], gear[0], gear[1], gear[2]);
+        {   /* M22: the gun in hand is its own model (fx), posed by the rifle part; the baked rifle is hidden */
+            const Inventory *iv = &a->inv;
+            const int wpn = iv->active != INV_NO_SLOT ? iv->weapon[iv->active] : 0;
+            if (wpn && a->match == MATCH_GROUND) {
+                fx_set_held(&a->rend.fx, wpn, iv->scope[iv->active], bones[n] + ACT_RIFLE * 12, feet, a->panim.body_yaw);
+                memset(bones[n] + ACT_RIFLE * 12, 0, 12 * sizeof(float));
+            } else {
+                fx_set_held(&a->rend.fx, 0, 0, bones[n], feet, 0.0f);
+            }
+        }
         memcpy(list[n].pos, feet, sizeof list[n].pos);
         list[n].yaw_deg = a->panim.body_yaw;
         list[n].pitch_deg = a->match == MATCH_DROP ? FALL_TILT_DEG * a->panim.ff : 0.0f;   /* belly down (M21) */
@@ -1244,11 +1352,18 @@ static void app_frame(App *a)
                 }
             } else {
                 player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+                app_weapon_step(a, sdt);
                 if (a->land_t < LAND_BLEND_S) {          /* tilt the view up while the camera comes in */
                     const float k = sdt / (LAND_BLEND_S - a->land_t + sdt);
                     a->game.pitch_deg += (LAND_PITCH_DEG - a->game.pitch_deg) * k;
                 }
                 if (a->land_t < 100.0f) a->land_t += sdt;
+            }
+            if (a->match != MATCH_GROUND) {       /* the sight eases out while not on the ground */
+                WeaponInput wi;
+                ShotOut so;
+                memset(&wi, 0, sizeof wi);
+                weapon_step(&a->wctl, &a->inv, &wi, sdt, &a->game.pitch_deg, &a->game.yaw_deg, &so);
             }
             AnimInput ain;                     /* M15: the soldier follows the simulated motion */
             memset(&ain, 0, sizeof ain);
@@ -1256,7 +1371,7 @@ static void app_frame(App *a)
             ain.vz = (pl->z - pl->pz) / sdt;
             ain.view_yaw = a->game.yaw_deg;
             ain.on_ground = pl->on_ground;
-            ain.aim = (uint8_t)(controls_held(&a->controls, BTN_ADS) || controls_held(&a->controls, BTN_FIRE));
+            ain.aim = (uint8_t)(a->inv.active != INV_NO_SLOT && (a->wctl.scoped || controls_held(&a->controls, BTN_FIRE)));
             ain.face_view = 1;                 /* PUBG-style: the body turns with the camera */
             ain.crouch = (uint8_t)(a->crouched || a->game.player.vaulting);   /* tucked over the sill */
             ain.freefall = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
@@ -1267,6 +1382,7 @@ static void app_frame(App *a)
         dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
+        a->w_fire_pressed = a->w_reload = a->w_scope = 0;
         if (a->match != MATCH_MENU) a->match_t += (float)SIM_DT_NS / 1.0e9f;   /* the timer starts at PLAY */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
@@ -1337,8 +1453,7 @@ static void app_frame(App *a)
             feet[2] = pl->pz + (pl->z - pl->pz) * alpha;
             CameraView cv;
             const float cam_feet[3] = { feet[0], feet[1] - CAM_CROUCH_DROP_M * a->panim.crouch, feet[2] };
-            camera_third_person(&cv, &a->world, cam_feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg,
-                                controls_held(&a->controls, BTN_ADS));
+            camera_third_person(&cv, &a->world, cam_feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg, 0);
             tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
             fov = cv.fov_deg;
             if (a->match == MATCH_DROP) {
@@ -1372,6 +1487,15 @@ static void app_frame(App *a)
                 for (int i = 0; i < 3; ++i) tv.cam[i] = from[i] + (tv.cam[i] - from[i]) * w;
                 fov = VIEW_FOV_DEG + (fov - VIEW_FOV_DEG) * w;
             }
+            if (a->match == MATCH_GROUND && a->wctl.scope_k > 0.0f && a->inv.active != INV_NO_SLOT &&
+                a->inv.weapon[a->inv.active]) {
+                /* M22: through the sight - the camera moves to the eye, the view narrows. */
+                const float k = a->wctl.scope_k * a->wctl.scope_k * (3.0f - 2.0f * a->wctl.scope_k);
+                const float eye[3] = { feet[0], feet[1] + SCOPE_EYE_Y_M - SCOPE_EYE_CROUCH_M * a->panim.crouch, feet[2] };
+                for (int i = 0; i < 3; ++i) tv.cam[i] += (eye[i] - tv.cam[i]) * k;
+                fov += (weapon_scope_fov(a->inv.weapon[a->inv.active], a->inv.scope[a->inv.active]) - fov) * k;
+            }
+            if (a->match == MATCH_GROUND) { memcpy(a->cam_last, tv.cam, sizeof a->cam_last); a->cam_last_ok = 1; }
 #if SR_DEV_TOOLS
             if (a->fire_ray_pending) { a->fire_ray_pending = 0; app_fire_ray(a, tv.cam); }
 #endif
@@ -1410,7 +1534,7 @@ static void app_frame(App *a)
         }
         const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height,
                                            air_view ? 1.0f : NEAR_PLANE_M, far_m);
-        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, a->game.pitch_deg, NULL);
+        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, a->game.pitch_deg + a->wctl.punch, NULL);
         tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = far_m;
         tv.max_draws = max_draws;
@@ -1424,6 +1548,7 @@ static void app_frame(App *a)
         if (player_view) {
             const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
             if (hx * hx + hy * hy + hz * hz < CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M) draw_player = 0;
+            if (a->wctl.scope_k > 0.5f) draw_player = 0;    /* M22: looking through the sight */
         }
         app_draw_soldiers(a, draw_player, feet, alpha, &tv,
                           scene == SCENE_PLAYER && (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)));
@@ -1445,17 +1570,15 @@ static void app_frame(App *a)
             }
 #endif
         }
+        fx_update(&a->rend.fx, (float)dt / 1.0e9f);         /* M22: gun in hand, flash, tracers, puffs */
+        fx_render(&a->rend.fx, &a->rend.terrain, &a->rend.sky, &tv.vp, tv.cam, draw_player && player_view,
+                  &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
         a->sub_cpu_n++;
 #endif
         batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
-    }
-    if (scene == SCENE_PLAYER && a->match == MATCH_GROUND) {   /* crosshair (screen centre = camera ray) */
-        const float cx = (float)a->egl.width * 0.5f, cy = (float)a->egl.height * 0.5f;
-        batch_rect(&a->rend.batch, cx - 6.0f, cy - 1.0f, 12.0f, 2.0f, 0xFFFFFFB0u);
-        batch_rect(&a->rend.batch, cx - 1.0f, cy - 6.0f, 2.0f, 12.0f, 0xFFFFFFB0u);
     }
     const int64_t h0 = clock_thread_cpu_ns();
     const uint32_t q0 = a->rend.batch.quads;
@@ -1478,6 +1601,26 @@ static void app_frame(App *a)
         hs.weapon = wpn ? item_label(wpn) : NULL;
         hs.weapon_icon = wpn ? item_weapon_index(wpn) : -1;
         hs.ammo = wpn ? (int)v->count[k_items[wpn].ammo] : -1;
+        hs.mag = wpn ? (int)v->mag[v->active] : -1;
+        if (wpn && a->wctl.reloading) {
+            const float rs = k_weapons[item_weapon_index(wpn)].reload_s;
+            hs.reload_k = 1.0f - a->wctl.reload_t / rs;
+            if (hs.reload_k < 0.01f) hs.reload_k = 0.01f;
+        }
+        if (wpn && a->wctl.scope_k > 0.95f) {
+            const int sc = v->scope[v->active];
+            hs.sight = sc == ITEM_SCOPE_RD ? 2 : (sc == ITEM_SCOPE_2X ? 3 : (sc == ITEM_SCOPE_4X ? 4 : 1));
+        }
+        hs.crosshair = -1.0f;
+        if (wpn) {                                          /* gap = the spread cone at the screen */
+            WeaponInput ci;
+            memset(&ci, 0, sizeof ci);
+            ci.moving = (uint8_t)(a->gin.move_x * a->gin.move_x + a->gin.move_y * a->gin.move_y > 0.04f);
+            ci.in_air = (uint8_t)!a->game.player.on_ground;
+            ci.crouched = a->crouched;
+            const float spr = weapon_spread(&a->wctl, v, &ci) * 0.017453293f;
+            hs.crosshair = 4.0f + tanf(spr) / tanf(VIEW_FOV_DEG * 0.5f * 0.017453293f) * (float)DISPLAY_REF_H * 0.5f;
+        }
         hs.helmet = inv_level(v->helmet);
         hs.vest = inv_level(v->vest);
         hs.pack = inv_level(v->pack);
@@ -1719,6 +1862,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_tex, "debug.sr.tex");
     devprop_init(&a->prop_tp, "debug.sr.tp");
     devprop_init(&a->prop_drop, "debug.sr.drop");
+    devprop_init(&a->prop_give, "debug.sr.give");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
     devprop_init(&a->prop_dummies, "debug.sr.dummies");

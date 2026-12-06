@@ -18,7 +18,7 @@
 #include "mapfile.h"
 
 #define UIFILE_MAGIC        0x49554252u   /* "RBUI" read as little-endian u32 */
-#define UIFILE_VERSION      2u            /* v2: + weapon silhouettes */
+#define UIFILE_VERSION      3u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring */
 #define UI_ATLAS_W          256u
 #define UI_ATLAS_H          512u          /* v2: weapon silhouettes below y 256 */
 #define UI_GLYPH_FIRST      32
@@ -43,6 +43,14 @@ enum UiSectionId {
 #define UI_ICON_W       62
 #define UI_ICON_H       26
 #define UI_ICON_Y       256           /* 4 per row from here */
+/* M22 sights: quarter textures of a circle whose centre is their bottom-right
+ * corner (mirror the UVs for the other quarters). MASK: opaque outside the
+ * circle (scope view). RING: a thin anti-aliased ring (red dot housing). */
+#define UI_QUARTER_S    128
+#define UI_MASK_X       0
+#define UI_MASK_Y       352
+#define UI_RING_X       128
+#define UI_RING_Y       352
 
 #define UI_GLYPH_SIZE   8
 #define UGL_X       0   /* u8 atlas x */

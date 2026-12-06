@@ -26,6 +26,13 @@ static int entries(const Inventory *v, InvEntry *out)
     return n;
 }
 
+/* A sight in the bag that fits the weapon in hand shows FIT instead of DROP (M22). */
+static int can_fit(const Inventory *v, const InvEntry *e)
+{
+    return e->kind == INVE_STACK && k_items[e->item].kind == IK_SCOPE && v->active != INV_NO_SLOT &&
+           inv_scope_fits(v->weapon[v->active], e->item);
+}
+
 static void cell_rect(int k, float *x, float *y)
 {
     *x = INVUI_X + CELL_GAP + (float)(k % 3) * (CELL_W + CELL_GAP);
@@ -84,6 +91,9 @@ void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v)
         if (wi >= 0) {
             batch_icon(b, wi, (x + 4.0f) * p.kx, (y + 6.0f) * p.ky, iw * p.kx, 30.0f * p.ky, 0xFFFFFFF0u);
             text(b, &p, x + 6.0f, y + 42.0f, 11.0f, 0xF4F4F0FFu, item_label(e[k].item));
+            const int sc = v->scope[e[k].index];
+            const char *st = sc == ITEM_SCOPE_RD ? "RD" : (sc == ITEM_SCOPE_2X ? "2X" : (sc == ITEM_SCOPE_4X ? "4X" : ""));
+            if (st[0]) text(b, &p, x + CELL_W - DROP_W - 6.0f - text_w(b, &p, 11.0f, st), y + 42.0f, 11.0f, 0xF2C14EFFu, st);
         } else {
             float cap = 11.0f;                                   /* long names shrink to fit the cell */
             const float tw = text_w(b, &p, cap, item_label(e[k].item));
@@ -100,10 +110,13 @@ void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v)
                 text(b, &p, x + 6.0f, y + 36.0f, 10.0f, 0xF4F4F090u, "WORN");
             }
         }
-        /* DROP: 64 x 60 on the right of the cell. */
-        rect(b, &p, x + CELL_W - DROP_W, y + 2.0f, DROP_W, CELL_H - 4.0f, e[k].can_drop ? 0x8A3A2CE0u : 0x3A3A3AA0u);
-        text(b, &p, x + CELL_W - DROP_W + (DROP_W - text_w(b, &p, 11.0f, "DROP")) * 0.5f, y + 26.0f, 11.0f,
-             e[k].can_drop ? 0xF4F4F0FFu : 0xF4F4F060u, "DROP");
+        /* DROP (or FIT for a sight that fits the gun in hand): 64 x 60 on the right of the cell. */
+        const int fit = can_fit(v, &e[k]);
+        const char *bt = fit ? "FIT" : "DROP";
+        rect(b, &p, x + CELL_W - DROP_W, y + 2.0f, DROP_W, CELL_H - 4.0f,
+             fit ? 0x6E5A2AE0u : (e[k].can_drop ? 0x8A3A2CE0u : 0x3A3A3AA0u));
+        text(b, &p, x + CELL_W - DROP_W + (DROP_W - text_w(b, &p, 11.0f, bt)) * 0.5f, y + 26.0f, 11.0f,
+             e[k].can_drop ? 0xF4F4F0FFu : 0xF4F4F060u, bt);
     }
 }
 
@@ -119,7 +132,7 @@ int invui_hit(const Inventory *v, float x, float y, InvEntry *e)
         if (x >= cx + CELL_W - DROP_W && x <= cx + CELL_W && y >= cy && y <= cy + CELL_H) {
             if (!list[k].can_drop) return INVUI_INSIDE;
             *e = list[k];
-            return INVUI_DROP;
+            return can_fit(v, &list[k]) ? INVUI_FIT : INVUI_DROP;
         }
     }
     return INVUI_INSIDE;

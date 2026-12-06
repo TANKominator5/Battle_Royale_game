@@ -30,20 +30,20 @@ float inv_capacity(const Inventory *v)
 int inv_room_for(const Inventory *v, int item, int count)
 {
     const ItemDef *d = &k_items[item];
-    if (d->kind != IK_AMMO && d->kind != IK_MED) return count;      /* worn / held: no weight */
+    if (d->kind != IK_AMMO && d->kind != IK_MED && d->kind != IK_SCOPE) return count;   /* worn / held: no weight */
     if (d->weight <= 0.0f) return count;
     const int fit = (int)floorf((inv_capacity(v) - inv_weight(v)) / d->weight + 1e-4f);
     return fit < 0 ? 0 : (fit < count ? fit : count);
 }
 
 /* Puts an item on the ground at pos (reuses a picked-up slot when the pool is full). */
-static void drop_item(LootState *l, int item, int count, const float pos[3], float yaw_deg, int k)
+static LootItem *drop_item(LootState *l, int item, int count, const float pos[3], float yaw_deg, int k)
 {
     int slot = -1;
     if (l->n < GAME_MAX_LOOT) slot = l->n++;
     else
         for (int i = 0; i < l->n; ++i) if (l->items[i].flags & LOOT_TAKEN) { slot = i; break; }
-    if (slot < 0) return;                                          /* pool exhausted: item is lost */
+    if (slot < 0) return NULL;                                     /* pool exhausted: item is lost */
     LootItem *it = &l->items[slot];
     const float a = (yaw_deg + 90.0f * (float)k) * 0.017453293f;
     it->x = pos[0] + sinf(a) * 0.45f;                              /* a step in front, fanned out */
@@ -54,7 +54,38 @@ static void drop_item(LootState *l, int item, int count, const float pos[3], flo
     it->count = (uint8_t)(count > 255 ? 255 : count);
     it->flags = 0;
     it->spot = 0xFF;
+    it->rounds = 0;
+    it->scope = 0;
     l->version++;                                                  /* renderer rebuilds its buffer */
+    return it;
+}
+
+int inv_scope_fits(int weapon_item, int scope_item)
+{
+    const int w = item_weapon_index(weapon_item);
+    if (w < 0 || scope_item < ITEM_SCOPE_RD || scope_item > ITEM_SCOPE_4X) return 0;
+    /* pistols, machine pistol and shotguns: red dot only; SMG: up to 2x; rifles, LMG, marksman, sniper: all */
+    static const uint8_t k_max[ITEM_WEAPON_COUNT] = { 1, 1, 2, 1, 3, 3, 3, 3, 1, 1, 3 };
+    return scope_item - ITEM_SCOPE_RD + 1 <= k_max[w];
+}
+
+/* The best sight in the bag that fits weapon w (4x > 2x > red dot), or 0. */
+static int best_bag_scope(const Inventory *v, int w)
+{
+    for (int s = ITEM_SCOPE_4X; s >= ITEM_SCOPE_RD; --s)
+        if (v->count[s] && inv_scope_fits(w, s)) return s;
+    return 0;
+}
+
+int inv_fit_scope(Inventory *v, int scope_item)
+{
+    if (v->active == INV_NO_SLOT || !v->count[scope_item]) return 0;
+    const int s = v->active;
+    if (!inv_scope_fits(v->weapon[s], scope_item)) return 0;
+    v->count[scope_item]--;
+    if (v->scope[s]) v->count[v->scope[s]]++;                     /* the old one back into the bag */
+    v->scope[s] = (uint8_t)scope_item;
+    return 1;
 }
 
 static void take(LootState *l, int idx)
@@ -73,15 +104,38 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
     switch (d->kind) {
     case IK_WEAPON: {
         int s = v->weapon[0] == ITEM_NONE ? 0 : (v->weapon[1] == ITEM_NONE ? 1 : -1);
+        const uint8_t rounds = it->rounds, scope = it->scope;
         if (s < 0) {                                               /* both full: swap the one in hand */
             s = v->active != INV_NO_SLOT ? v->active : 0;
             take(l, idx);
-            drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+            LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+            if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }   /* the gun keeps its magazine and sight */
         } else {
             take(l, idx);
         }
         v->weapon[s] = (uint8_t)item;
+        v->mag[s] = rounds;
+        v->scope[s] = scope;
+        if (!scope) {                                              /* fit the best sight from the bag */
+            const int b = best_bag_scope(v, item);
+            if (b) { v->count[b]--; v->scope[s] = (uint8_t)b; }
+        }
         if (v->active == INV_NO_SLOT) v->active = (uint8_t)s;     /* empty hands: take it in hand */
+        return PICK_ALL;
+    }
+    case IK_SCOPE: {                                               /* onto a gun without one, else into the bag */
+        const int a0 = v->active != INV_NO_SLOT ? v->active : 0;
+        for (int k = 0; k < 2; ++k) {
+            const int s = k ? a0 ^ 1 : a0;
+            if (v->weapon[s] && !v->scope[s] && inv_scope_fits(v->weapon[s], item)) {
+                take(l, idx);
+                v->scope[s] = (uint8_t)item;
+                return PICK_ALL;
+            }
+        }
+        if (inv_room_for(v, item, 1) < 1) return PICK_FULL;
+        take(l, idx);
+        v->count[item]++;
         return PICK_ALL;
     }
     case IK_HELMET: case IK_VEST: case IK_PACK: {
@@ -106,8 +160,11 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
 void inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg)
 {
     if (s < 0 || s > 1 || v->weapon[s] == ITEM_NONE) return;
-    drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+    LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
+    if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }       /* the gun keeps its magazine and sight */
     v->weapon[s] = ITEM_NONE;
+    v->mag[s] = 0;
+    v->scope[s] = 0;
     if (v->active == s) v->active = v->weapon[s ^ 1] ? (uint8_t)(s ^ 1) : INV_NO_SLOT;
 }
 
@@ -208,6 +265,26 @@ int inventory_selftest(void)
     f += expect(inv_capacity(&v) == INV_CAP_L2 && inv_room_for(&v, ITEM_BANDAGE, 5) == 5, "backpack L2: capacity 200");
     inv_drop_weapon(&v, l, 0, pos, 0.0f);
     f += expect(v.weapon[0] == ITEM_NONE && v.active == 1, "dropping the weapon in hand switches to the other");
+    /* M22: sights and magazines travel with the gun; a sight goes onto a gun without one. */
+    {
+        Inventory wv;
+        inv_reset(&wv);
+        const int ri = put(l, ITEM_RIFLE, 1), sci = put(l, ITEM_SCOPE_4X, 1), sgi = put(l, ITEM_SCOPE_2X, 1);
+        inv_pickup(&wv, l, ri, pos, 0.0f);
+        inv_pickup(&wv, l, sci, pos, 0.0f);
+        f += expect(wv.scope[0] == ITEM_SCOPE_4X, "4x scope fits onto the rifle in hand");
+        inv_pickup(&wv, l, sgi, pos, 0.0f);
+        f += expect(wv.count[ITEM_SCOPE_2X] == 1, "second sight goes into the bag");
+        f += expect(inv_fit_scope(&wv, ITEM_SCOPE_2X) && wv.scope[0] == ITEM_SCOPE_2X && wv.count[ITEM_SCOPE_4X] == 1,
+                    "FIT swaps the sight on the gun (old one into the bag)");
+        f += expect(!inv_scope_fits(ITEM_SHOTGUN, ITEM_SCOPE_4X) && inv_scope_fits(ITEM_SHOTGUN, ITEM_SCOPE_RD),
+                    "shotguns take a red dot only");
+        wv.mag[0] = 17;
+        const int before = l->n;
+        inv_drop_weapon(&wv, l, 0, pos, 0.0f);
+        f += expect(l->n == before + 1 && l->items[before].rounds == 17 && l->items[before].scope == ITEM_SCOPE_2X,
+                    "a dropped gun keeps its magazine and sight");
+    }
     LOGI("inventory selftest: %d failure(s)", f);
     return f;
 }

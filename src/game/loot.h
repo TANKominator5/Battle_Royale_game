@@ -19,6 +19,7 @@ typedef struct LootItem {
     float   x, y, z;            /* resting point, metres */
     float   yaw_deg;            /* how it lies on the floor */
     uint8_t item, count, flags, spot;
+    uint8_t rounds, scope;      /* weapons (M22): rounds in the magazine, fitted sight (ITEM_SCOPE_* or 0) */
 } LootItem;
 
 typedef struct LootState {
@@ -27,7 +28,7 @@ typedef struct LootState {
     uint32_t version;           /* bumped when items are added (the renderer rebuilds its buffer) */
     uint32_t take_seq;          /* pickups so far; the last LOOT_TAKE_Q indices are in take_q */
     uint16_t take_q[LOOT_TAKE_Q];
-    int      per_kind[IK_MED + 1];
+    int      per_kind[IK_SCOPE + 1];
     LootItem items[GAME_MAX_LOOT];
 } LootState;
 

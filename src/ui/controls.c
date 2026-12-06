@@ -35,7 +35,7 @@ void controls_init(Controls *c, int show_dev)
     c->stick.base_x = c->stick.knob_x = CTRL_JOY_X;
     c->stick.base_y = c->stick.knob_y = CTRL_JOY_Y;
     CIRCLE(&c->btn[BTN_FIRE],   "FIRE",   CTRL_FIRE);
-    CIRCLE(&c->btn[BTN_ADS],    "ADS",    CTRL_ADS);
+    CIRCLE(&c->btn[BTN_ADS],    "SCOPE",    CTRL_ADS);
     CIRCLE(&c->btn[BTN_RELOAD], "R",      CTRL_RELOAD);
     CIRCLE(&c->btn[BTN_JUMP],   "JUMP",   CTRL_JUMP);
     CIRCLE(&c->btn[BTN_MED],    "MED",    CTRL_MED);

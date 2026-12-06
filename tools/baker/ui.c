@@ -219,6 +219,22 @@ int ui_write(const char *path)
         le_wr16(e + 0, (uint16_t)ix); le_wr16(e + 2, (uint16_t)iy);
         le_wr16(e + 4, (uint16_t)UI_ICON_W); le_wr16(e + 6, (uint16_t)UI_ICON_H);
     }
+    /* M22 sight quarters (circle centre = bottom-right corner of each square). */
+    for (int j = 0; j < UI_QUARTER_S; ++j)
+        for (int i = 0; i < UI_QUARTER_S; ++i) {
+            const double S = (double)UI_QUARTER_S;
+            const double d = sqrt((S - (i + 0.5)) * (S - (i + 0.5)) + (S - (j + 0.5)) * (S - (j + 0.5)));
+            double m = (d - (S - 2.0)) / 1.5;                /* outside: opaque */
+            m = m < 0.0 ? 0.0 : (m > 1.0 ? 1.0 : m);
+            const double r0 = S * 0.90, r1 = S - 2.0;        /* ring */
+            double r = (d - r0 + 1.0) < (r1 - d + 1.0) ? (d - r0 + 1.0) : (r1 - d + 1.0);
+            r = r < 0.0 ? 0.0 : (r > 1.0 ? 1.0 : r);
+            uint8_t *t = atlas + ((size_t)(UI_MASK_Y + j) * UI_ATLAS_W + (size_t)(UI_MASK_X + i)) * 2;
+            t[0] = 255; t[1] = (uint8_t)(m * 255.0 + 0.5);
+            t = atlas + ((size_t)(UI_RING_Y + j) * UI_ATLAS_W + (size_t)(UI_RING_X + i)) * 2;
+            t[0] = 255; t[1] = (uint8_t)(r * 255.0 + 0.5);
+        }
+    _Static_assert(UI_ICON_Y + 3 * (UI_ICON_H + 2) <= UI_MASK_Y, "icons overlap the sight quarters");
     const OutSection sec[3] = {
         { UISEC_ATLAS, 1, UI_ATLAS_W, sizeof atlas, atlas },
         { UISEC_GLYPHS, UI_GLYPH_COUNT, UI_GLYPH_SIZE, sizeof glyphs, glyphs },

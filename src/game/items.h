@@ -1,7 +1,7 @@
 /*
  * Survive Royale - item table and per-match loot roll (M16, PLAN.md section 7).
- * 26 item types: 11 weapons (own invented names), 3 ammo, helmet / vest /
- * backpack L1-L3, 3 meds. Pure data + a deterministic roll; no allocation.
+ * 29 item types: 11 weapons (own invented names), 3 ammo, helmet / vest /
+ * backpack L1-L3, 3 meds, 3 sights (red dot, 2x, 4x; M22). Pure data + a deterministic roll; no allocation.
  */
 #ifndef SR_ITEMS_H
 #define SR_ITEMS_H
@@ -18,10 +18,11 @@ typedef enum ItemId {
     ITEM_VEST1, ITEM_VEST2, ITEM_VEST3,
     ITEM_PACK1, ITEM_PACK2, ITEM_PACK3,
     ITEM_BANDAGE, ITEM_FIRSTAID, ITEM_HEALTHSHOT,
+    ITEM_SCOPE_RD, ITEM_SCOPE_2X, ITEM_SCOPE_4X,         /* M22: sights (user); every gun has iron sights */
     ITEM_COUNT
 } ItemId;
 
-typedef enum ItemKind { IK_NONE = 0, IK_WEAPON, IK_AMMO, IK_HELMET, IK_VEST, IK_PACK, IK_MED } ItemKind;
+typedef enum ItemKind { IK_NONE = 0, IK_WEAPON, IK_AMMO, IK_HELMET, IK_VEST, IK_PACK, IK_MED, IK_SCOPE } ItemKind;
 
 typedef struct ItemDef {
     const char *name;

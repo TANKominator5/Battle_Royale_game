@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m21d"
+#define GAME_VERSION  "0.0.1-m22"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -167,6 +167,29 @@
 #define CAM_HIDE_PLAYER_M        0.8f   /* hide the character when the camera is this close to its head */
 #define PLAYER_RADIUS_M          0.35f  /* collision cylinder (M12) */
 #define PLAYER_HEIGHT_M          1.80f
+#define LOOT_SCOPE_PCT           18     /* M22: share of weapon spots that hold a sight instead */
+/* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
+#define SCOPE_IN_S               0.14f  /* raising / lowering the sight */
+#define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */
+#define SCOPE_EYE_Y_M            1.58f  /* eye height through the sight (standing) */
+#define SCOPE_EYE_CROUCH_M       0.45f  /* ... lower when crouched */
+#define SPREAD_MOVING_MUL        1.5f
+#define SPREAD_AIR_MUL           2.5f
+#define SPREAD_CROUCH_MUL        0.8f
+#define BLOOM_PER_SHOT           0.12f  /* x hip spread */
+#define BLOOM_MAX                0.8f
+#define BLOOM_DECAY              4.0f   /* 1/s */
+#define RECOIL_RECOVER_DELAY     0.12f  /* s after the last shot */
+#define RECOIL_CROUCH_MUL        0.8f
+#define BURST_RESET_S            0.30f
+#define PUNCH_DECAY              14.0f  /* 1/s */
+#define SHOT_RANGE_M             400.0f /* hitscan ray length */
+#define FX_FLASH_S               0.05f
+#define FX_TRACER_MPS            380.0f
+#define FX_TRACER_LEN_M          7.0f
+#define FX_TRACER_PX_W           0.0030f /* half-width per metre of distance (about 2 pixels wide) */
+#define FX_PUFF_S                0.35f
+#define FX_PUFF_R                0.16f
 #define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
 /* Window vault (user after M21c): JUMP next to a window climbs through it. */
 #define VAULT_S                  0.75f  /* duration */

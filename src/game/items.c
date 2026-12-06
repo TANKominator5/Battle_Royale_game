@@ -1,6 +1,7 @@
 /* Survive Royale - item table and loot roll (see items.h). */
 #include "game/items.h"
 
+#include "config.h"
 #include "mapfile.h"
 
 /*                                   name             kind       lvl ammo              stack min max weight */
@@ -32,6 +33,9 @@ const ItemDef k_items[ITEM_COUNT] = {
     [ITEM_BANDAGE]     = { "Bandage",        IK_MED,    0, 0,                 20,  3,  5,  2.0f },
     [ITEM_FIRSTAID]    = { "First-aid kit",  IK_MED,    0, 0,                 5,   1,  1,  10.0f },
     [ITEM_HEALTHSHOT]  = { "Health shot",    IK_MED,    0, 0,                 5,   1,  1,  6.0f },
+    [ITEM_SCOPE_RD]    = { "Red dot sight",  IK_SCOPE,  1, 0,                 5,   1,  1,  1.0f },
+    [ITEM_SCOPE_2X]    = { "2x scope",       IK_SCOPE,  2, 0,                 5,   1,  1,  1.0f },
+    [ITEM_SCOPE_4X]    = { "4x scope",       IK_SCOPE,  3, 0,                 5,   1,  1,  1.0f },
 };
 
 const char *item_label(int item)
@@ -42,6 +46,7 @@ const char *item_label(int item)
         "HELMET L1", "HELMET L2", "HELMET L3", "VEST L1", "VEST L2", "VEST L3",
         "BACKPACK L1", "BACKPACK L2", "BACKPACK L3",
         "BANDAGE", "FIRST AID", "HEALTH SHOT",
+        "RED DOT", "2X SCOPE", "4X SCOPE",
     };
     return item > 0 && item < ITEM_COUNT ? k_label[item] : "";
 }
@@ -83,6 +88,10 @@ int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count)
             {  0,  0,  5,  5, 20, 15, 15, 10,  5,  0, 25 },     /* tier 3: marksman, machine gun, sniper */
         };
         item = ITEM_WEAPON_FIRST + pick(rng, w[t], ITEM_WEAPON_COUNT);
+        if ((int)(next(rng) % 100u) < LOOT_SCOPE_PCT) {   /* M22: some weapon spots hold a sight instead */
+            static const uint8_t ws[3][3] = { { 75, 25, 0 }, { 45, 40, 15 }, { 25, 40, 35 } };   /* red dot, 2x, 4x */
+            item = ITEM_SCOPE_RD + pick(rng, ws[t], 3);
+        }
         break;
     }
     case MAP_LOOT_CAT_ARMOUR: {                           /* helmet / vest / backpack, level by tier */

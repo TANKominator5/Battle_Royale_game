@@ -601,7 +601,7 @@ Each milestone is one session and one commit, pushed to `origin/main`, with the 
 | M19 | final controls, thumb zones, inventory panel. **2-touch rule:** every action works with ≤ 2 fingers (left = move, right = look/fire; FIRE look-drags; ADS and other actions are taps; sprint = **sprint lock**: push the fixed stick forward onto the LOCK target and release; touching the stick ends it (user, after M14b), not a held button) | 900 | targets ≥ 64 px; 57 | ergonomics |
 | M20 | start screen, helicopter, flight path, Jump, auto-eject, flight checks; **high-altitude view budget** (LOD1-only terrain, larger draw cap; M7 found 25 visible chunks at 86 m) | 900 | 57 in flight | jump timing |
 | M21 | freefall, parachute, landing, camera — **VC4** | 800 | 57; no frame > 50 ms | screenshot |
-| M22 | 5 weapons, hitscan, fire rate, spread, recoil, reload, ADS, flash, tracer | 1,300 | full-auto: 57; ≤ 0.2 ms | weapon feel |
+| M22 | 11 weapons, hitscan, fire rate, spread, per-gun recoil, reload, SCOPE (iron / red dot / 2x / 4x), flash, tracer | 1,300 | full-auto: 57; ≤ 0.2 ms | weapon feel |
 | M23 | damage, armour, hit marker, damage direction, meds, death | 1,000 | no FPS change; 0 mallocs | heal rules |
 | M24 | bot pool, landing points + checks, spawn, render, steering, LAND/LOOT/ROAM | 1,300 | 20 bots: 57; AI ≤ 1.5 ms; PSS ≤ 70 MB | bots not stuck |
 | M25 | perception, INVESTIGATE/CHASE/ATTACK/FLEE, shooting, death + drop, bot vs bot | 1,300 | 4 fighting: 57 (1% ≥ 45); perception ≤ 0.6 ms | fair fights |
@@ -695,4 +695,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M21b | **done** | roofs and walls solid in the descent (flat roofs walkable, gable roofs slide you off), ram-air parachute (248 tris, 7 cells, 16 lines), PARACHUTE button to open early | `M21b: descent collision, ram-air parachute, open early` |
 | M21c | **done** | landing transition: the camera eases in from the parachute view to the shoulder view (1.4 s) and tilts up; the canopy collapses ahead | `M21c: gradual landing transition` |
 | M21d | **done** | window vault (JUMP reads VAULT next to a window), more detailed loot models | `M21d: window vault, better loot models` |
-| M22–M32 | pending | | |
+| M22 | **done** | 11 guns with own fire mode, spread and recoil; hitscan; reload; SCOPE button (no over-the-shoulder ADS) with iron sights on every gun and red dot / 2x / 4x sights as loot; gun model in hand; flash, tracers, impact puffs; full-auto 57.4 FPS | `M22: weapons, sights, recoil` |
+| M23–M32 | pending | | |

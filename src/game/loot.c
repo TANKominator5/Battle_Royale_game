@@ -23,6 +23,9 @@ void loot_spawn(LootState *l, const World *w, uint32_t match_seed)
         it->item = (uint8_t)item;
         it->count = count;
         it->spot = (uint8_t)i;
+        it->flags = 0;
+        it->rounds = 0;                                  /* guns are found empty (M22) */
+        it->scope = 0;
         l->per_kind[k_items[item].kind]++;
         /* A weapon comes with one stack of its ammo lying next to it. */
         if (k_items[item].kind == IK_WEAPON && l->n < GAME_MAX_LOOT) {

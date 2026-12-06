@@ -19,6 +19,8 @@
 
 typedef struct Inventory {
     uint8_t  weapon[2];          /* ITEM_* or ITEM_NONE */
+    uint8_t  mag[2];             /* M22: rounds loaded in each weapon */
+    uint8_t  scope[2];           /* M22: fitted sight (ITEM_SCOPE_*) or 0 = iron sights */
     uint8_t  active;             /* 0 / 1, or INV_NO_SLOT = empty hands */
     uint8_t  helmet, vest, pack; /* worn ITEM_* or ITEM_NONE */
     uint16_t count[ITEM_COUNT];  /* stacked ammo and meds */
@@ -44,6 +46,12 @@ void  inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], flo
 int   inv_drop_gear(Inventory *v, LootState *l, int kind, const float pos[3], float yaw_deg);
 /* Drops the whole stack of an ammo / med item (in ground stacks of <= 255). */
 int   inv_drop_stack(Inventory *v, LootState *l, int item, const float pos[3], float yaw_deg);
+
+/* M22 sights. Fits a sight from the bag on the weapon in hand (the one it
+ * replaces goes back into the bag). Returns 1 if fitted. */
+int   inv_fit_scope(Inventory *v, int scope_item);
+/* 1 if weapon item w can take the sight. */
+int   inv_scope_fits(int weapon_item, int scope_item);
 
 /* Nearest item within reach on the player's floor, preferring what lies in
  * front (fx, fz = facing). -1 if none. */
