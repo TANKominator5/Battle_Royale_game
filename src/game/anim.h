@@ -40,6 +40,8 @@ typedef struct AnimState {
     float   open;           /* canopy deployment 0..1 (Descent.open) */
     float   calm;           /* 1 high up .. 0 at touchdown: swings fade out */
     float   ff_t, ch_t;     /* seconds in freefall / under the canopy */
+    float   vu, vw;         /* window vault: progress 0..1 (kept while blending out) and pose weight */
+    float   vh[2];          /* window vault: hand hold on the sill (forward, up from the feet), m */
 } AnimState;
 
 typedef struct AnimInput {
@@ -55,6 +57,8 @@ typedef struct AnimInput {
     float   steer_f, steer_s;   /* descent stick: forward (+) / back (-), right (+) / left (-), -1..1 */
     float   chute_open;     /* canopy deployment 0..1 */
     float   drop_h;         /* height above the ground in the descent, m */
+    float   vault;          /* window vault progress 0..1 (0 = not vaulting); view_yaw = the climb direction */
+    float   vault_hand[2];  /* the sill edge to plant the hands on: forward, up from the feet, m */
 } AnimInput;
 
 enum { ANIM_HEAL_NONE = 0, ANIM_HEAL_BANDAGE, ANIM_HEAL_FIRSTAID, ANIM_HEAL_SHOT };

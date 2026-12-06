@@ -32,11 +32,21 @@ typedef struct Player {
     uint8_t  vaulting;             /* climbing through a window (user after M21c) */
     float    impact;               /* M23: falling speed at the last landing (m/s), read and cleared by the caller */
     float    vault_t;
-    float    vault_from[3], vault_to[3];
+    float    vault_from[3], vault_to[3];   /* start; landing point (y = floor or ground beyond) */
+    float    vault_sill, vault_top;        /* the window opening */
+    float    vault_nx, vault_nz;           /* unit climb direction */
+    float    vault_yaw;                    /* body facing while vaulting, degrees (0 = -Z) */
+    float    vault_key[3];                 /* distance along the climb: feet over the sill, drop starts, hand hold */
+    int      vault_pane;                   /* the window's pane collider (camera passes through it) */
+    uint8_t  vault_long;                   /* upper floor: the vault ends falling */
 } Player;
 
 /* 1 if JUMP would vault through a window now (the button reads VAULT). */
 int  player_can_vault(const Player *p, const World *w, float yaw_deg);
+/* Vault progress 0..1 (0 when not vaulting). */
+float player_vault_u(const Player *p);
+/* Where the hands go on the sill: forward (along the climb) and up from the feet, metres. */
+void  player_vault_hand(const Player *p, float out[2]);
 
 #define DOOR_SPEED_DEG   300.0f  /* swing speed */
 #define DOOR_REACH_M     1.8f    /* OPEN button appears within this distance */

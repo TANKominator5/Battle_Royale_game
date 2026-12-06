@@ -48,12 +48,19 @@ void collider_mark_roof(Collider *c);
  * horizontal downhill direction (dx, dz) - a falling player slides off. */
 int  collide_gable_roof(const World *w, float x, float z, float *top, float *dx, float *dz);
 
-/* Window vault (user after M21c). A window is its baked camera-only pane
- * (MAP_COLL_CAMERA alone, owned by a building). Finds one the character at
- * feet (x, feet_y, z) facing yaw_deg can climb through: sill within reach,
- * opening tall and wide enough, the pane close ahead. Fills the landing
- * point beyond it (to) and the sill height. Returns 1 if found. */
-int  collide_find_window(const World *w, float x, float feet_y, float z, float yaw_deg, float to[3], float *sill);
+/* Window vault (user after M21c, reworked after M31). A window is its baked
+ * camera-only pane (MAP_COLL_CAMERA alone, owned by a building). Finds one
+ * the character at feet (x, feet_y, z) facing yaw_deg can climb through:
+ * sill within reach, opening tall and wide enough, the pane close ahead
+ * (searched in every grid cell the reach touches), the way over the sill
+ * free and room to stand on the floor or ground beyond. */
+typedef struct WindowHit {
+    float to[3];                 /* landing point: x, ground/floor height beyond, z */
+    float sill, top;             /* opening bottom and top */
+    float nx, nz;                /* unit direction of the climb (across the wall) */
+    int   pane;                  /* collider index of the pane */
+} WindowHit;
+int  collide_find_window(const World *w, float x, float feet_y, float z, float yaw_deg, WindowHit *out);
 
 /* Pushes a character cylinder out of MOVE colliders. Returns 1 if moved. */
 int  collide_resolve(const World *w, float *x, float *z, float feet_y, float height, float radius);

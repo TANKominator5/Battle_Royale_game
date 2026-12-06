@@ -188,6 +188,10 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     if (in->heal) s->heal_t += dt;
     s->hl = approach(s->hl, in->heal ? 1.0f : 0.0f, 6.0f, dt);
     if (s->hl <= 0.0f) s->heal_kind = ANIM_HEAL_NONE;
+    /* Window vault (after M31): the pose follows the climb; landing on the far side flexes the knees. */
+    if (in->vault <= 0.0f && s->vw > 0.99f && s->vu > 0.99f && in->on_ground) s->land = 0.6f;
+    if (in->vault > 0.0f) { s->vu = in->vault; s->vh[0] = in->vault_hand[0]; s->vh[1] = in->vault_hand[1]; }
+    s->vw = approach(s->vw, in->vault > 0.0f ? 1.0f : 0.0f, in->vault > 0.0f ? 16.0f : 6.0f, dt);
     drop_step(s, in, wrap180(s->body_yaw - yaw0), dt);
 }
 
@@ -238,6 +242,95 @@ static void heal_pose(const AnimState *s, float (*r)[3], AnimPose *o)
     for (int p = 0; p < ACT_PART_COUNT; ++p)
         if (use[p]) for (int k = 0; k < 3; ++k) r[p][k] = lerpf(r[p][k], set[p][k], a);
     if (a > 0.5f) o->hidden |= 1u << ACT_RIFLE;              /* the gun is put away while healing */
+}
+
+/* Window vault (reworked after M31), keyed on the climb progress. game.c moves the body
+ * (feet off the ground at VAULT_PLANT_U, over the sill at VAULT_UP_U, drop from VAULT_DROP_U);
+ * the pose follows: hands planted on the sill (two-bone reach to the point game.c gives),
+ * a squat and a hop with the knees tucked to the chest, bent forward under the lintel while
+ * the legs swing through, then the legs reach down for the landing. The hips sit so the
+ * lower foot is on the moving feet point. Angles in degrees: lean = the whole body forward
+ * about the hips, th = thigh from vertical in the world (+ = knee forward), sh = knee bend,
+ * ua/fa = free arm (upper arm from hanging in the world, elbow bend), plant = hands on the
+ * sill; uaG/faG/yawG = the right arm carrying the gun across the body, muzzle off the wall. */
+typedef struct VaultKey {
+    float u, lean, chest, thL, shL, thR, shR, hip, ua, fa, plant, uaG, faG, yawG;
+} VaultKey;
+/* hip: highest the hips go above the feet point (the legs may hang below it beyond the wall). */
+static const VaultKey k_vault[] = {
+    /*  u              lean chest  thL   shL   thR   shR   hip     ua   fa  plant  uaG  faG yawG */
+    { 0.00f,             4,   0,    0,    0,    0,    0,  2.0f,    0,  10,  0.0f,   5,  60,  35 },
+    { VAULT_PLANT_U,    28,   6,   35,  -68,   24,  -52,  2.0f,   40,  30,  1.0f,  35,  80,  70 },  /* hands on the sill, squat */
+    { VAULT_UP_U,       68,  12,  110, -150,  100, -140,  2.0f,   20,  20,  1.0f,  10,  85,  80 },  /* knees tucked up */
+    { 0.43f,            62,  10,   80,  -30,   70,  -25,  2.0f,   30,  40,  0.0f,  10,  85,  80 },  /* legs shoot through */
+    { VAULT_DROP_U,     40,   6,   64,  -66,   54,  -56,  0.45f,  25,  35,  0.0f,   5,  80,  70 },  /* off the sill */
+    { 0.70f,            24,   4,   50,  -64,   40,  -52,  0.6f,   20,  35,  0.0f,   5,  75,  60 },  /* dropping */
+    { 0.87f,            12,   2,   24,  -30,   16,  -24,  0.95f,  12,  30,  0.0f,   5,  70,  50 },  /* legs reach for the floor */
+    { 1.00f,            16,   4,   48,  -86,   42,  -80,  2.0f,   14,  35,  0.0f,   5,  60,  35 },  /* landing crouch */
+};
+
+/* Two-bone reach in the body's side plane: upper arm angle in the world (from hanging,
+ * + forward) and elbow bend that put the hand on (tf, ty) from the shoulder (sf, sy). */
+static void reach2(float sf, float sy, float tf, float ty, float *ua, float *fa)
+{
+    const float a = ANIM_SK_UARM_M, b = ANIM_SK_FARM_M, df = tf - sf, dy = ty - sy;
+    float d = sqrtf(df * df + dy * dy);
+    d = clampf(d, 0.05f, a + b - 0.005f);
+    const float cb = clampf((d * d - a * a - b * b) / (2.0f * a * b), -1.0f, 1.0f), bend = acosf(cb);
+    const float phi = atan2f(b * sinf(bend), a + b * cb);
+    *ua = (atan2f(df, -dy) - phi) / DEG;
+    *fa = bend / DEG;
+}
+
+static void vault_pose(const AnimState *s, int armed, float (*r)[3], AnimPose *o)
+{
+    const int nk = (int)(sizeof k_vault / sizeof k_vault[0]);
+    int k = 0;
+    while (k < nk - 2 && s->vu > k_vault[k + 1].u) ++k;
+    const VaultKey *ka = &k_vault[k], *kb = &k_vault[k + 1];
+    const float t = clamp01((s->vu - ka->u) / (kb->u - ka->u)), e = 0.5f - 0.5f * cosf(t * 3.14159265f);
+    VaultKey v;
+    const float *pa = &ka->u, *pb = &kb->u;
+    float *pv = &v.u;
+    for (int i = 0; i < (int)(sizeof(VaultKey) / sizeof(float)); ++i) pv[i] = lerpf(pa[i], pb[i], e);
+    const float w = s->vw, body = v.lean + v.chest;       /* the arms hang from the leaning chest */
+    /* Hips: the lower foot on the feet point. */
+    const float extL = ANIM_SK_THIGH_M * cosf(v.thL * DEG) + ANIM_SK_SHIN_M * cosf((v.thL + v.shL) * DEG);
+    const float extR = ANIM_SK_THIGH_M * cosf(v.thR * DEG) + ANIM_SK_SHIN_M * cosf((v.thR + v.shR) * DEG);
+    float ext = extL > extR ? extL : extR;
+    if (ext > v.hip) ext = v.hip;
+    const float up = ext - ANIM_SK_HIP_Y;
+    /* Shoulder in the side plane (forward, up from the feet point) for the hand reach. */
+    const float pvy = ANIM_SK_PELVIS_Y + up, l = v.lean * DEG, bd = body * DEG;
+    const float cf = (ANIM_SK_CHEST_Y - ANIM_SK_PELVIS_Y) * sinf(l), cy = pvy + (ANIM_SK_CHEST_Y - ANIM_SK_PELVIS_Y) * cosf(l);
+    const float sf = cf + (ANIM_SK_SHOULDER_Y - ANIM_SK_CHEST_Y) * sinf(bd), sy = cy + (ANIM_SK_SHOULDER_Y - ANIM_SK_CHEST_Y) * cosf(bd);
+    float ua = v.ua, fa = v.fa;
+    if (v.plant > 0.0f) {
+        float pu, pf;
+        reach2(sf, sy, s->vh[0], s->vh[1], &pu, &pf);
+        ua = lerpf(ua, pu, v.plant);
+        fa = lerpf(fa, pf, v.plant);
+    }
+    r[ACT_PELVIS][0] = lerpf(r[ACT_PELVIS][0], 0.0f, w);
+    r[ACT_PELVIS][1] = lerpf(r[ACT_PELVIS][1], -v.lean, w);
+    r[ACT_CHEST][0] = lerpf(r[ACT_CHEST][0], 0.0f, w);
+    r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -v.chest, w);
+    r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], 0.65f * body, w);             /* eyes on the way ahead */
+    r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], v.thL + v.lean, w);   r[ACT_THIGH_L][2] = lerpf(r[ACT_THIGH_L][2], 0.0f, w);
+    r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], v.thR + v.lean, w);   r[ACT_THIGH_R][2] = lerpf(r[ACT_THIGH_R][2], 0.0f, w);
+    r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], v.shL, w);
+    r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], v.shR, w);
+    r[ACT_UARM_L][0] = lerpf(r[ACT_UARM_L][0], 0.0f, w);
+    r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], ua + body, w);
+    r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -10.0f, w);
+    r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, w);
+    r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], fa, w);
+    r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, w);
+    r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], (armed ? v.uaG : ua) + body, w);
+    r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], 10.0f, w);
+    r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], armed ? v.yawG : 0.0f, w);
+    r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], armed ? v.faG : fa, w);
+    o->root_y = lerpf(o->root_y, up, w);
 }
 
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
@@ -317,6 +410,7 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
     }
     r[ACT_HEAD][1] = aim_pitch * 0.5f * s->aim - r[ACT_CHEST][1] * 0.5f;
     if (s->hl > 0.0f) heal_pose(s, r, o);
+    if (s->vw > 0.0f) vault_pose(s, armed, r, o);
     /* M21 freefall: belly down (the renderer tilts the body), arms and legs spread, head up. */
     /* Freefall (reference video): belly to earth in the box position - upper arms out at
      * shoulder height, elbows bent so the hands are up by the head, knees bent with the

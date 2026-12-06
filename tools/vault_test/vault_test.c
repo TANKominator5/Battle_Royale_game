@@ -1,0 +1,709 @@
+/* Survive Royale - host window-vault sweep (never part of the APK).
+ *
+ * Loads the locked assets/map.bin with the game's own loader (src/world/map.c)
+ * through a file-backed shim of the Android asset API, then for every window
+ * pane of every building and both of its sides: stands the player in front,
+ * walks into the window with the real player_step, asks player_can_vault,
+ * runs the vault to the end and classifies where the player ended up.
+ *
+ *   vault_test.exe <assets dir> [sweep|selftest|pose <out.bmp>] [-v]
+ */
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <android/asset_manager.h>
+#include <android/log.h>
+
+#include "actorsfile.h"
+#include "config.h"
+#include "game/anim.h"
+#include "game/camera.h"
+#include "game/game.h"
+#include "world/collide.h"
+#include "world/map.h"
+
+/* ---- shims ------------------------------------------------------------------- */
+
+struct AAsset { uint8_t *data; long len; };
+static char s_dir[512];
+
+AAsset *AAssetManager_open(AAssetManager *mgr, const char *name, int mode)
+{
+    (void)mgr; (void)mode;
+    char path[700];
+    snprintf(path, sizeof path, "%s/%s", s_dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    const long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    AAsset *a = (AAsset *)calloc(1, sizeof *a);
+    a->data = (uint8_t *)malloc((size_t)n);
+    a->len = n;
+    if (fread(a->data, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(a->data); free(a); return NULL; }
+    fclose(f);
+    return a;
+}
+const void *AAsset_getBuffer(AAsset *a) { return a->data; }
+off_t AAsset_getLength(AAsset *a) { return (off_t)a->len; }
+int AAsset_isAllocated(AAsset *a) { (void)a; return 0; }
+void AAsset_close(AAsset *a) { if (a) { free(a->data); free(a); } }
+
+static int s_verbose, s_cam_pane = -1, s_cam_debug;
+int __android_log_print(int prio, const char *tag, const char *fmt, ...)
+{
+    (void)tag;
+    if (prio < ANDROID_LOG_WARN && !s_verbose && strncmp(fmt, "player selftest", 15) != 0) return 0;
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    putchar('\n');
+    return 0;
+}
+void log_long(const char *prefix, const char *text) { printf("%s %s\n", prefix, text); }
+
+/* ---- helpers ----------------------------------------------------------------- */
+
+static World s_world;
+static GameState s_game;
+static const char *k_type[MAP_HOUSE_TYPES] = { "cottage", "family", "two-storey", "flat", "barn", "shed", "bunker", "tower" };
+
+static float ground_at(const World *w, float x, float y, float z)
+{
+    float g = world_height(w, x, z);
+    const float f = collide_floor_top(w, x, z, y + COLL_STEP_M);
+    return f > g ? f : g;
+}
+
+/* Deepest overlap of a body cylinder (radius r, y0..y1) with MOVE colliders, metres. */
+static float body_overlap(const World *w, float x, float z, float y0, float y1, float r, int *which)
+{
+    float worst = 0.0f;
+    const int cx0 = (int)((x - r) / MAP_GRID_CELL_M), cx1 = (int)((x + r) / MAP_GRID_CELL_M);
+    const int cz0 = (int)((z - r) / MAP_GRID_CELL_M), cz1 = (int)((z + r) / MAP_GRID_CELL_M);
+    for (int cz = cz0; cz <= cz1; ++cz)
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            if (cx < 0 || cz < 0 || cx >= (int)MAP_GRID_COUNT || cz >= (int)MAP_GRID_COUNT) continue;
+            const int cell = cz * (int)MAP_GRID_COUNT + cx;
+            for (uint32_t k = 0; k < w->grid_count[cell]; ++k) {
+                const int i = w->grid_idx[w->grid_first[cell] + k];
+                const Collider *c = &w->colliders[i];
+                if (!(c->flags & MAP_COLL_MOVE) || (w->coll_off && w->coll_off[i])) continue;
+                if (c->y1 <= y0 || c->y0 >= y1) continue;
+                float pen;
+                if (c->type == MAP_COLL_CYL) {
+                    const float dx = x - c->cx, dz = z - c->cz;
+                    pen = c->r + r - sqrtf(dx * dx + dz * dz);
+                } else {
+                    const float qx = x < c->x0 ? c->x0 : (x > c->x1 ? c->x1 : x);
+                    const float qz = z < c->z0 ? c->z0 : (z > c->z1 ? c->z1 : z);
+                    const float dx = x - qx, dz = z - qz;
+                    pen = r - sqrtf(dx * dx + dz * dz);
+                }
+                const float vy = (c->y1 < y1 ? c->y1 : y1) - (c->y0 > y0 ? c->y0 : y0);
+                if (vy < pen) pen = vy;
+                if (pen > worst) { worst = pen; *which = i; }
+            }
+        }
+    return worst;
+}
+
+/* ---- pose pictures: the real vault on a real window, the soldier mesh posed by anim.c ---- */
+
+static AnimSkeleton s_sk;
+static const uint8_t *s_vb, *s_ib;
+static uint32_t s_nv, s_ni;
+
+static int load_actors(void)
+{
+    AAsset *a = AAssetManager_open(NULL, "actors.bin", AASSET_MODE_BUFFER);
+    if (!a) return 0;
+    const uint8_t *d = (const uint8_t *)AAsset_getBuffer(a);
+    const char *err = container_validate(d, (uint32_t)AAsset_getLength(a), ACTORSFILE_MAGIC, ACTORSFILE_VERSION);
+    uint32_t off, size, count, stride;
+    if (err || !container_find_section(d, ACTSEC_SKELETON, &off, &size, &count, &stride)) return 0;
+    for (int p = 0; p < ACT_PART_COUNT; ++p) {
+        const uint8_t *e = d + off + p * ACT_BONE_SIZE;
+        s_sk.pivot[p][0] = (float)(int16_t)le_rd16(e + ABN_PIVOT_X);
+        s_sk.pivot[p][1] = (float)(int16_t)le_rd16(e + ABN_PIVOT_Y);
+        s_sk.pivot[p][2] = (float)(int16_t)le_rd16(e + ABN_PIVOT_Z);
+        s_sk.parent[p] = e[ABN_PARENT];
+        if (s_verbose)
+            printf("part %2d parent %3d pivot %6.3f %6.3f %6.3f m\n", p, s_sk.parent[p], s_sk.pivot[p][0] / ACTORS_MESH_UNITS,
+                   s_sk.pivot[p][1] / ACTORS_MESH_UNITS, s_sk.pivot[p][2] / ACTORS_MESH_UNITS);
+    }
+    s_sk.ready = 1;
+    if (!container_find_section(d, ACTSEC_SOLDIER_L0, &off, &size, &count, &stride)) return 0;
+    s_nv = le_rd32(d + off);
+    s_ni = le_rd32(d + off + 4);
+    s_vb = d + off + 8u;
+    s_ib = s_vb + s_nv * MAP_VERTEX_STRIDE;
+    return 1;                                              /* the asset stays open (host tool) */
+}
+
+/* What main_android.c feeds the animation each sim step (keep in step with it). */
+static void fill_anim_input(AnimInput *ain, const Player *pl, float sdt, float yaw)
+{
+    memset(ain, 0, sizeof *ain);
+    ain->vx = (pl->x - pl->px) / sdt;
+    ain->vz = (pl->z - pl->pz) / sdt;
+    ain->view_yaw = yaw;
+    ain->on_ground = pl->on_ground;
+    ain->face_view = 1;
+    ain->vault = player_vault_u(pl);
+    if (pl->vaulting) { ain->view_yaw = pl->vault_yaw; player_vault_hand(pl, ain->vault_hand); }
+}
+
+/* ---- one vault, traced ---------------------------------------------------------- */
+
+typedef struct Pane { int idx, house, thin_x, upper; float cx, cz, half_t, width, sill, top; } Pane;
+
+typedef struct VaultTrace {
+    int   steps;                 /* sim steps from JUMP to standing */
+    float clip;                  /* body cylinder (r 0.2, tucked) inside other colliders, m */
+    int   clip_c;
+    float pen, gun;              /* posed mesh / gun inside the window's wall, m */
+    int   pen_part;
+    int   cam_wall;              /* steps with the camera inside or within the near plane of a wall */
+    int   cam_hidden;            /* steps with a wall between the camera and the soldier */
+    float cam_jump;              /* largest camera move in one step, m */
+} VaultTrace;
+
+/* Deepest posed-mesh vertex inside the window's wall (outside the opening), metres. */
+static void mesh_wall_pen(const Player *p, const AnimState *as, int armed, const Pane *pn, float nx, float nz,
+                          float *body, int *part_out, float *gun)
+{
+    AnimPose pose;
+    static float bones[ACT_PART_COUNT * 12];
+    anim_pose(as, 0.0f, 0.0f, armed, &pose);
+    anim_bones(&pose, &s_sk, bones);
+    const float by = as->body_yaw * 0.017453293f, fx = sinf(by), fz = -cosf(by);   /* model -z in the world */
+    const float rx = cosf(by), rz = sinf(by);                                       /* model +x in the world */
+    (void)nx; (void)nz;
+    *body = 0.0f; *gun = 0.0f; *part_out = -1;
+    for (uint32_t i = 0; i < s_nv; ++i) {
+        const uint8_t *e = s_vb + i * MAP_VERTEX_STRIDE;
+        const int part = (int16_t)le_rd16(e + 6);
+        const float *B = bones + part * 12;
+        if (B[0] == 0.0f && B[5] == 0.0f && B[10] == 0.0f) continue;
+        const float m[3] = { (float)(int16_t)le_rd16(e), (float)(int16_t)le_rd16(e + 2), (float)(int16_t)le_rd16(e + 4) };
+        float q[3];
+        for (int r = 0; r < 3; ++r) q[r] = (B[r * 4] * m[0] + B[r * 4 + 1] * m[1] + B[r * 4 + 2] * m[2] + B[r * 4 + 3]) / ACTORS_MESH_UNITS;
+        const float wx = p->x + rx * q[0] - fx * q[2], wz = p->z + rz * q[0] - fz * q[2], wy = p->y + q[1];
+        const float along = pn->thin_x ? wx - pn->cx : wz - pn->cz, lat = pn->thin_x ? wz - pn->cz : wx - pn->cx;
+        const float a = fabsf(along);
+        if (a >= pn->half_t || fabsf(lat) > pn->width * 0.5f + 1.0f) continue;
+        float d = pn->half_t - a;
+        const float d2 = wy < pn->sill ? pn->sill - wy : (wy > pn->top ? wy - pn->top
+                                                          : (fabsf(lat) > pn->width * 0.5f ? fabsf(lat) - pn->width * 0.5f : 0.0f));
+        if (d2 < d) d = d2;
+        if (part == ACT_RIFLE) { if (d > *gun) *gun = d; }
+        else if (d > *body) { *body = d; *part_out = part; }
+    }
+}
+
+/* Distance from a point to the nearest CAMERA box other than `skip` (negative inside). */
+static float wall_dist(const World *w, const float c[3], int skip)
+{
+    float best = 9.0f;
+    const int gx = (int)(c[0] / MAP_GRID_CELL_M), gz = (int)(c[2] / MAP_GRID_CELL_M);
+    for (int cz = gz - 1; cz <= gz + 1; ++cz)
+        for (int cx = gx - 1; cx <= gx + 1; ++cx) {
+            if (cx < 0 || cz < 0 || cx >= (int)MAP_GRID_COUNT || cz >= (int)MAP_GRID_COUNT) continue;
+            const int cell = cz * (int)MAP_GRID_COUNT + cx;
+            for (uint32_t k = 0; k < w->grid_count[cell]; ++k) {
+                const int i = w->grid_idx[w->grid_first[cell] + k];
+                const Collider *b = &w->colliders[i];
+                if (i == skip || b->type != MAP_COLL_BOX || !(b->flags & MAP_COLL_CAMERA)) continue;
+                if (b->flags == MAP_COLL_CAMERA) continue;                 /* other window panes: see-through */
+                if (w->coll_off && w->coll_off[i]) continue;
+                const float dx = fmaxf(b->x0 - c[0], c[0] - b->x1), dy = fmaxf(b->y0 - c[1], c[1] - b->y1);
+                const float dz = fmaxf(b->z0 - c[2], c[2] - b->z1);
+                float d;
+                if (dx <= 0.0f && dy <= 0.0f && dz <= 0.0f) d = fmaxf(dx, fmaxf(dy, dz));
+                else { const float ox = fmaxf(dx, 0.0f), oy = fmaxf(dy, 0.0f), oz = fmaxf(dz, 0.0f); d = sqrtf(ox * ox + oy * oy + oz * oz); }
+                if (d < best) best = d;
+            }
+        }
+    return best;
+}
+
+/* JUMP at the window and run to standing, tracing the body, the posed mesh and the camera. */
+static void run_vault(const World *w, const Pane *pn, Player *p, float yaw, float nx, float nz, VaultTrace *tr)
+{
+    memset(tr, 0, sizeof *tr);
+    tr->clip_c = tr->pen_part = -1;
+    s_cam_debug = pn->idx == s_cam_pane;
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.jump_pressed = 1;
+    AnimState as;
+    anim_init(&as, yaw);
+    const float sdt = 1.0f / 60.0f, pitch = -8.0f;
+    float prev[3] = { 0, 0, 0 };
+    int have_prev = 0, after = -1;
+    for (int f = 0; f < 300; ++f) {
+        player_step(p, w, &in, sdt, yaw);
+        in.jump_pressed = 0;
+        AnimInput ain;
+        fill_anim_input(&ain, p, sdt, yaw);
+        anim_step(&as, &ain, sdt);
+        if (p->vaulting) {
+            int cc = -1;
+            const float o = body_overlap(w, p->x, p->z, p->y + 0.1f, p->y + 0.8f, 0.2f, &cc);
+            if (o > tr->clip) { tr->clip = o; tr->clip_c = cc; }
+            float pen, gun;
+            int part;
+            mesh_wall_pen(p, &as, 1, pn, nx, nz, &pen, &part, &gun);
+            if (pen > tr->pen) { tr->pen = pen; tr->pen_part = part; }
+            if (gun > tr->gun) tr->gun = gun;
+        }
+        /* the camera exactly as main_android.c builds it */
+        CameraView cv;
+        const float feet[3] = { p->x, p->y, p->z };
+        camera_third_person(&cv, w, feet, yaw, pitch, 0);
+        if (p->vaulting) camera_vault(&cv, w, p, feet, pitch);
+        const float wd = wall_dist(w, cv.pos, p->vault_pane);
+        if (wd < 0.15f) tr->cam_wall++;               /* the near plane (0.2 m) would cut into it */
+        if (s_cam_debug) {
+            const float al = pn->thin_x ? cv.pos[0] - pn->cx : cv.pos[2] - pn->cz, lt = pn->thin_x ? cv.pos[2] - pn->cz : cv.pos[0] - pn->cx;
+            const float pal = pn->thin_x ? p->x - pn->cx : p->z - pn->cz;
+            printf("  step %3d u %.2f player along %+.2f y-sill %+.2f | cam along %+.2f lat %+.2f y-sill %+.2f wall %.2f\n", f,
+                   player_vault_u(p), pal * -(pn->thin_x ? nx : nz), p->y - pn->sill, al * -(pn->thin_x ? nx : nz), lt,
+                   cv.pos[1] - pn->sill, wd);
+        }
+        {   /* a wall between the camera and the soldier's chest? */
+            const float chest[3] = { p->x, p->y + (p->vaulting ? 0.6f : 1.2f), p->z };
+            float d[3] = { chest[0] - cv.pos[0], chest[1] - cv.pos[1], chest[2] - cv.pos[2] };
+            const float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (len > 0.05f) {
+                for (int k = 0; k < 3; ++k) d[k] /= len;
+                RayHit hit;
+                if (world_raycast(w, cv.pos, d, len, MAP_COLL_CAMERA, 0, &hit) && hit.kind == RAY_HIT_COLLIDER &&
+                    w->colliders[hit.collider].flags != MAP_COLL_CAMERA)
+                    tr->cam_hidden++;
+            }
+        }
+        if (have_prev) {
+            const float dx = cv.pos[0] - prev[0], dy = cv.pos[1] - prev[1], dz = cv.pos[2] - prev[2];
+            const float j = sqrtf(dx * dx + dy * dy + dz * dz);
+            if (j > tr->cam_jump) tr->cam_jump = j;
+        }
+        memcpy(prev, cv.pos, sizeof prev);
+        have_prev = 1;
+        if (after < 0 && !p->vaulting && p->on_ground) { after = f; tr->steps = f + 1; }
+        if (after >= 0 && f >= after + 20) break;             /* the camera settles behind */
+    }
+    if (after < 0) tr->steps = 300;
+}
+
+/* ---- the sweep ---------------------------------------------------------------- */
+
+enum {
+    R_OK, R_OK_LONGDROP, R_NOT_OFFERED, R_WRONG_SIDE, R_IN_COLLIDER, R_FELL_THROUGH, R_NOT_LANDED, R_CLIP,
+    R_CAMERA, R_COUNT
+};
+static const char *k_res[R_COUNT] = { "ok", "ok (long drop)", "NOT OFFERED", "WRONG SIDE", "STUCK IN COLLIDER",
+                                      "FELL THROUGH", "NOT LANDED", "BODY CLIPS WALL", "CAMERA IN WALL" };
+enum { N_UNREACH, N_RISE, N_REACH, N_LATERAL, N_FACING, N_LANDING, N_CELL, N_OTHER, N_COUNT };
+static const char *k_why[N_COUNT] = { "sill out of reach (n/a)", "sill rise", "too far", "off to the side", "facing",
+                                      "landing blocked", "pane not in player's grid cell", "other" };
+
+
+/* Why is this pane not offered at (x, y, z) facing yaw? Mirrors the vault rules. */
+static int diagnose(const World *w, const Pane *pn, float x, float y, float z, float yaw)
+{
+    const float rise = pn->sill - y;
+    if (rise < VAULT_SILL_MIN_M || rise > VAULT_SILL_MAX_M) return N_RISE;
+    const float d = pn->thin_x ? x - pn->cx : z - pn->cz, lat = pn->thin_x ? z - pn->cz : x - pn->cx;
+    if (fabsf(d) > VAULT_REACH_M + pn->half_t) return N_REACH;
+    if (fabsf(lat) > pn->width * 0.5f + 0.15f) return N_LATERAL;
+    const float ya = yaw * 0.017453293f, fx = sinf(ya), fz = -cosf(ya);
+    const float nx = pn->thin_x ? (d > 0 ? -1.0f : 1.0f) : 0.0f, nz = pn->thin_x ? 0.0f : (d > 0 ? -1.0f : 1.0f);
+    if (fx * nx + fz * nz < VAULT_FACING_COS) return N_FACING;
+    const int cell = (int)(z / MAP_GRID_CELL_M) * (int)MAP_GRID_COUNT + (int)(x / MAP_GRID_CELL_M);
+    int in_cell = 0;
+    for (uint32_t k = 0; k < w->grid_count[cell]; ++k)
+        if (w->grid_idx[w->grid_first[cell] + k] == pn->idx) in_cell = 1;
+    if (!in_cell) return N_CELL;
+    return N_LANDING;
+}
+
+typedef struct Stats { int n, res[R_COUNT], why[N_COUNT]; } Stats;
+
+static void run_sweep(int verbose)
+{
+    const World *w = &s_world;
+    static Stats by_type[MAP_HOUSE_TYPES][2][2];    /* [type][upper][from inside] */
+    Stats total;
+    memset(by_type, 0, sizeof by_type);
+    memset(&total, 0, sizeof total);
+    int npanes = 0, nslits = 0, nhigh = 0;
+    float worst_clip = 0.0f, worst_pen = 0.0f, worst_gun = 0.0f, worst_cam = 0.0f;
+    int cam_wall_total = 0, cam_hidden_total = 0;
+    float sum_t = 0.0f;
+    int nt = 0;
+    double grid_ok = 0, grid_n = 0;
+    for (uint32_t i = 0; i < w->ncolliders; ++i) {
+        const Collider *c = &w->colliders[i];
+        if (c->type != MAP_COLL_BOX || c->flags != MAP_COLL_CAMERA || c->owner == MAP_COLL_OWNER_NONE) continue;
+        if (c->owner >= (uint16_t)w->nhouses) continue;
+        Pane pn;
+        pn.idx = (int)i;
+        pn.house = c->owner;
+        const MapHouse *h = &w->houses[pn.house];
+        const float ex = c->x1 - c->x0, ez = c->z1 - c->z0;
+        pn.thin_x = ex < ez;
+        pn.cx = (c->x0 + c->x1) * 0.5f; pn.cz = (c->z0 + c->z1) * 0.5f;
+        pn.half_t = (pn.thin_x ? ex : ez) * 0.5f;
+        pn.width = pn.thin_x ? ez : ex;
+        pn.sill = c->y0; pn.top = c->y1;
+        pn.upper = pn.sill - h->y > 2.5f;
+        ++npanes;
+        if (pn.top - pn.sill < 0.6f) { ++nslits; continue; }            /* bunker firing slit: must stay refused */
+        for (int side = 0; side < 2; ++side) {
+            const float s = side ? -1.0f : 1.0f;
+            const float nx = pn.thin_x ? s : 0.0f, nz = pn.thin_x ? 0.0f : s;   /* towards the standing side */
+            const int inside = ((h->x - pn.cx) * nx + (h->z - pn.cz) * nz) > 0.0f;
+            const float yaw = atan2f(-nx, nz) / 0.017453293f;               /* facing -n, the window */
+            Stats *st = &by_type[h->type][pn.upper][inside];
+            Player p;
+            memset(&p, 0, sizeof p);
+            float sx = pn.cx + nx * (pn.half_t + 1.3f), sz = pn.cz + nz * (pn.half_t + 1.3f);
+            float gy = ground_at(w, sx, pn.sill - 0.3f, sz);
+            int r = -1, why = -1;
+            if (pn.sill - gy > 2.3f || pn.sill - gy < 0.0f) {
+                if (pn.sill - gy > 2.3f && !inside) ++nhigh;
+                why = N_UNREACH;                                         /* upper storey from outside, barn lofts */
+                st->why[why]++; total.why[why]++;
+                if (verbose) printf("pane %5d %-10s %s %s  n/a: sill %.2f m above the ground\n", pn.idx, k_type[h->type],
+                                    pn.upper ? "upper" : "groun", inside ? "in " : "out", pn.sill - gy);
+                continue;
+            }
+            st->n++; total.n++;
+            p.x = p.px = sx; p.z = p.pz = sz; p.y = p.py = gy; p.on_ground = 1;
+            collide_resolve(w, &p.x, &p.z, p.y, PLAYER_HEIGHT_M, PLAYER_RADIUS_M);
+            GameInput in;
+            memset(&in, 0, sizeof in);
+            in.move_y = -1.0f;
+            for (int f = 0; f < 42; ++f) player_step(&p, w, &in, 1.0f / 60.0f, yaw);   /* walk into the window */
+            if (p.y < gy - 0.5f) {                     /* fell into a stairwell on the way: start at the sill */
+                memset(&p, 0, sizeof p);
+                p.x = p.px = pn.cx + nx * (pn.half_t + 0.45f); p.z = p.pz = pn.cz + nz * (pn.half_t + 0.45f);
+                p.y = p.py = gy; p.on_ground = 1;
+                for (int f = 0; f < 20; ++f) player_step(&p, w, &in, 1.0f / 60.0f, yaw);
+            }
+            in.move_y = 0.0f;
+            player_step(&p, w, &in, 1.0f / 60.0f, yaw);
+            /* how robust is the offer around this spot (lateral, yaw, distance)? */
+            for (int a = -2; a <= 2; ++a)
+                for (int l = -2; l <= 2; ++l)
+                    for (int dd = 0; dd < 3; ++dd) {
+                        Player q = p;
+                        q.x += (pn.thin_x ? 0.0f : 1.0f) * l * 0.18f + nx * dd * 0.25f;
+                        q.z += (pn.thin_x ? 1.0f : 0.0f) * l * 0.18f + nz * dd * 0.25f;
+                        grid_ok += player_can_vault(&q, w, yaw + a * 20.0f);
+                        grid_n += 1.0;
+                    }
+            if (!player_can_vault(&p, w, yaw)) {
+                r = R_NOT_OFFERED;
+                why = diagnose(w, &pn, p.x, p.y, p.z, yaw);
+            } else {
+                const float y_start = p.y;
+                VaultTrace tr;
+                run_vault(w, &pn, &p, yaw, nx, nz, &tr);
+                const int f = tr.steps;
+                sum_t += (float)f / 60.0f; ++nt;
+                const float dend = (p.x - pn.cx) * nx + (p.z - pn.cz) * nz;
+                float ex2 = p.x, ez2 = p.z;
+                const int pushed = collide_resolve(w, &ex2, &ez2, p.y, PLAYER_HEIGHT_M, PLAYER_RADIUS_M) &&
+                                   fabsf(ex2 - p.x) + fabsf(ez2 - p.z) > 0.05f;
+                const float gexp = ground_at(w, p.x, pn.sill + 0.1f, p.z);
+                if (!p.on_ground || p.vaulting) r = R_NOT_LANDED;
+                else if (dend > -pn.half_t) r = R_WRONG_SIDE;
+                else if (pushed) r = R_IN_COLLIDER;
+                else if (p.y < gexp - 0.3f) r = R_FELL_THROUGH;
+                else if (tr.clip > 0.12f || tr.pen > 0.15f) r = R_CLIP;
+                else if (tr.cam_wall || tr.cam_hidden > 6) r = R_CAMERA;
+                else r = pn.sill - p.y > 2.0f ? R_OK_LONGDROP : R_OK;
+                if (tr.clip > worst_clip) worst_clip = tr.clip;
+                if (tr.pen > worst_pen) worst_pen = tr.pen;
+                if (tr.gun > worst_gun) worst_gun = tr.gun;
+                if (tr.cam_jump > worst_cam) worst_cam = tr.cam_jump;
+                cam_wall_total += tr.cam_wall;
+                cam_hidden_total += tr.cam_hidden;
+                if (verbose || (r != R_OK && r != R_OK_LONGDROP))
+                    printf("pane %5d %-10s %s %s  %-17s start %.2f %.2f y %.2f -> end %.2f %.2f y %.2f (beyond %.2f) "
+                           "drop %.2f t %.2f | clip %.2f (coll %d) mesh-in-wall %.2f (part %d) gun %.2f | cam: in-wall %d, "
+                           "player-hidden %d steps, max step %.2f m\n",
+                           pn.idx, k_type[h->type], pn.upper ? "upper" : "groun", inside ? "in " : "out", k_res[r], sx, sz,
+                           y_start, p.x, p.z, p.y, -dend, pn.sill - p.y, (float)f / 60.0f, tr.clip, tr.clip_c, tr.pen,
+                           tr.pen_part, tr.gun, tr.cam_wall, tr.cam_hidden, tr.cam_jump);
+            }
+            st->res[r]++; total.res[r]++;
+            if (why >= 0) {
+                st->why[why]++; total.why[why]++;
+                if (verbose || why != N_UNREACH)
+                    printf("pane %5d %-10s %s %s  NOT OFFERED: %-28s at %.2f %.2f y %.2f sill %.2f (rise %.2f) top %.2f w %.2f\n",
+                           pn.idx, k_type[h->type], pn.upper ? "upper" : "groun", inside ? "in " : "out", k_why[why], p.x,
+                           p.z, p.y, pn.sill, pn.sill - p.y, pn.top, pn.width);
+            }
+        }
+    }
+    printf("\n== window panes %d (bunker slits %d skipped: must be refused), high sills seen from outside %d\n", npanes,
+           nslits, nhigh);
+    printf("%-11s %-6s %-4s %5s %5s %5s %6s %6s %6s %6s %6s %6s %5s | not offered: rise reach lat face land cell\n", "type",
+           "floor", "from", "tries", "ok", "okFar", "noOff", "wrong", "inCol", "fell", "air", "clip", "cam");
+    for (int t = 0; t < (int)MAP_HOUSE_TYPES; ++t)
+        for (int u = 0; u < 2; ++u)
+            for (int in = 0; in < 2; ++in) {
+                const Stats *s = &by_type[t][u][in];
+                if (!s->n && !s->why[N_UNREACH]) continue;
+                printf("%-11s %-6s %-4s %5d %5d %5d %6d %6d %6d %6d %6d %6d %5d |   %4d %5d %3d %4d %4d %4d   (n/a %d)\n", k_type[t],
+                       u ? "upper" : "ground", in ? "in" : "out", s->n, s->res[R_OK], s->res[R_OK_LONGDROP],
+                       s->res[R_NOT_OFFERED], s->res[R_WRONG_SIDE], s->res[R_IN_COLLIDER], s->res[R_FELL_THROUGH],
+                       s->res[R_NOT_LANDED], s->res[R_CLIP], s->res[R_CAMERA], s->why[N_RISE], s->why[N_REACH], s->why[N_LATERAL],
+                       s->why[N_FACING], s->why[N_LANDING], s->why[N_CELL], s->why[N_UNREACH]);
+            }
+    printf("TOTAL tries %d: ok %d, ok with a long drop %d, not offered %d, wrong side %d, in collider %d, fell %d, "
+           "not landed %d, clip %d, camera %d\n", total.n, total.res[R_OK], total.res[R_OK_LONGDROP], total.res[R_NOT_OFFERED],
+           total.res[R_WRONG_SIDE], total.res[R_IN_COLLIDER], total.res[R_FELL_THROUGH], total.res[R_NOT_LANDED],
+           total.res[R_CLIP], total.res[R_CAMERA]);
+    printf("not offered by reason: rise %d, reach %d, lateral %d, facing %d, landing %d, cell %d\n", total.why[N_RISE],
+           total.why[N_REACH], total.why[N_LATERAL], total.why[N_FACING], total.why[N_LANDING], total.why[N_CELL]);
+    printf("offer robustness (lateral +-0.36 m, yaw +-40 deg, 0..0.5 m back): %.1f%% offered\n",
+           grid_n > 0 ? 100.0 * grid_ok / grid_n : 0.0);
+    printf("mean vault-to-standing time %.2f s; worst: body cylinder in colliders %.2f m, posed mesh in the window wall %.2f m, "
+           "gun in the wall %.2f m\n", nt ? sum_t / (float)nt : 0.0f, worst_clip, worst_pen, worst_gun);
+    printf("camera: steps inside/at a wall %d, steps with the player hidden behind a wall %d, largest step %.2f m\n",
+           cam_wall_total, cam_hidden_total, worst_cam);
+    printf("PASS RATE %.1f%%\n", total.n ? 100.0 * (total.res[R_OK] + total.res[R_OK_LONGDROP]) / total.n : 0.0);
+}
+
+#define PW 190
+#define PH 300
+#define PS 100.0f                                          /* pixels per metre */
+
+typedef struct Frame { Player p; AnimState s; } Frame;
+
+static void put_px(uint8_t *img, int iw, int x, int y, uint8_t r, uint8_t g, uint8_t b)
+{
+    if (x < 0 || y < 0 || x >= iw || y >= PH) return;
+    uint8_t *q = img + ((size_t)y * (size_t)iw + (size_t)x) * 3u;   /* BMP rows bottom-up: y up */
+    q[0] = b; q[1] = g; q[2] = r;
+}
+
+static int run_pose(const char *out, int armed)
+{
+    const World *w = &s_world;
+    if (!load_actors()) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
+    /* the first ground-floor window of a cottage or family house, vaulted from outside */
+    int pane = -1;
+    for (uint32_t i = 0; i < w->ncolliders && pane < 0; ++i) {
+        const Collider *c = &w->colliders[i];
+        if (c->type != MAP_COLL_BOX || c->flags != MAP_COLL_CAMERA || c->owner >= (uint16_t)w->nhouses) continue;
+        const MapHouse *h = &w->houses[c->owner];
+        if ((h->type == 0 || h->type == 1) && c->y0 - h->y < 2.0f) pane = (int)i;
+    }
+    if (pane < 0) return 1;
+    const Collider *c = &w->colliders[pane];
+    const MapHouse *h = &w->houses[c->owner];
+    const int thin_x = (c->x1 - c->x0) < (c->z1 - c->z0);
+    const float cx = (c->x0 + c->x1) * 0.5f, cz = (c->z0 + c->z1) * 0.5f;
+    const float half_t = (thin_x ? c->x1 - c->x0 : c->z1 - c->z0) * 0.5f, width = thin_x ? c->z1 - c->z0 : c->x1 - c->x0;
+    float nx = thin_x ? 1.0f : 0.0f, nz = thin_x ? 0.0f : 1.0f;      /* towards the outside */
+    if ((h->x - cx) * nx + (h->z - cz) * nz > 0.0f) { nx = -nx; nz = -nz; }
+    const float yaw = atan2f(-nx, nz) / 0.017453293f;
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = cx + nx * 1.5f; p.z = cz + nz * 1.5f;
+    p.y = ground_at(w, p.x, c->y0 - 0.3f, p.z);
+    p.on_ground = 1;
+    AnimState as;
+    anim_init(&as, yaw);
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.move_y = -1.0f;
+    const float sdt = 1.0f / 60.0f;
+    static Frame fr[400];
+    int nf = 0, start = -1, end = -1;
+    for (int f = 0; f < 400; ++f) {
+        if (f == 60) { in.move_y = 0.0f; in.jump_pressed = 1; }
+        player_step(&p, w, &in, sdt, yaw);
+        in.jump_pressed = 0;
+        AnimInput ain;
+        fill_anim_input(&ain, &p, sdt, yaw);
+        anim_step(&as, &ain, sdt);
+        fr[nf].p = p; fr[nf].s = as; ++nf;
+        if (p.vaulting && start < 0) start = f;
+        if (start >= 0 && end < 0 && !p.vaulting && p.on_ground) end = f;
+        if (end >= 0 && f > end + 20) break;
+    }
+    if (start < 0) { fprintf(stderr, "pane %d: no vault\n", pane); return 1; }
+    if (end < 0) end = nf - 1;
+    const int NFR = 14, iw = PW * NFR;
+    const float sill = c->y0, top = c->y1, gy = fr[start > 0 ? start - 1 : 0].p.y;
+    static uint8_t img[PW * 16 * PH * 3];
+    static float zb[PW * 16 * PH];
+    memset(img, 255, sizeof img);
+    printf("pane %d (%s) sill %.2f m above the feet, opening %.2f m, wall %.2f m; vault frames %d..%d (%.2f s to standing)\n",
+           pane, k_type[h->type], sill - gy, top - sill, half_t * 2.0f, start, end, (float)(end - start + 1) * sdt);
+    float worst = 0.0f, worst_gun = 0.0f;
+    for (int k = 0; k < NFR; ++k) {
+        const int f = start - 4 + (int)((float)(end + 6 - start) * (float)k / (float)(NFR - 1) + 0.5f);
+        const Frame *F = &fr[f < 0 ? 0 : (f >= nf ? nf - 1 : f)];
+        AnimPose pose;
+        anim_pose(&F->s, 0.0f, ground_at(w, F->p.x, F->p.y, F->p.z) - F->p.y, armed, &pose);
+        static float bones[ACT_PART_COUNT * 12];
+        anim_bones(&pose, &s_sk, bones);
+        if (F->p.vaulting) {
+            float hd[2];
+            player_vault_hand(&F->p, hd);
+            printf("  hand target fwd %+.2f up %+.2f (sill-relative along %+.2f)  vw %.2f vu %.2f\n", hd[0], hd[1],
+                   ((F->p.x - cx) * -nx + (F->p.z - cz) * -nz) + hd[0], F->s.vw, F->s.vu);
+        }
+        const float hp = (F->p.x - cx) * -nx + (F->p.z - cz) * -nz;      /* along the vault, from the pane centre */
+        const float lp = (F->p.x - cx) * nz - (F->p.z - cz) * nx;
+        const float by = (F->s.body_yaw - yaw) * 0.017453293f, cb = cosf(by), sb = sinf(by);
+        const int ox = k * PW;
+        for (int i = 0; i < PW * PH; ++i) zb[(i / PW) * iw + ox + i % PW] = -1e9f;
+        /* wall section through the window: below the sill and above the lintel; ground line */
+        for (int y = 0; y < PH; ++y)
+            for (int x = 0; x < PW; ++x) {
+                const float hx = (float)(x - PW / 2) / PS, wy = gy - 0.3f + (float)y / PS;
+                if (fabsf(hx) <= half_t && (wy < sill || wy > top)) put_px(img, iw, ox + x, y, 150, 150, 160);
+                else if (fabsf(hx) <= half_t) put_px(img, iw, ox + x, y, 225, 225, 235);   /* the opening */
+                if (fabsf(wy - gy) < 0.006f) put_px(img, iw, ox + x, y, 90, 140, 80);
+            }
+        float pen = 0.0f, pen_gun = 0.0f;
+        int pen_part = -1;
+        for (uint32_t t = 0; t + 2 < s_ni; t += 3) {
+            float sx[3], sy[3], sd[3], col[3] = { 0, 0, 0 }, wpos[3][3];
+            int part = 0;
+            for (int v = 0; v < 3; ++v) {
+                const uint8_t *e = s_vb + le_rd16(s_ib + (t + v) * 2u) * MAP_VERTEX_STRIDE;
+                const float m[3] = { (float)(int16_t)le_rd16(e), (float)(int16_t)le_rd16(e + 2), (float)(int16_t)le_rd16(e + 4) };
+                part = (int16_t)le_rd16(e + 6);
+                const float *B = bones + part * 12;
+                float q[3];
+                for (int r = 0; r < 3; ++r) q[r] = (B[r * 4] * m[0] + B[r * 4 + 1] * m[1] + B[r * 4 + 2] * m[2] + B[r * 4 + 3]) / ACTORS_MESH_UNITS;
+                if (B[0] == 0.0f && B[5] == 0.0f && B[10] == 0.0f) { part = -1; break; }   /* hidden part */
+                /* model: forward -z, right +x; body turned by `by` from the vault direction */
+                const float fwd = -q[2] * cb - q[0] * sb, lat = q[0] * cb - q[2] * sb;
+                wpos[v][0] = hp + fwd; wpos[v][1] = F->p.y + q[1]; wpos[v][2] = lp + lat;
+                sx[v] = (float)ox + (float)(PW / 2) + wpos[v][0] * PS;
+                sy[v] = (wpos[v][1] - (gy - 0.3f)) * PS;
+                sd[v] = -wpos[v][2];
+                col[0] += e[8] / 3.0f; col[1] += e[9] / 3.0f; col[2] += e[10] / 3.0f;
+                /* inside the wall around the window? */
+                const float a = fabsf(wpos[v][0]);
+                if (a < half_t) {
+                    float dpt = half_t - a;
+                    const float yy = wpos[v][1], ll = fabsf(wpos[v][2]);
+                    float d2 = yy < sill ? sill - yy : (yy > top ? yy - top : (ll > width * 0.5f ? ll - width * 0.5f : 0.0f));
+                    if (d2 < dpt) dpt = d2;
+                    if (part == ACT_RIFLE) { if (dpt > pen_gun) pen_gun = dpt; }
+                    else if (dpt > pen) { pen = dpt; pen_part = part; }
+                }
+            }
+            if (part < 0) continue;
+            /* flat shade by the facing of the triangle towards the viewer (+lat side) */
+            const float ux = wpos[1][0] - wpos[0][0], uy = wpos[1][1] - wpos[0][1], uz = wpos[1][2] - wpos[0][2];
+            const float vx = wpos[2][0] - wpos[0][0], vy = wpos[2][1] - wpos[0][1], vz = wpos[2][2] - wpos[0][2];
+            const float n0 = uy * vz - uz * vy, n1 = uz * vx - ux * vz, n2 = ux * vy - uy * vx;
+            const float nl = sqrtf(n0 * n0 + n1 * n1 + n2 * n2) + 1e-9f;
+            const float shade = 0.55f + 0.45f * fabsf(n2 / nl);
+            int x0 = (int)floorf(fminf(sx[0], fminf(sx[1], sx[2]))), x1 = (int)ceilf(fmaxf(sx[0], fmaxf(sx[1], sx[2])));
+            int y0 = (int)floorf(fminf(sy[0], fminf(sy[1], sy[2]))), y1 = (int)ceilf(fmaxf(sy[0], fmaxf(sy[1], sy[2])));
+            if (x0 < ox) x0 = ox;
+            if (x1 > ox + PW - 1) x1 = ox + PW - 1;
+            if (y0 < 0) y0 = 0;
+            if (y1 > PH - 1) y1 = PH - 1;
+            const float den = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
+            if (fabsf(den) < 1e-9f) continue;
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) {
+                    const float px = (float)x + 0.5f, py = (float)y + 0.5f;
+                    const float b1 = ((px - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (py - sy[0])) / den;
+                    const float b2 = ((sx[1] - sx[0]) * (py - sy[0]) - (px - sx[0]) * (sy[1] - sy[0])) / den;
+                    if (b1 < 0.0f || b2 < 0.0f || b1 + b2 > 1.0f) continue;
+                    const float d = sd[0] + (sd[1] - sd[0]) * b1 + (sd[2] - sd[0]) * b2;
+                    float *z = &zb[y * iw + x];
+                    if (d < *z) continue;
+                    *z = d;
+                    put_px(img, iw, x, y, (uint8_t)(col[0] * shade), (uint8_t)(col[1] * shade), (uint8_t)(col[2] * shade));
+                }
+        }
+        /* the wall outline drawn over the soldier: what pokes through shows */
+        for (int y = 0; y < PH; ++y) {
+            const float wy = gy - 0.3f + (float)y / PS;
+            if (wy < sill || wy > top) {
+                put_px(img, iw, ox + PW / 2 - (int)(half_t * PS), y, 200, 30, 30);
+                put_px(img, iw, ox + PW / 2 + (int)(half_t * PS), y, 200, 30, 30);
+            }
+        }
+        for (int y = 0; y < PH; y += 2) put_px(img, iw, ox + PW - 1, y, 0, 0, 0);
+        printf("frame %d: t %+.2f s  feet %.2f above the sill  along %+.2f m  body into the wall %.2f m (part %d), gun %.2f m\n", k,
+               (float)(f - start) * sdt, F->p.y - sill, hp, pen, pen_part, pen_gun);
+        {   /* key points (along, height above the sill): head top, hands, feet */
+            static const float pts[6][4] = { { 0, 1.78f, 0, ACT_HEAD }, { -0.225f, 0.88f, 0, ACT_FARM_L },
+                                             { 0.225f, 0.88f, 0, ACT_FARM_R }, { -0.1f, 0.05f, 0, ACT_SHIN_L },
+                                             { 0.1f, 0.05f, 0, ACT_SHIN_R }, { -0.19f, 1.44f, 0, ACT_UARM_L } };
+            static const char *nm[6] = { "head", "handL", "handR", "footL", "footR", "shoulderL" };
+            printf("        ");
+            for (int q = 0; q < 6; ++q) {
+                const float *B = bones + (int)pts[q][3] * 12;
+                float m[3] = { pts[q][0] * ACTORS_MESH_UNITS, pts[q][1] * ACTORS_MESH_UNITS, 0.0f }, v3[3];
+                for (int r = 0; r < 3; ++r) v3[r] = (B[r * 4] * m[0] + B[r * 4 + 1] * m[1] + B[r * 4 + 2] * m[2] + B[r * 4 + 3]) / ACTORS_MESH_UNITS;
+                printf("%s %+.2f/%+.2f  ", nm[q], hp - v3[2], F->p.y + v3[1] - sill);
+            }
+            printf("\n");
+        }
+        if (pen > worst) worst = pen;
+        if (pen_gun > worst_gun) worst_gun = pen_gun;
+    }
+    printf("worst: body %.2f m into the wall, gun %.2f m\n", worst, worst_gun);
+    FILE *fo = fopen(out, "wb");
+    if (!fo) return 1;
+    uint8_t hd[54];
+    memset(hd, 0, sizeof hd);
+    const uint32_t row = (uint32_t)iw * 3u, size = 54u + row * PH;
+    hd[0] = 'B'; hd[1] = 'M';
+    le_wr32(hd + 2, size); le_wr32(hd + 10, 54); le_wr32(hd + 14, 40); le_wr32(hd + 18, (uint32_t)iw);
+    le_wr32(hd + 22, PH); hd[26] = 1; hd[28] = 24; le_wr32(hd + 34, row * PH);
+    fwrite(hd, 1, 54, fo);
+    fwrite(img, 1, row * PH, fo);
+    fclose(fo);
+    printf("wrote %s (%d x %d)\n", out, iw, PH);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) { fprintf(stderr, "usage: vault_test <assets dir> [sweep|selftest|pose out.bmp] [-v]\n"); return 2; }
+    snprintf(s_dir, sizeof s_dir, "%s", argv[1]);
+    const char *mode = argc > 2 ? argv[2] : "sweep";
+    if (getenv("VT_CAM")) s_cam_pane = atoi(getenv("VT_CAM"));
+    for (int i = 2; i < argc; ++i) if (!strcmp(argv[i], "-v")) s_verbose = 1;
+    if (!strcmp(mode, "selftest")) {
+        const int f = player_selftest();
+        printf("SELFTEST %s (%d failures)\n", f ? "FAIL" : "PASS", f);
+        return f ? 1 : 0;
+    }
+    if (!world_load(&s_world, (AAssetManager *)s_dir, "map.bin")) {
+        fprintf(stderr, "map load failed: %s\n", s_world.info.error);
+        return 1;
+    }
+    world_geometry_release(&s_world);
+    game_reset(&s_game);
+    s_world.coll_off = s_game.coll_off;
+    s_world.door_angle = s_game.door_angle;
+    if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
+    if (!load_actors()) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
+    run_sweep(s_verbose);
+    return 0;
+}

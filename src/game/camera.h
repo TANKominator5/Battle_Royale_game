@@ -8,6 +8,7 @@
 #ifndef SR_CAMERA_H
 #define SR_CAMERA_H
 
+#include "game/game.h"
 #include "world/map.h"
 
 typedef struct CameraView {
@@ -18,5 +19,9 @@ typedef struct CameraView {
 
 void camera_third_person(CameraView *c, const World *w, const float target_feet[3],
                          float yaw_deg, float pitch_deg, int ads);
+/* Window vault (after M31): call after camera_third_person while the player vaults. The
+ * camera closes in behind the head and follows it through the opening (past the window's
+ * own pane, never through a wall), easing in from and out to the normal camera. */
+void camera_vault(CameraView *c, const World *w, const Player *p, const float feet[3], float pitch_deg);
 
 #endif /* SR_CAMERA_H */

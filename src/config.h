@@ -292,8 +292,18 @@
 #define FX_PUFF_S                0.35f
 #define FX_PUFF_R                0.16f
 #define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
-/* Window vault (user after M21c): JUMP next to a window climbs through it. */
-#define VAULT_S                  0.75f  /* duration */
+/* Window vault (user after M21c): JUMP next to a window climbs through it.
+ * Reworked after M31 (user: "bad and doesn't work in many places"): hands on
+ * the sill, hop with the knees tucked, over the sill bent forward under the
+ * lintel, drop and land on the far side - all inside VAULT_S. */
+#define VAULT_S                  0.85f  /* duration, ending on the floor beyond (short drops) */
+#define VAULT_PLANT_U            0.10f  /* hands on the sill: the feet leave the ground */
+#define VAULT_UP_U               0.30f  /* progress where the feet clear the sill */
+#define VAULT_DROP_U             0.55f  /* progress where the drop on the far side starts */
+#define VAULT_CLEAR_M            0.08f  /* feet above the sill while crossing */
+#define VAULT_NEAR_M             0.18f  /* body centre before the near wall face when the feet clear the sill */
+#define VAULT_FAR_M              0.15f  /* ... and past the far face when the drop starts */
+#define VAULT_DROP_MAX_M         1.7f   /* deeper drops (upper floors) leave the vault falling */
 #define VAULT_REACH_M            1.1f   /* pane within this distance ahead */
 #define VAULT_SILL_MIN_M         0.4f   /* sill height above the feet */
 #define VAULT_SILL_MAX_M         1.45f
@@ -301,6 +311,21 @@
 #define VAULT_WIDTH_MIN_M        0.7f
 #define VAULT_FACING_COS         0.5f   /* within 60 deg of facing the window */
 #define VAULT_LAND_M             0.55f  /* landing point beyond the wall face */
+#define VAULT_BODY_HALF_M        0.27f  /* shoulder half-width: the path stays this far inside the jambs */
+#define VAULT_TUCK_H_M           0.95f  /* body height over the sill (bent double) */
+#define VAULT_CAM_NEAR_M         0.45f  /* camera distance behind the head as it follows through the window */
+#define VAULT_CAM_PAD_M          0.28f  /* the camera pivot stays this far inside the opening */
+#define VAULT_HOLD_M             0.12f  /* hands on the sill this far in from its near edge */
+#define VAULT_HOLD_UP_M          0.07f  /* ... the wrist this far above it (the hand's thickness) */
+/* Soldier skeleton (actors.bin rest pose, metres) for the vault pose's hand reach. */
+#define ANIM_SK_PELVIS_Y         0.98f
+#define ANIM_SK_CHEST_Y          1.05f
+#define ANIM_SK_SHOULDER_Y       1.44f
+#define ANIM_SK_HIP_Y            0.93f
+#define ANIM_SK_UARM_M           0.27f
+#define ANIM_SK_FARM_M           0.29f
+#define ANIM_SK_THIGH_M          0.43f
+#define ANIM_SK_SHIN_M           0.50f  /* knee to sole */
 #define PLAYER_STEP_DOWN_M       0.45f  /* snap down stairs up to this; more is a fall (M13b) */
 #define COLL_RAY_MAX_SLOPE       1.2f   /* terrain ray march assumes no steeper ground (seed max 0.91) */
 #define RAY_TEST_MAX_M           400.0f /* dev FIRE ray readout */

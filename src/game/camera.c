@@ -75,3 +75,74 @@ void camera_third_person(CameraView *c, const World *w, const float t[3], float 
     c->fov_deg = ads ? CAM_ADS_FOV_DEG : VIEW_FOV_DEG;
     c->pulled = 1.0f - ok;
 }
+
+/* ---- Window vault (after M31) ------------------------------------------------ */
+
+static float smooth_range(float a, float b, float v)
+{
+    float t = (v - a) / (b - a);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+void camera_vault(CameraView *c, const World *w, const Player *p, const float feet[3], float pitch_deg)
+{
+    const float u = player_vault_u(p);
+    if (!p->vaulting || p->vault_pane < 0 || (uint32_t)p->vault_pane >= w->ncolliders) return;
+    const Collider *pane = &w->colliders[p->vault_pane];
+    const float nx = p->vault_nx, nz = p->vault_nz, lx = -nz, lz = nx;
+    const float pcx = 0.5f * (pane->x0 + pane->x1), pcz = 0.5f * (pane->z0 + pane->z1);
+    const float half_t = 0.5f * (fabsf(nx) > 0.5f ? pane->x1 - pane->x0 : pane->z1 - pane->z0);
+    const float half_w = 0.5f * (fabsf(nx) > 0.5f ? pane->z1 - pane->z0 : pane->x1 - pane->x0);
+    /* Pivot at the head, eased into the opening's height band while near the wall. */
+    float piv[3] = { feet[0], feet[1] + CAM_PIVOT_Y, feet[2] };
+    const float lo = p->vault_sill + VAULT_CAM_PAD_M, hi = p->vault_top - VAULT_CAM_PAD_M;
+    const float band = smooth_range(0.0f, 0.3f, u) * (1.0f - smooth_range(0.85f, 1.0f, u));
+    const float cl = piv[1] < lo ? lo : (piv[1] > hi ? hi : piv[1]);
+    piv[1] += (cl - piv[1]) * band;
+    /* Behind the head along the climb, closing in so the camera follows through the opening. */
+    const float d = CAM_BACK_M + (VAULT_CAM_NEAR_M - CAM_BACK_M) * smooth_range(0.1f, 0.75f, u), k = d / CAM_BACK_M;
+    const float pc = cosf(pitch_deg * 0.017453293f), ps = sinf(pitch_deg * 0.017453293f);
+    float cam[3] = { piv[0] - nx * d * pc, piv[1] - ps * d + CAM_UP_M * k, piv[2] - nz * d * pc };
+    /* Near the wall the camera eases into the middle of the opening (clear of the near plane). */
+    const float al = fabsf((cam[0] - pcx) * nx + (cam[2] - pcz) * nz);
+    const float kin = 1.0f - smooth_range(half_t + 0.1f, half_t + 0.6f, al);
+    if (kin > 0.0f) {
+        float ylo = p->vault_sill + VAULT_CAM_PAD_M, yhi = p->vault_top - VAULT_CAM_PAD_M;
+        if (ylo > yhi) ylo = yhi = 0.5f * (p->vault_sill + p->vault_top);
+        const float yc = cam[1] < ylo ? ylo : (cam[1] > yhi ? yhi : cam[1]);
+        cam[1] += (yc - cam[1]) * kin;
+        const float lat = (cam[0] - pcx) * lx + (cam[2] - pcz) * lz;
+        const float lm = half_w - VAULT_CAM_PAD_M > 0.0f ? half_w - VAULT_CAM_PAD_M : 0.0f;
+        const float lc = lat < -lm ? -lm : (lat > lm ? lm : lat);
+        cam[0] += lx * (lc - lat) * kin;
+        cam[2] += lz * (lc - lat) * kin;
+    }
+    /* Never through a wall: cast pivot -> camera past the window's own pane. */
+    {
+        float o[3] = { piv[0], piv[1], piv[2] }, dir[3] = { cam[0] - piv[0], cam[1] - piv[1], cam[2] - piv[2] };
+        const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (len > 0.01f) {
+            for (int k3 = 0; k3 < 3; ++k3) dir[k3] /= len;
+            float done = 0.0f;
+            for (int it = 0; it < 3; ++it) {
+                RayHit hit;
+                if (!world_raycast(w, o, dir, len - done, MAP_COLL_CAMERA, 0, &hit)) break;
+                if (hit.kind == RAY_HIT_COLLIDER && hit.collider == p->vault_pane) {   /* through the window */
+                    done += hit.t + 0.02f;
+                    for (int k3 = 0; k3 < 3; ++k3) o[k3] = piv[k3] + dir[k3] * done;
+                    if (done >= len) break;
+                    continue;
+                }
+                float tw = done + hit.t - CAM_WALL_PAD_M;
+                if (tw < 0.15f) tw = 0.15f;
+                for (int k3 = 0; k3 < 3; ++k3) cam[k3] = piv[k3] + dir[k3] * tw;
+                break;
+            }
+        }
+    }
+    /* Ease in from and back out to the normal camera (both on the same side of the wall then). */
+    const float e = (1.0f - smooth_range(0.0f, 0.15f, u)) + smooth_range(0.85f, 1.0f, u);
+    for (int k3 = 0; k3 < 3; ++k3) c->pos[k3] = cam[k3] + (c->pos[k3] - cam[k3]) * e;
+    c->pulled = 1.0f - d / CAM_BACK_M;
+}

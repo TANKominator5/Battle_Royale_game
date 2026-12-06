@@ -100,17 +100,40 @@ int collide_gable_roof(const World *w, float x, float z, float *top, float *dx, 
 
 /* ---- Window vault ---------------------------------------------------------- */
 
-int collide_find_window(const World *w, float x, float feet_y, float z, float yaw_deg, float to[3], float *sill)
+/* Is a character cylinder free here (collide_resolve would move it at most a little)? */
+static int spot_free(const World *w, float x, float z, float feet_y, float height, float radius)
+{
+    float px = x, pz = z;
+    return !collide_resolve(w, &px, &pz, feet_y, height, radius) || fabsf(px - x) + fabsf(pz - z) <= 0.15f;
+}
+
+int collide_find_window(const World *w, float x, float feet_y, float z, float yaw_deg, WindowHit *out)
 {
     if (!w->ncolliders) return 0;
     const float ya = yaw_deg * 0.017453293f, fx = sinf(ya), fz = -cosf(ya);
-    const int cell = cell_of(z) * GRID_N + cell_of(x);
-    const uint16_t *idx = w->grid_idx + w->grid_first[cell];
+    /* Candidate panes from every grid cell the reach touches (a window just
+     * across a 31.25 m cell border was missed before M31b). */
+    enum { MAXC = 24 };
+    uint16_t cand[MAXC];
+    int nc = 0;
+    const float rr = VAULT_REACH_M + 0.5f;
+    for (int gz = cell_of(z - rr); gz <= cell_of(z + rr); ++gz)
+        for (int gx = cell_of(x - rr); gx <= cell_of(x + rr); ++gx) {
+            const int cell = gz * GRID_N + gx;
+            const uint16_t *idx = w->grid_idx + w->grid_first[cell];
+            for (uint32_t k = 0; k < w->grid_count[cell] && nc < MAXC; ++k) {
+                const Collider *c = &w->colliders[idx[k]];
+                if (c->type != MAP_COLL_BOX || c->flags != MAP_COLL_CAMERA || c->owner == MAP_COLL_OWNER_NONE) continue;
+                if (c->x1 < x - rr || c->x0 > x + rr || c->z1 < z - rr || c->z0 > z + rr) continue;
+                int dup = 0;
+                for (int j = 0; j < nc; ++j) dup |= cand[j] == idx[k];
+                if (!dup) cand[nc++] = idx[k];
+            }
+        }
     float best = 1e9f;
     int found = 0;
-    for (uint32_t k = 0; k < w->grid_count[cell]; ++k) {
-        const Collider *c = &w->colliders[idx[k]];
-        if (c->type != MAP_COLL_BOX || c->flags != MAP_COLL_CAMERA || c->owner == MAP_COLL_OWNER_NONE) continue;
+    for (int k = 0; k < nc; ++k) {
+        const Collider *c = &w->colliders[cand[k]];
         const float rise = c->y0 - feet_y;
         if (rise < VAULT_SILL_MIN_M || rise > VAULT_SILL_MAX_M || c->y1 - c->y0 < VAULT_OPEN_MIN_M) continue;
         const float ex = c->x1 - c->x0, ez = c->z1 - c->z0;
@@ -126,20 +149,32 @@ int collide_find_window(const World *w, float x, float feet_y, float z, float ya
         const float nx = thin_x ? (d > 0.0f ? -1.0f : 1.0f) : 0.0f, nz = thin_x ? 0.0f : (d > 0.0f ? -1.0f : 1.0f);
         if (fx * nx + fz * nz < VAULT_FACING_COS) continue;   /* must face the window */
         if (fabsf(d) >= best) continue;
-        float l = lat;                                    /* land square to the opening, inside its width */
-        const float lim = width * 0.5f - PLAYER_RADIUS_M * 0.6f;
+        float l = lat;                                    /* go through square, the shoulders inside the jambs */
+        float lim = width * 0.5f - VAULT_BODY_HALF_M;
+        if (lim < 0.0f) lim = 0.0f;
         if (l > lim) l = lim;
         if (l < -lim) l = -lim;
-        const float out = half_t + VAULT_LAND_M;
-        float tx = thin_x ? cx + nx * out : cx + l, tz = thin_x ? cz + l : cz + nz * out;
-        /* the landing spot must be free (no wall, trunk or furniture block) */
-        float px = tx, pz = tz;
-        if (collide_resolve(w, &px, &pz, c->y0 + 0.05f, PLAYER_HEIGHT_M * 0.5f, PLAYER_RADIUS_M) &&
-            (fabsf(px - tx) + fabsf(pz - tz) > 0.15f))
+        const float dist = half_t + VAULT_LAND_M;
+        const float tx = thin_x ? cx + nx * dist : cx + l, tz = thin_x ? cz + l : cz + nz * dist;
+        /* Over the sill: room for the bent body just beyond the wall and at the landing point. */
+        const float mx = thin_x ? cx + nx * (half_t + 0.3f) : cx + l, mz = thin_x ? cz + l : cz + nz * (half_t + 0.3f);
+        const float over_y = c->y0 + VAULT_CLEAR_M, over_h = VAULT_TUCK_H_M - COLL_STEP_M;
+        if (!spot_free(w, mx, mz, over_y, over_h, PLAYER_RADIUS_M * 0.7f) ||
+            !spot_free(w, tx, tz, over_y, over_h, PLAYER_RADIUS_M * 0.8f))
             continue;
+        /* The ground or floor beyond (not above the sill: that would be a wall of earth). */
+        float g = world_height(w, tx, tz);
+        if (g > c->y0 + 0.3f || MAP_SEA_LEVEL_M - g > PLAYER_WADE_MAX_M) continue;
+        const float f = collide_floor_top(w, tx, tz, c->y0 + 0.3f);
+        if (f > g) g = f;
+        /* A short drop ends standing there: the whole body must fit (not under a stair flight). */
+        if (c->y0 - g <= VAULT_DROP_MAX_M && !spot_free(w, tx, tz, g, PLAYER_HEIGHT_M, PLAYER_RADIUS_M)) continue;
         best = fabsf(d);
-        to[0] = tx; to[1] = c->y0; to[2] = tz;
-        *sill = c->y0;
+        out->to[0] = tx; out->to[1] = g; out->to[2] = tz;
+        out->sill = c->y0;
+        out->top = c->y1;
+        out->nx = nx; out->nz = nz;
+        out->pane = cand[k];
         found = 1;
     }
     return found;

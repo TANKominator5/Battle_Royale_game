@@ -1448,8 +1448,10 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_CROUCH)) a->crouched ^= 1u;
     if (c->stick.sprint_lock) a->crouched = 0;
     if (controls_pressed(c, BTN_JUMP)) {
-        if (a->crouched) a->crouched = 0;
-        else { a->gin.jump_pressed = 1; a->jumps++; }                  /* latched */
+        /* VAULT works from a crouch too (after M31: it only stood up before) */
+        const int vault = a->crouched && player_can_vault(&a->game.player, &a->world, a->game.yaw_deg);
+        if (a->crouched && !vault) a->crouched = 0;
+        else { a->crouched = 0; a->gin.jump_pressed = 1; a->jumps++; }  /* latched */
     }
     a->gin.crouch = a->crouched;
     a->controls.btn[BTN_CROUCH].active = a->crouched;
@@ -2270,7 +2272,12 @@ static void app_frame(App *a)
             ain.on_ground = pl->on_ground;
             ain.aim = (uint8_t)(a->inv.active != INV_NO_SLOT && (a->wctl.scoped || controls_held(&a->controls, BTN_FIRE)));
             ain.face_view = 1;                 /* PUBG-style: the body turns with the camera */
-            ain.crouch = (uint8_t)(a->crouched || a->game.player.vaulting);   /* tucked over the sill */
+            ain.crouch = a->crouched;
+            if (pl->vaulting) {                /* the vault pose faces the climb, hands on the sill */
+                ain.vault = player_vault_u(pl);
+                ain.view_yaw = pl->vault_yaw;
+                player_vault_hand(pl, ain.vault_hand);
+            }
             ain.freefall = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
             ain.chute = (uint8_t)(a->match == MATCH_DROP && a->descent.chute);
             ain.heal = (uint8_t)(a->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : a->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
@@ -2392,6 +2399,7 @@ static void app_frame(App *a)
             CameraView cv;
             const float cam_feet[3] = { feet[0], feet[1] - CAM_CROUCH_DROP_M * a->panim.crouch, feet[2] };
             camera_third_person(&cv, &a->world, cam_feet, a->game.yaw_deg + cam_orbit, a->game.pitch_deg, 0);
+            if (pl->vaulting) camera_vault(&cv, &a->world, pl, feet, a->game.pitch_deg);   /* through the window */
             tv.cam[0] = cv.pos[0]; tv.cam[1] = cv.pos[1]; tv.cam[2] = cv.pos[2];
             fov = cv.fov_deg;
             if (a->match == MATCH_DROP) {
