@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m25b"
+#define GAME_VERSION  "0.0.1-m26"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -233,6 +233,22 @@
 #define BOT_INVEST_S             5.0f   /* looking round at the point */
 #define BOT_SCAN_DPS             90.0f
 #define BOT_HURT_ALERT_S         2.0f   /* all-round view after a hit */
+/* M26 (PLAN 7.3-7.4): hints, far duels, HUNT. */
+#define BOT_FAR_M                200.0f /* bots meeting beyond this from the player duel in the abstract */
+#define BOT_DUEL_MIN_S           3.0f
+#define BOT_DUEL_MAX_S           8.0f
+#define BOT_DUEL_COST_MIN        10.0f  /* HP the winner loses */
+#define BOT_DUEL_COST_MAX        55.0f
+#define BOT_HINT_FIRST_S         90.0f  /* first hint (bots have landed and looted a little) */
+#define BOT_HINT_PERIOD_S        60.0f
+#define BOT_HINT_JITTER_S        10.0f
+#define BOT_HINT_LATE_S          30.0f  /* with <= 3 bots left */
+#define BOT_HINT_MIN_M           30.0f  /* the hint is this far off the player's real position */
+#define BOT_HINT_MAX_M           60.0f
+#define BOT_HUNT_PERIOD_S        3.0f   /* the last bot gets the exact position this often */
+#define BOT_HUNT_LOOT_S          30.0f  /* unarmed last bot: loot this long, then it finds a gun */
+#define BOT_HUNT_HEAL_HP         60.0f  /* the hunter heals below this when out of sight */
+#define BOT_HUNT_CLOSE_M         30.0f  /* the hunter closes in to this range */
 #define BOT_RELOOT_S             20.0f  /* roaming under-equipped: look for loot again after this */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */

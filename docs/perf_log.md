@@ -730,3 +730,20 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 - Dev: `debug.sr.matchtime S`, `debug.sr.botkill N`; `botdump` shows magazine + reserve and vest.
 - Self-tests, 2-touch, lifecycle, release: pass.
 
+## M26 — AI LOD, hints, far duels, HUNT / last-bot rule, 20-bot gate (VC5) (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Typical (full match, 20 bots) | 57 | 41 PERF windows over ~3 min: **57.3–57.9 FPS**, 1–7 missed per 288 frames | ✅ |
+| Heavy 1% | ≥ 28 | worst window p99 31.9 ms (≥ 31 FPS); heavy scene (town + 8 bots fighting) 0 missed of 120 presents | ✅ |
+| CPU | ≤ 10 ms | mean 1.8–2.8 ms/frame; bot AI 0.15–0.24 ms | ✅ |
+| Last bot comes for you | user | test: 19 bots removed -> the last bot looted a gun, followed the roads, a hidden hop when stuck, attacked; out of ammo -> looted -> fallback gun at 30 s -> attacked again | ⏳ user |
+| Self-tests, 2-touch, lifecycle, release | pass | 0 failures; PASS; PASS (PSS 18.9 MB); VERIFY OK | ✅ |
+
+- **Hints** (PLAN 7.3): first at 90 s, then every 60 ± 10 s (30 s with ≤ 3 bots left): K = 2 + t/120 armed bots that are not fighting get the player's position ± 30–60 m and investigate (along the roads when far).
+- **Far duels**: two bots that meet more than 200 m from the player stop shooting and settle it in 3–8 s by HP x armour x gun x luck; the winner loses 10–55 HP and some ammo but always lives; the loser drops its gear. Cancelled into a real fight if the player comes within 160 m. Test: 6 duels in 20 s.
+- **HUNT / last-bot rule** (PLAN 7.4): with one bot left (none still to land) it gets the player's exact position every 3 s, routes along the roads, closes in to 30 m, never flees, heals below 60 HP only out of sight; when stuck it hops (hidden, ≥ 80 m away) to the landing point nearest the player; unarmed, it loots for 30 s and then picks up a fallback rifle (so the last bot can always fight). Bot attrition never ends the match: a kill leaves the killer alive and duels always have a survivor.
+- **AI LOD**: bots beyond 200 m move every other step with twice the time step; decisions 10 Hz near / 2 Hz far (staggered by bot), fights always 10 Hz.
+- Stuck escalation now also covers INVESTIGATE / CHASE / FLEE (road route, then the hidden hop).
+- Dev: `botkill N` now means "until N bots are left"; `botdump` adds hints, duels, hunt, fallback guns.
+

@@ -16,8 +16,17 @@
  * Perception at decision time: <= 150 m, 110 deg cone (all round when close
  * or just hit), one line-of-sight ray; at most 2 rays per decision.
  * Movement: the player's physics, seek + 2 feelers, stuck escalation.
- * Decisions 10 Hz within 200 m of the player, 2 Hz beyond; physics and
- * shooting every step. Fixed pool, no allocation.
+ * Decisions 10 Hz within 200 m of the player, 2 Hz beyond; physics every
+ * step near the player, every other step (double dt) beyond (M26 AI LOD).
+ * M26 (PLAN 7.3-7.4):
+ *   hints: every 60 +- 10 s (30 s with <= 3 bots left) K = 2 + t/120 armed
+ *          bots get the player's position +- 30-60 m and investigate;
+ *   far duels: bots that meet > 200 m from the player settle it in an
+ *          abstract 3-8 s duel weighted by HP, armour and gun; the winner
+ *          always lives (bots never wipe each other out);
+ *   HUNT: the last bot gets the player's exact position every 3 s, walks
+ *          straight in, never flees, heals only out of sight; if it has no
+ *          usable gun after 30 s of looting it picks one up (fallback).
  */
 #ifndef SR_BOTS_H
 #define SR_BOTS_H
@@ -64,6 +73,8 @@ typedef struct Bot {
     float     react_t, shot_cd, pause_t, reload_t;
     float     strafe_dir, hurt_t;
     float     alert[3];          /* where a shot or a hit came from */
+    int       duel_with;         /* M26 far duel: the other bot, -1 none */
+    float     duel_t;            /* seconds until the duel is decided */
     Health    health;
     Inventory inv;
     AnimState anim;
@@ -94,6 +105,11 @@ typedef struct Bots {
     uint32_t  shot_count;        /* total; the last BOT_SHOTS are in shots[] */
     int       kills_by_player, kills_by_bots, player_killed_by;
     int       rays;              /* line-of-sight rays (stats) */
+    /* M26 */
+    float     next_hint;         /* match time of the next hint */
+    int       hunt;              /* index of the last bot hunting the player, -1 none */
+    float     hunt_t, hunt_loot_t;
+    int       hints_sent, duels_done, hunt_guns;
 } Bots;
 
 static inline int bot_active(const Bot *b)

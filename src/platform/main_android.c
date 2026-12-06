@@ -168,7 +168,7 @@ typedef struct App {
     DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
     DevProp  prop_botdump;        /* debug.sr.botdump <new value>: log every bot (M24) */
     DevProp  prop_matchtime;      /* debug.sr.matchtime S: set the match clock (end-screen tests) */
-    DevProp  prop_botkill;        /* debug.sr.botkill N: the player kills N bots (end-screen tests) */
+    DevProp  prop_botkill;        /* debug.sr.botkill N: the player kills bots until N are left (end / HUNT tests) */
     DevProp  prop_god;            /* debug.sr.god 1: bots cannot hurt the player (M25) */
     DevProp  prop_botfight;       /* debug.sr.botfight N: N armed bots land round the player and fight (M25 gate) */
     DevProp  prop_botsnear;       /* debug.sr.botsnear N: N bots land now in a ring round the player (M24 gate) */
@@ -673,11 +673,13 @@ static void app_poll_devprops(App *a, int64_t now)
         LOGI("bots %s: alive %d, stuck events %d, teleports %d, t %.0f s, kills by player %d by bots %d, rays %d, shots %u, hp %.0f",
              v, bots_alive(&a->bots), a->bots.stuck_events, a->bots.teleports, a->match_t, a->bots.kills_by_player,
              a->bots.kills_by_bots, a->bots.rays, a->bots.shot_count, a->health.hp);
+        LOGI("bots %s: hints %d, far duels %d, hunt %d (fallback guns %d), player at %.0f %.0f", v, a->bots.hints_sent,
+             a->bots.duels_done, a->bots.hunt, a->bots.hunt_guns, a->game.player.x, a->game.player.z);
     }
     if (devprop_changed(&a->prop_god, v)) a->god = v[0] ? atoi(v) != 0 : 0;
     if (devprop_changed(&a->prop_matchtime, v) && v[0] && a->match != MATCH_MENU) a->match_t = strtof(v, NULL);
-    if (devprop_changed(&a->prop_botkill, v) && v[0] && atoi(v) > 0) {
-        int left = atoi(v);
+    if (devprop_changed(&a->prop_botkill, v) && v[0] && atoi(v) >= 0 && a->match != MATCH_MENU) {
+        int left = bots_alive(&a->bots) - atoi(v);           /* kill until N bots are left */
         const float me[3] = { a->game.player.x, a->game.player.y, a->game.player.z };
         for (int i = 0; i < a->bots.n && left > 0; ++i) {
             Bot *b = &a->bots.b[i];
