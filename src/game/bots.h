@@ -1,18 +1,23 @@
 /*
- * Survive Royale - bots (M24, PLAN.md 7.3): pool of BOT_MAX, LAND / LOOT / ROAM.
- *   LAND: at a random time in [5, 60] s after PLAY a bot appears on one of the
- *         baked landing points (20 of 40 picked per match).
- *   LOOT: nearest unclaimed ground-floor loot within 80 m; an item inside a
- *         building is reached through its door waypoint (closed doors are
- *         opened); picks up through the same inventory rules as the player.
- *         -> ROAM after 45-90 s or 4 pickups, or when nothing is left nearby.
- *   ROAM: walks to another site (town, farm, compound) and on to the next.
- * Movement uses the player's physics (slopes, water, colliders, doors) with a
- * seek heading and two feelers (+-30 deg, 4 m). Stuck: side-step -> new goal
- * -> hidden teleport to a landing point after 8 s (only when the player is
- * far). Decisions run round-robin (near 10 Hz, far 2 Hz); physics every step.
- * Combat comes in M25; bots take damage now and drop their gear on death.
- * Fixed pool, no allocation.
+ * Survive Royale - bots (M24 + M25, PLAN.md 7.3).
+ *   LAND:   at a random time in [5, 60] s after PLAY on one of 20 of the 40
+ *           baked landing points.
+ *   LOOT:   nearest unclaimed ground-floor loot within 80 m (door waypoint
+ *           first, closed doors opened) -> ROAM after 45-90 s or 4 pickups.
+ *   ROAM:   to another site, along the roads for long trips.
+ *   INVESTIGATE (M25): a shot heard within 120 m or damage taken: go to the
+ *           point, look round for 5 s.
+ *   ATTACK: a visible enemy (player or bot) and a gun with ammo: turn, react
+ *           after 0.5-0.9 s, stop-and-shoot bursts (3-6 auto, 1-3 semi),
+ *           strafe between bursts, close in beyond the gun's range; accuracy
+ *           = the gun's spread x 2.5 (x 1.5 moving), damage x 0.7; reloads.
+ *   CHASE:  the enemy went out of sight: go to where it was last seen (10 s).
+ *   FLEE:   HP < 30% with an enemy about: break away, heal out of sight.
+ * Perception at decision time: <= 150 m, 110 deg cone (all round when close
+ * or just hit), one line-of-sight ray; at most 2 rays per decision.
+ * Movement: the player's physics, seek + 2 feelers, stuck escalation.
+ * Decisions 10 Hz within 200 m of the player, 2 Hz beyond; physics and
+ * shooting every step. Fixed pool, no allocation.
  */
 #ifndef SR_BOTS_H
 #define SR_BOTS_H
@@ -26,9 +31,11 @@
 #include "game/loot.h"
 #include "game/nav.h"
 
-#define BOT_MAX 20
+#define BOT_MAX     20
+#define BOT_PLAYER  100          /* target id of the player */
+#define BOT_SHOTS   16           /* shot events kept for the effects */
 
-enum { BS_WAIT = 0, BS_LOOT, BS_ROAM, BS_DEAD, BS_GONE };
+enum { BS_WAIT = 0, BS_LOOT, BS_ROAM, BS_DEAD, BS_GONE, BS_INVEST, BS_CHASE, BS_ATTACK, BS_FLEE };
 
 typedef struct Bot {
     Player    p;
@@ -48,10 +55,31 @@ typedef struct Bot {
     uint16_t  path[NAV_PATH_MAX];
     uint8_t   path_len, path_i;  /* ROAM: road route, then the goal */
     float     dead_t;
+    /* combat (M25) */
+    int       target;            /* BOT_PLAYER, a bot index, or -1 */
+    uint8_t   sees;              /* the target was visible at the last decision */
+    uint8_t   burst_left;
+    uint8_t   scanning;          /* INVESTIGATE / CHASE: arrived, looking round */
+    float     last_seen[3], seen_age;
+    float     react_t, shot_cd, pause_t, reload_t;
+    float     strafe_dir, hurt_t;
+    float     alert[3];          /* where a shot or a hit came from */
     Health    health;
     Inventory inv;
     AnimState anim;
 } Bot;
+
+typedef struct BotShot { float from[3], to[3]; uint8_t hit, surface; } BotShot;
+
+/* What the bots need to know about the player (and may change: damage). */
+typedef struct BotCtx {
+    float      player[3];
+    int        player_alive;     /* on the ground and alive: a target */
+    float      player_crouch;
+    Health    *player_health;
+    Inventory *player_inv;
+    int        god;              /* dev: the player takes no damage */
+} BotCtx;
 
 typedef struct Bots {
     Bot       b[BOT_MAX];
@@ -62,14 +90,27 @@ typedef struct Bots {
     Nav       nav;
     int       teleports, stuck_events;
     uint8_t   hold;              /* dev: bots stand still (render gate) */
+    BotShot   shots[BOT_SHOTS];
+    uint32_t  shot_count;        /* total; the last BOT_SHOTS are in shots[] */
+    int       kills_by_player, kills_by_bots, player_killed_by;
+    int       rays;              /* line-of-sight rays (stats) */
 } Bots;
 
+static inline int bot_active(const Bot *b)
+{
+    return b->state == BS_LOOT || b->state == BS_ROAM || b->state == BS_INVEST || b->state == BS_CHASE ||
+           b->state == BS_ATTACK || b->state == BS_FLEE;
+}
+
 void bots_new_match(Bots *bs, const World *w, uint32_t seed);
-/* One sim step. player: the player's feet (stuck teleports only happen far from it). */
-void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, const float player[3]);
+/* One sim step. */
+void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, const BotCtx *ctx);
 /* Alive bots (waiting to land included). */
 int  bots_alive(const Bots *bs);
-/* Damage from the player: drops the bot's gear on death. Returns 1 if it died. */
-int  bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone);
+/* Damage to bot i from attacker (BOT_PLAYER or a bot index) standing at from.
+ * Drops the bot's gear on death. Returns 1 if it died. */
+int  bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone, int attacker, const float from[3]);
+/* A gunshot at pos: bots within BOT_HEAR_M that are not fighting go and look. */
+void bots_noise(Bots *bs, const float pos[3], int source);
 
 #endif /* SR_BOTS_H */

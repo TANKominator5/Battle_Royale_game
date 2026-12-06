@@ -702,3 +702,20 @@ User feedback: the vector sights still looked cartoonish; make them more realist
 - Render: bots in front of the camera within the draw distance get a pose; gear and the gun in hand show what they looted. Shots hit bots (armour counts); a dead bot falls, drops everything it carried, and disappears after 12 s. HUD "ALIVE" counts the bots.
 - Dev: `debug.sr.botsnear N` (N bots in a ring round the player, holding still; '' releases), `debug.sr.botdump <new value>` (every bot's state).
 
+## M25 — bot perception and combat: INVESTIGATE / CHASE / ATTACK / FLEE, bot vs bot (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 4 bots fighting near the player | 57 (1% ≥ 45) | **57.4, 0 missed of 126 and of 118 presents**; PERF p99 27.6 ms (= one 2-interval frame) | ✅ |
+| Perception | ≤ 0.6 ms | whole bot AI incl. line-of-sight rays 0.04–0.36 ms/frame (≤ 2 rays per decision) | ✅ |
+| Bots hit the player | yes | 2 bots at ~20 m: 100 -> 16 HP in ~10 s, dead at 17.9 s (about 1 hit in 12 shots) | ✅ |
+| Bot vs bot | yes | player 260 m away: 4 armed bots, 2 killed by bots, the rest kept fighting / chasing | ✅ |
+| Fair fights | user | | ⏳ user |
+| Self-tests, 2-touch, lifecycle, release | pass | 0 failures; PASS; PASS (PSS 18.8 MB); VERIFY OK | ✅ |
+
+- Perception at each decision: the current target first, else the nearest enemy (player or bot) within 150 m in a 110° cone (all round within 12 m or just after a hit), one line-of-sight ray from the eye to the chest (shots, walls, terrain).
+- ATTACK (every step): turn at 300°/s, react 0.5–0.9 s, stop-and-shoot bursts (auto 3–6, semi 1–3, pump/bolt 1), pause 0.4–0.9 s and strafe between bursts, close in beyond 1.2x the gun's full-damage range, back off inside 6 m; spread = the gun's (aimed beyond 40 m) x 2.5 + 0.6°, damage x 0.7; magazines and reloads from the bag; switches to the other gun when one is empty.
+- CHASE to the last seen spot (10 s), INVESTIGATE shots heard within 120 m (the player's and other bots') and hits (go there, look round 5 s), FLEE below 30 HP or unarmed within 25 m (run 45 m, heal out of sight with its own meds).
+- Bots' shots show as tracers / impact puffs within 250 m of the camera; hits on the player show the damage direction; bot kills drop all their gear (M24).
+- Dev: `debug.sr.god 1` (bots cannot hurt the player), `debug.sr.botfight N` (N armed bots in a ring round the player), `botdump` shows the new states, kills, rays, shots.
+

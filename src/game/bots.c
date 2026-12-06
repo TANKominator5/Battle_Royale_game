@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "game/weapons.h"
 #include "world/collide.h"
 
 static float frand(Bots *bs)
@@ -19,6 +20,7 @@ void bots_new_match(Bots *bs, const World *w, uint32_t seed)
 {
     memset(bs, 0, sizeof *bs);
     bs->rng = seed ^ 0xB07B07u;
+    bs->player_killed_by = -1;
     nav_build(&bs->nav, w);
     int order[MAP_LANDING_COUNT];
     const int nl = w->nlanding;
@@ -35,6 +37,7 @@ void bots_new_match(Bots *bs, const World *w, uint32_t seed)
         b->spawn_t = BOT_LAND_MIN_S + frand(bs) * (BOT_LAND_MAX_S - BOT_LAND_MIN_S);
         b->tick = (uint8_t)i;
         b->goal_loot = -1;
+        b->target = -1;
         health_reset(&b->health);
         inv_reset(&b->inv);
     }
@@ -43,7 +46,7 @@ void bots_new_match(Bots *bs, const World *w, uint32_t seed)
 int bots_alive(const Bots *bs)
 {
     int n = 0;
-    for (int i = 0; i < bs->n; ++i) n += bs->b[i].state == BS_WAIT || bs->b[i].state == BS_LOOT || bs->b[i].state == BS_ROAM;
+    for (int i = 0; i < bs->n; ++i) n += bs->b[i].state == BS_WAIT || bot_active(&bs->b[i]);
     return n;
 }
 
@@ -149,6 +152,269 @@ static void enter(Bots *bs, Bot *b, int state, const GameState *g, const World *
     } else if (state == BS_ROAM) {
         release_claim(bs, b);
         pick_site(bs, b, w);
+    } else if (state == BS_INVEST || state == BS_CHASE) {
+        release_claim(bs, b);
+        b->scanning = 0;
+        b->state_len = state == BS_CHASE ? BOT_CHASE_S : BOT_INVEST_S + 20.0f;
+        const float *p = state == BS_CHASE ? b->last_seen : b->alert;
+        set_goal(b, p[0], p[1], p[2]);
+    } else if (state == BS_ATTACK) {
+        release_claim(bs, b);
+        b->react_t = BOT_REACT_MIN_S + frand(bs) * (BOT_REACT_MAX_S - BOT_REACT_MIN_S);
+        b->burst_left = 0;
+        b->pause_t = 0.0f;
+        b->strafe_dir = frand(bs) < 0.5f ? -1.0f : 1.0f;
+    } else if (state == BS_FLEE) {
+        release_claim(bs, b);
+        b->state_len = BOT_FLEE_S;
+        float dx = b->p.x - b->last_seen[0], dz = b->p.z - b->last_seen[2];
+        const float l = sqrtf(dx * dx + dz * dz);
+        if (l > 0.1f) { dx /= l; dz /= l; } else { dx = 1.0f; dz = 0.0f; }
+        float gx = b->p.x + dx * BOT_FLEE_M, gz = b->p.z + dz * BOT_FLEE_M;
+        gx = gx < 20.0f ? 20.0f : (gx > 980.0f ? 980.0f : gx);
+        gz = gz < 20.0f ? 20.0f : (gz > 980.0f ? 980.0f : gz);
+        set_goal(b, gx, b->p.y, gz);
+    }
+}
+
+/* ---- combat (M25) ---- */
+
+static int target_pos(const Bots *bs, const BotCtx *ctx, int t, float out[3], float *crouch)
+{
+    if (t == BOT_PLAYER) {
+        if (!ctx->player_alive) return 0;
+        memcpy(out, ctx->player, sizeof ctx->player);
+        *crouch = ctx->player_crouch;
+        return 1;
+    }
+    if (t < 0 || t >= bs->n || !bot_active(&bs->b[t])) return 0;
+    out[0] = bs->b[t].p.x; out[1] = bs->b[t].p.y; out[2] = bs->b[t].p.z;
+    *crouch = 0.0f;
+    return 1;
+}
+
+static int has_gun(const Bot *b)
+{
+    for (int s = 0; s < 2; ++s)
+        if (b->inv.weapon[s] && (b->inv.mag[s] || b->inv.count[k_items[b->inv.weapon[s]].ammo])) return 1;
+    return 0;
+}
+
+/* Take a usable gun in hand. */
+static void ready_gun(Bot *b)
+{
+    Inventory *v = &b->inv;
+    if (v->active != INV_NO_SLOT && v->weapon[v->active] &&
+        (v->mag[v->active] || v->count[k_items[v->weapon[v->active]].ammo])) return;
+    for (int s = 0; s < 2; ++s)
+        if (v->weapon[s] && (v->mag[s] || v->count[k_items[v->weapon[s]].ammo])) { v->active = (uint8_t)s; return; }
+}
+
+/* Line of sight from the bot's eye to a soldier at feet t (chest height). */
+static int los(Bots *bs, const World *w, const Bot *b, const float t[3], float crouch, float *dist)
+{
+    const float o[3] = { b->p.x, b->p.y + BOT_EYE_Y, b->p.z };
+    float d[3] = { t[0] - o[0], t[1] + 1.25f - 0.45f * crouch - o[1], t[2] - o[2] };
+    const float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    *dist = l;
+    if (l < 0.01f) return 1;
+    for (int i = 0; i < 3; ++i) d[i] /= l;
+    RayHit h;
+    bs->rays++;
+    return world_raycast(w, o, d, l - 0.4f, MAP_COLL_SHOT, 1, &h) == RAY_HIT_NONE;
+}
+
+static int in_view(const Bot *b, const float t[3], float dist)
+{
+    if (dist < BOT_SEE_ALWAYS_M || b->hurt_t > 0.0f) return 1;
+    const float a = b->yaw * 0.017453293f;
+    const float fx = sinf(a), fz = -cosf(a), dx = (t[0] - b->p.x) / dist, dz = (t[2] - b->p.z) / dist;
+    return fx * dx + fz * dz >= BOT_CONE_COS;
+}
+
+/* Keeps or finds a visible enemy (at most 2 rays). Sets b->target / sees / last_seen. */
+static void perceive(Bots *bs, Bot *b, const World *w, const BotCtx *ctx)
+{
+    float tp[3], cr, dist;
+    b->sees = 0;
+    if (b->target >= 0 && target_pos(bs, ctx, b->target, tp, &cr)) {
+        if (los(bs, w, b, tp, cr, &dist) && dist < BOT_SEE_M * 1.2f) {
+            b->sees = 1;
+            memcpy(b->last_seen, tp, sizeof tp);
+            b->seen_age = 0.0f;
+            return;
+        }
+    } else {
+        b->target = -1;
+    }
+    /* the nearest candidate in view: the player or another bot */
+    int best = -1;
+    float bd = BOT_SEE_M;
+    if (target_pos(bs, ctx, BOT_PLAYER, tp, &cr)) {
+        const float dx = tp[0] - b->p.x, dz = tp[2] - b->p.z, d = sqrtf(dx * dx + dz * dz);
+        if (d < bd && in_view(b, tp, d)) { bd = d; best = BOT_PLAYER; }
+    }
+    for (int i = 0; i < bs->n; ++i) {
+        const Bot *o = &bs->b[i];
+        if (o == b || !bot_active(o) || i == b->target) continue;
+        const float dx = o->p.x - b->p.x, dz = o->p.z - b->p.z, d2 = dx * dx + dz * dz;
+        if (d2 >= bd * bd) continue;
+        const float tq[3] = { o->p.x, o->p.y, o->p.z };
+        if (!in_view(b, tq, sqrtf(d2))) continue;
+        bd = sqrtf(d2);
+        best = i;
+    }
+    if (best < 0 || !target_pos(bs, ctx, best, tp, &cr)) return;
+    if (!los(bs, w, b, tp, cr, &dist)) return;
+    b->target = best;
+    b->sees = 1;
+    memcpy(b->last_seen, tp, sizeof tp);
+    b->seen_age = 0.0f;
+}
+
+static void record_shot(Bots *bs, const float from[3], const float to[3], int hit, int surface)
+{
+    BotShot *e = &bs->shots[bs->shot_count % BOT_SHOTS];
+    memcpy(e->from, from, sizeof e->from);
+    memcpy(e->to, to, sizeof e->to);
+    e->hit = (uint8_t)hit;
+    e->surface = (uint8_t)surface;
+    bs->shot_count++;
+}
+
+static void bot_damage_player(Bots *bs, const Bot *b, const BotCtx *ctx, float dmg, int zone)
+{
+    if (ctx->god || !ctx->player_health) return;
+    const float bearing = atan2f(b->p.x - ctx->player[0], -(b->p.z - ctx->player[2])) * 57.29578f;
+    damage_take(ctx->player_health, ctx->player_inv, dmg, zone, bearing);
+    if (ctx->player_health->hp <= 0.0f && bs->player_killed_by < 0) bs->player_killed_by = (int)(b - bs->b);
+}
+
+/* One shot (all pellets) at the current target. */
+static void fire(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx *ctx, const float tp[3], float crouch,
+                 int moving)
+{
+    Inventory *v = &b->inv;
+    const int wi = item_weapon_index(v->weapon[v->active]);
+    const WeaponDef *d = &k_weapons[wi];
+    v->mag[v->active]--;
+    const float o[3] = { b->p.x, b->p.y + BOT_EYE_Y, b->p.z };
+    const float aim[3] = { tp[0] - o[0], tp[1] + 1.2f - 0.45f * crouch - o[1], tp[2] - o[2] };
+    const float dist = sqrtf(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+    const float f[3] = { aim[0] / dist, aim[1] / dist, aim[2] / dist };
+    float rt[3] = { -f[2], 0.0f, f[0] };
+    const float rl = sqrtf(rt[0] * rt[0] + rt[2] * rt[2]);
+    if (rl > 1e-4f) { rt[0] /= rl; rt[2] /= rl; } else { rt[0] = 1.0f; }
+    const float up[3] = { f[1] * rt[2] - f[2] * rt[1], f[2] * rt[0] - f[0] * rt[2], f[0] * rt[1] - f[1] * rt[0] };
+    const float spread = ((dist > BOT_ADS_M ? d->spread_aim : d->spread_hip) * BOT_SPREAD_MUL * (moving ? 1.5f : 1.0f) +
+                          BOT_AIM_ERR_DEG) * 0.017453293f;
+    const float mz[3] = { o[0] + f[0] * 0.6f + rt[0] * 0.2f, o[1] - 0.2f, o[2] + f[2] * 0.6f + rt[2] * 0.2f };
+    for (int k = 0; k < d->pellets; ++k) {
+        const float rr = spread * sqrtf(frand(bs)), an = 6.2831853f * frand(bs);
+        const float ox = tanf(rr) * cosf(an), oy = tanf(rr) * sinf(an);
+        float dir[3] = { f[0] + rt[0] * ox + up[0] * oy, f[1] + rt[1] * ox + up[1] * oy, f[2] + rt[2] * ox + up[2] * oy };
+        const float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        for (int i = 0; i < 3; ++i) dir[i] /= l;
+        RayHit h;
+        const int kind = world_raycast(w, o, dir, SHOT_RANGE_M, MAP_COLL_SHOT, 1, &h);
+        const float wall_t = kind != RAY_HIT_NONE ? h.t : SHOT_RANGE_M;
+        float t;
+        int zone;
+        float to[3];
+        if (soldier_ray(o, dir, tp, crouch, wall_t, &t, &zone)) {
+            const float dmg = damage_base(wi, t, zone) * BOT_DMG_MULT;
+            if (b->target == BOT_PLAYER) bot_damage_player(bs, b, ctx, dmg, zone);
+            else bots_hit(bs, b->target, g, dmg, zone, (int)(b - bs->b), o);
+            for (int i = 0; i < 3; ++i) to[i] = o[i] + dir[i] * t;
+            if (k < 2) record_shot(bs, mz, to, 0, 0);
+        } else {
+            for (int i = 0; i < 3; ++i) to[i] = o[i] + dir[i] * wall_t;
+            if (k < 2) record_shot(bs, mz, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
+        }
+    }
+    bots_noise(bs, o, (int)(b - bs->b));
+}
+
+/* ATTACK, every step: face the enemy, react, shoot in bursts, strafe, reload, close in. */
+static void attack_step(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx *ctx, float dt)
+{
+    float tp[3], cr;
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    if (!target_pos(bs, ctx, b->target, tp, &cr)) { b->sees = 0; player_step(&b->p, w, &in, dt, b->yaw); return; }
+    if (!b->sees) memcpy(tp, b->last_seen, sizeof tp);
+    const float dx = tp[0] - b->p.x, dz = tp[2] - b->p.z, dist = sqrtf(dx * dx + dz * dz);
+    float dy = atan2f(dx, -dz) * 57.29578f - b->yaw;
+    while (dy > 180.0f) dy -= 360.0f;
+    while (dy < -180.0f) dy += 360.0f;
+    const float turn = BOT_AIM_TURN_DPS * dt;
+    b->yaw += dy > turn ? turn : (dy < -turn ? -turn : dy);
+    ready_gun(b);
+    Inventory *v = &b->inv;
+    const int s = v->active;
+    const int have = s != INV_NO_SLOT && v->weapon[s];
+    const WeaponDef *d = have ? &k_weapons[item_weapon_index(v->weapon[s])] : NULL;
+    if (b->react_t > 0.0f) b->react_t -= dt;
+    if (b->shot_cd > 0.0f) b->shot_cd -= dt;
+    if (b->reload_t > 0.0f) {                              /* reloading */
+        b->reload_t -= dt;
+        if (b->reload_t <= 0.0f && have) {
+            const int ammo = k_items[v->weapon[s]].ammo;
+            int n = d->mag - v->mag[s];
+            if (n > v->count[ammo]) n = v->count[ammo];
+            v->mag[s] = (uint8_t)(v->mag[s] + n);
+            v->count[ammo] = (uint16_t)(v->count[ammo] - n);
+        }
+    } else if (have && !v->mag[s] && v->count[k_items[v->weapon[s]].ammo]) {
+        b->reload_t = d->reload_s;
+    }
+    int firing = 0;
+    if (have && b->sees && b->react_t <= 0.0f && b->reload_t <= 0.0f && v->mag[s] && fabsf(dy) < 8.0f &&
+        dist < d->range_zero * 1.1f) {
+        if (b->pause_t > 0.0f) {
+            b->pause_t -= dt;
+        } else {
+            if (!b->burst_left) {
+                b->burst_left = (uint8_t)(d->mode == WM_AUTO ? 3 + (int)(frand(bs) * 4.0f)
+                                                               : (d->mode == WM_PUMP ? 1 : 1 + (int)(frand(bs) * 3.0f)));
+            }
+            firing = 1;
+            if (b->shot_cd <= 0.0f) {
+                fire(bs, b, g, w, ctx, tp, cr, 0);
+                b->shot_cd = 60.0f / d->rpm + (d->mode == WM_AUTO ? 0.0f : BOT_SEMI_EXTRA_S);
+                if (--b->burst_left == 0) {
+                    b->pause_t = BOT_PAUSE_MIN_S + frand(bs) * (BOT_PAUSE_MAX_S - BOT_PAUSE_MIN_S);
+                    if (frand(bs) < 0.35f) b->strafe_dir = -b->strafe_dir;
+                }
+            }
+        }
+    }
+    if (!firing) {                                         /* between bursts: strafe, close in if far */
+        in.move_x = b->strafe_dir * 0.8f;
+        if (!b->sees || (d && dist > d->range_full * BOT_CLOSE_IN)) in.move_y = -1.0f;
+        else if (dist < 6.0f) in.move_y = 0.6f;
+    }
+    player_step(&b->p, w, &in, dt, b->yaw);
+    if (b->p.blocked && !firing) b->strafe_dir = -b->strafe_dir;
+}
+
+void bots_noise(Bots *bs, const float pos[3], int source)
+{
+    for (int i = 0; i < bs->n; ++i) {
+        Bot *b = &bs->b[i];
+        if (i == source || !bot_active(b) || b->state == BS_ATTACK || b->state == BS_FLEE) continue;
+        const float dx = pos[0] - b->p.x, dz = pos[2] - b->p.z;
+        if (dx * dx + dz * dz > BOT_HEAR_M * BOT_HEAR_M || dx * dx + dz * dz < 1.0f) continue;
+        if (b->state == BS_INVEST && b->state_t < 3.0f) continue;   /* already on its way */
+        b->alert[0] = pos[0] + (frand(bs) - 0.5f) * 16.0f;
+        b->alert[1] = pos[1];
+        b->alert[2] = pos[2] + (frand(bs) - 0.5f) * 16.0f;
+        b->state = BS_INVEST;                              /* entered at its next decision */
+        b->state_t = 0.0f;
+        b->scanning = 0;
+        b->state_len = BOT_INVEST_S + 20.0f;
+        release_claim(bs, b);
+        set_goal(b, b->alert[0], b->alert[1], b->alert[2]);
     }
 }
 
@@ -173,8 +439,38 @@ static void open_doors(GameState *g, const World *w, const Bot *b)
     }
 }
 
-static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const float player[3])
+static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx *ctx)
 {
+    const float *player = ctx->player;
+    /* M25: who can I see, should I fight or run? */
+    perceive(bs, b, w, ctx);
+    const int armed = has_gun(b), low = b->health.hp < BOT_FLEE_HP;
+    if (b->sees) {
+        const float sx = b->last_seen[0] - b->p.x, sz = b->last_seen[2] - b->p.z, sd = sqrtf(sx * sx + sz * sz);
+        if ((low && b->state != BS_FLEE) || (!armed && sd < BOT_UNARMED_FLEE_M && b->state != BS_FLEE)) {
+            enter(bs, b, BS_FLEE, g, w);
+            return;
+        }
+        if (armed && b->state != BS_FLEE && b->state != BS_ATTACK) { enter(bs, b, BS_ATTACK, g, w); return; }
+    } else if (b->state == BS_ATTACK) {
+        enter(bs, b, low ? BS_FLEE : BS_CHASE, g, w);
+        return;
+    }
+    if (b->state == BS_ATTACK) return;
+    if (b->state == BS_FLEE) {
+        const float fx = b->goal[0] - b->p.x, fz = b->goal[2] - b->p.z;
+        if (b->state_t > b->state_len || fx * fx + fz * fz < 9.0f) {
+            if (!b->sees && !b->health.med) health_use(&b->health, &b->inv);   /* out of sight: heal */
+            if (!b->health.med) enter(bs, b, BS_ROAM, g, w);
+        }
+        return;
+    }
+    if (b->state == BS_INVEST || b->state == BS_CHASE) {
+        const float ix = b->goal[0] - b->p.x, iz = b->goal[2] - b->p.z;
+        if (!b->scanning && ix * ix + iz * iz < 16.0f) { b->scanning = 1; b->state_t = 0.0f; b->state_len = BOT_INVEST_S; }
+        if (b->state_t > b->state_len) enter(bs, b, has_gun(b) ? BS_ROAM : BS_LOOT, g, w);
+        return;
+    }
     const float dx = b->goal[0] - b->p.x, dz = b->goal[2] - b->p.z, dist = sqrtf(dx * dx + dz * dz);
     if (b->state == BS_LOOT) {
         const LootItem *it = b->goal_loot >= 0 ? &g->loot.items[b->goal_loot] : NULL;
@@ -200,7 +496,7 @@ static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const float p
     /* Stuck: side-step -> new goal -> hidden teleport (one step each). */
     if (b->escalate == 3) {
         const float px = player[0] - b->p.x, pz = player[2] - b->p.z;
-        if (px * px + pz * pz > BOT_TELEPORT_HIDE_M * BOT_TELEPORT_HIDE_M && w->nlanding) {
+        if (px * px + pz * pz > BOT_TELEPORT_HIDE_M * BOT_TELEPORT_HIDE_M && w->nlanding && b->state != BS_ATTACK) {
             const MapLanding *L = &w->landing[(int)(frand(bs) * (float)w->nlanding) % w->nlanding];
             b->p.x = b->p.px = L->x; b->p.z = b->p.pz = L->z; b->p.y = b->p.py = L->y;
             b->p.vy = 0.0f; b->p.on_ground = 1;
@@ -250,6 +546,7 @@ static void move(Bots *bs, Bot *b, GameState *g, const World *w, float dt)
     const float turn = BOT_TURN_DPS * dt;
     b->yaw += dy > turn ? turn : (dy < -turn ? -turn : dy);
     if (!arrive) in.move_y = fabsf(dy) > 100.0f ? -0.3f : (b->state == BS_LOOT && dist < 6.0f ? -0.5f : -1.0f);
+    in.sprint = (uint8_t)(b->state == BS_FLEE && !arrive && fabsf(dy) < 60.0f);
     player_step(&b->p, w, &in, dt, b->yaw);
     (void)g;
     /* progress check every second */
@@ -285,8 +582,9 @@ static void move(Bots *bs, Bot *b, GameState *g, const World *w, float dt)
     }
 }
 
-void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, const float player[3])
+void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, const BotCtx *ctx)
 {
+    const float *player = ctx->player;
     bs->frame++;
     for (int i = 0; i < bs->n; ++i) {
         Bot *b = &bs->b[i];
@@ -311,8 +609,23 @@ void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, 
         const float px = player[0] - b->p.x, pz = player[2] - b->p.z;
         const int near = px * px + pz * pz < BOT_NEAR_M * BOT_NEAR_M;
         const uint32_t period = near ? 6u : 30u;               /* 10 Hz near, 2 Hz far */
-        if (!bs->hold && (bs->frame + b->tick) % period == 0) decide(bs, b, g, w, player);
-        if (!bs->hold && (b->state == BS_LOOT || b->state == BS_ROAM)) move(bs, b, g, w, dt);
+        if (b->hurt_t > 0.0f) b->hurt_t -= dt;
+        b->seen_age += dt;
+        const uint32_t per = b->state == BS_ATTACK ? 6u : period;   /* fights always decide at 10 Hz */
+        if (!bs->hold && (bs->frame + b->tick) % per == 0) decide(bs, b, g, w, ctx);
+        if (!bs->hold) {
+            if (b->state == BS_ATTACK) attack_step(bs, b, g, w, ctx, dt);
+            else if (b->state == BS_INVEST || b->state == BS_CHASE) {
+                if (b->scanning) {                             /* look round */
+                    GameInput in;
+                    memset(&in, 0, sizeof in);
+                    b->yaw += BOT_SCAN_DPS * dt;
+                    player_step(&b->p, w, &in, dt, b->yaw);
+                } else {
+                    move(bs, b, g, w, dt);
+                }
+            } else if (bot_active(b)) move(bs, b, g, w, dt);
+        }
         if (bs->hold) { b->p.px = b->p.x; b->p.py = b->p.y; b->p.pz = b->p.z; }
         health_step(&b->health, &b->inv, dt);
         AnimInput ai;
@@ -321,16 +634,34 @@ void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, 
         ai.vz = (b->p.z - b->p.pz) / dt;
         ai.on_ground = b->p.on_ground;
         ai.view_yaw = b->yaw;
+        ai.aim = (uint8_t)(b->state == BS_ATTACK);
+        ai.face_view = (uint8_t)(b->state == BS_ATTACK || b->scanning);
         anim_step(&b->anim, &ai, dt);
     }
 }
 
-int bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone)
+int bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone, int attacker, const float from[3])
 {
     Bot *b = &bs->b[i];
-    if (b->state != BS_LOOT && b->state != BS_ROAM) return 0;
+    if (!bot_active(b)) return 0;
     damage_take(&b->health, &b->inv, dmg, zone, -1000.0f);
-    if (b->health.hp > 0.0f) return 0;
+    if (b->health.hp > 0.0f) {                             /* turn on the attacker */
+        b->hurt_t = BOT_HURT_ALERT_S;
+        memcpy(b->alert, from, sizeof b->alert);
+        if (b->state != BS_ATTACK && b->state != BS_FLEE) {
+            b->target = attacker;
+            memcpy(b->last_seen, from, sizeof b->last_seen);
+            b->state = BS_INVEST;
+            b->state_t = 0.0f;
+            b->scanning = 0;
+            b->state_len = BOT_INVEST_S + 20.0f;
+            release_claim(bs, b);
+            set_goal(b, from[0], from[1], from[2]);
+        }
+        return 0;
+    }
+    if (attacker == BOT_PLAYER) bs->kills_by_player++;
+    else bs->kills_by_bots++;
     /* Death: everything it carried drops where it fell. */
     const float pos[3] = { b->p.x, b->p.y, b->p.z };
     for (int s = 0; s < 2; ++s) inv_drop_weapon(&b->inv, &g->loot, s, pos, b->yaw + 60.0f * (float)s);

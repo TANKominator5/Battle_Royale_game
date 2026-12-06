@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m24"
+#define GAME_VERSION  "0.0.1-m25"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -204,6 +204,31 @@
 #define BOT_STUCK_TELEPORT_S     8.0f
 #define BOT_TELEPORT_HIDE_M      80.0f  /* only teleport when the player is at least this far */
 #define BOT_BODY_S               12.0f  /* a dead bot's body stays this long */
+/* Bot combat (M25, PLAN.md 7.3). */
+#define BOT_SEE_M                150.0f
+#define BOT_CONE_COS             0.5736f /* 110 degree view cone */
+#define BOT_SEE_ALWAYS_M         12.0f  /* all round when this close */
+#define BOT_HEAR_M               120.0f
+#define BOT_EYE_Y                1.55f
+#define BOT_REACT_MIN_S          0.5f
+#define BOT_REACT_MAX_S          0.9f
+#define BOT_SPREAD_MUL           2.5f   /* x the gun's spread */
+#define BOT_AIM_ERR_DEG          0.6f
+#define BOT_ADS_M                40.0f  /* aimed spread beyond this */
+#define BOT_DMG_MULT             0.7f
+#define BOT_SEMI_EXTRA_S         0.18f  /* semi-auto: time between trigger pulls */
+#define BOT_PAUSE_MIN_S          0.4f   /* between bursts */
+#define BOT_PAUSE_MAX_S          0.9f
+#define BOT_AIM_TURN_DPS         300.0f
+#define BOT_CLOSE_IN             1.2f   /* x the gun's full-damage range */
+#define BOT_FLEE_HP              30.0f
+#define BOT_FLEE_M               45.0f
+#define BOT_FLEE_S               10.0f
+#define BOT_UNARMED_FLEE_M       25.0f
+#define BOT_CHASE_S              10.0f
+#define BOT_INVEST_S             5.0f   /* looking round at the point */
+#define BOT_SCAN_DPS             90.0f
+#define BOT_HURT_ALERT_S         2.0f   /* all-round view after a hit */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */
 #define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */
