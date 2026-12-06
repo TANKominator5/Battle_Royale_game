@@ -17,15 +17,23 @@
 #include "mapfile.h"
 
 #define ACTORSFILE_MAGIC    0x43414252u   /* "RBAC" read as little-endian u32 */
-#define ACTORSFILE_VERSION  1u
+#define ACTORSFILE_VERSION  2u            /* v2 (M20): + helicopter */
 #define ACTORS_MESH_UNITS   1024.0f
 
 enum ActorsSectionId {
     ACTSEC_SKELETON   = 1,  /* ACT_PART_COUNT records of ACT_BONE_SIZE bytes */
     ACTSEC_SOLDIER_L0 = 2,  /* meshes: u32 vcount, u32 icount, vertices, u16 indices */
     ACTSEC_SOLDIER_L1 = 3,
-    ACTSEC_SOLDIER_L2 = 4
+    ACTSEC_SOLDIER_L2 = 4,
+    ACTSEC_HELI       = 5   /* helicopter (M20): parts ACT_HELI_* */
 };
+
+/* Helicopter parts and rotor axes (rest pose, metres; facing -Z). */
+enum { ACT_HELI_BODY = 0, ACT_HELI_ROTOR = 1, ACT_HELI_TAIL = 2 };
+#define ACT_HELI_ROTOR_X   0.0f      /* main rotor: vertical axis through here */
+#define ACT_HELI_ROTOR_Z   0.0f
+#define ACT_HELI_TAIL_Y    2.20f     /* tail rotor: axis along x through (y, z) */
+#define ACT_HELI_TAIL_Z    6.15f
 
 /* Parts (frozen order). Parent always has a lower index. */
 enum ActorPart {

@@ -112,6 +112,26 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         text_right(b, &p, 838.0f, 32.0f, 13.0f, COL_DIM, clk);
     }
 
+    /* Helicopter / descent: a banner instead of the ground HUD. */
+    if (st->mode != HUD_GROUND) {
+        char line[32];
+        StrBuf sb;
+        sb_init(&sb, line, (int)sizeof line);
+        if (st->mode == HUD_FLIGHT) {
+            sb_str(&sb, "AUTO-JUMP IN ");
+            sb_u32(&sb, (uint32_t)(st->auto_jump_s + 0.99f));
+            text_centre(b, &p, 427.0f, 222.0f, 18.0f, COL_TEXT, "TAP JUMP TO DROP");
+            text_centre(b, &p, 427.0f, 250.0f, 14.0f, 0xF2C14EFFu, line);
+        } else {
+            sb_str(&sb, "HEIGHT ");
+            sb_u32(&sb, (uint32_t)(st->height_m > 0.0f ? st->height_m + 0.5f : 0.0f));
+            sb_str(&sb, " M");
+            text_centre(b, &p, 427.0f, 222.0f, 16.0f, COL_TEXT, line);
+            text_centre(b, &p, 427.0f, 246.0f, 11.0f, COL_DIM, "STEER WITH THE STICK");
+        }
+        return;
+    }
+
     /* Health bar (277, 456, 300 x 14), 10 segments. */
     {
         const float x0 = 277.0f, y0 = 461.0f, bw = 300.0f, bh = 12.0f;     /* below the weapon slots */
@@ -141,3 +161,16 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     gear_icon(b, &p, 50.0f, 450.0f, "V", st->vest);
     gear_icon(b, &p, 84.0f, 450.0f, "B", st->pack);
 }
+
+void hud_menu(Batch *b, int32_t w, int32_t h)
+{
+    Px p;
+    p.kx = (float)w / (float)DISPLAY_REF_W;
+    p.ky = (float)h / (float)DISPLAY_REF_H;
+    rect(b, &p, 0.0f, 110.0f, 854.0f, 150.0f, 0x0C100E90u);
+    text_centre(b, &p, 427.0f, 135.0f, 44.0f, COL_TEXT, "SURVIVE ROYALE");
+    text_centre(b, &p, 427.0f, 200.0f, 15.0f, 0xF2C14EFFu, "Land. Loot. Survive the last bot.");
+    text_centre(b, &p, 427.0f, 228.0f, 11.0f, COL_DIM, "Offline - 1 km island - 20 bots");
+    text_centre(b, &p, 427.0f, 445.0f, 10.0f, COL_DIM, GAME_VERSION);
+}
+

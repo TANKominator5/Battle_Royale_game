@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "render/fog.h"
 #include "platform/log.h"
 #include "weapon_shapes.h"
 
@@ -225,7 +226,7 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
     glUseProgram(t->prog);
     glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
     glUniform3f(t->u_cam, cam[0], cam[1], cam[2]);
-    glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), 1.0f, 0.0f);
+    glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), 1.0f, 0.0f);
     glEnableVertexAttribArray(ATTR_POS);
     glEnableVertexAttribArray(ATTR_COLOR);
     glVertexAttribPointer(ATTR_POS, 3, GL_FLOAT, GL_FALSE, VSTRIDE, (const void *)0);

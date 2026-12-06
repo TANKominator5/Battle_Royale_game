@@ -555,3 +555,19 @@ Inventory panel (`ui/inventory_ui.c`): BAG toggles it, the game keeps running; h
 
 Crouch: tap toggle (right edge above FIRE), crouched speed ×0.45, camera 0.45 m lower with the crouch blend, JUMP from a crouch only stands up, sprint lock stands up. Weapon slots 64 tall.
 
+## M20 — start screen, helicopter, flight paths, jump, auto-eject (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Frame rate in flight | 57 | **57.4 FPS, 0 missed of 378 presents**, 30–43 draws, 9.5–9.9k tris (LOD1 by distance, draw cap 48, far 340 m, fog 110–330 m) | ✅ |
+| Flight paths baked + checked | 8, over land, ≥ 2 POIs | seed 48: 8 paths (≥ 450 m of land, ≥ 2 towns/compound within 150 m, spread in angle/offset); seeds 1, 7: 8. New hard check `flight`. Map v8 re-locked (user-approved), SHA-256 45B6170A… | ✅ |
+| Jump / auto-eject | works | JUMP at 14–18 s; no JUMP → auto-eject at 27.9 s (60 m before the last land on the path, ≤ 40 s cap); landed 8–9 s later | ✅ |
+| Jump timing | user | | ⏳ user |
+| Self-tests, 2-touch (6/6), lifecycle, release build | pass | map 9/9, player 19/19, inventory 9/9; 2-touch PASS; lifecycle PASS; release VERIFY OK | ✅ |
+
+Match flow (`game/flight.c`, main): **MENU** (title over a slow orbit of the island, PLAY) → **FLIGHT** (helicopter on the match's path at 42 m/s, 120 m; orbit camera around it, look drag; "TAP JUMP TO DROP / AUTO-JUMP IN n") → **DROP** (placeholder until M21: sink 11 m/s, steer 9 m/s with the stick; a deep-water landing moves to the nearest wadeable ground) → **GROUND**. The match timer starts at PLAY. Phase decides the visible buttons; the joystick is hidden in the menu and the helicopter. Dev teleports go straight to GROUND (a new match when coming from the menu).
+
+Helicopter: actors.bin v2 section, 320 tris (olive body, glass, boom, fin, stabiliser, skids; main and tail rotor as separate parts turned by the P1 bone matrices). Fog distances are per frame now (`render/fog.h`).
+
+Note: `twotouch_test.ps1` now tags its state queries per run — a stale log line from an earlier run had caused one false FAIL.
+

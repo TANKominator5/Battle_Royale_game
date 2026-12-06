@@ -157,6 +157,7 @@ typedef struct MapStats {
     int      towns, compound;
     double   comp_x, comp_z, comp_town_m;   /* compound centre, distance to the nearest town */
     int      loot, loot_indoor, loot_compound, loot_outdoor, loot_t3, loot_bad;   /* M16 */
+    int      flight_paths;                  /* M20 */
     int      trees, rocks, trees_chunk_max;
     uint32_t static_tris_lod0, static_tris_lod1;
     /* View audit (stage 16): worst eye-height view */
@@ -241,6 +242,10 @@ int  ui_write(const char *path);                      /* M18 UI atlas + HUD font
 /* Stage 12 (M16): loot points from the built colliders; returns the count. */
 typedef struct LootPt { double x, y, z; int tier, cat, kind; } LootPt;   /* kind 0 indoor, 1 compound, 2 outdoor */
 int  loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st);
+/* Stage 14 (M20): helicopter flight paths; returns the count (MAP_FLIGHT_COUNT when it passes). */
+#define FLIGHT_ALT_M  120.0
+typedef struct FlightPath { double x0, z0, x1, z1, alt, land, ang, off; int pois; } FlightPath;
+int  flight_paths(const Map *m, FlightPath *out, MapStats *st);
 
 int  preview_write_bmp(const Map *m, const char *path);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);

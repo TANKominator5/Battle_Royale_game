@@ -22,7 +22,7 @@
 
 typedef enum ButtonId {
     BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED,
-    BTN_SLOT1, BTN_SLOT2, BTN_PICKUP, BTN_BAG, BTN_PAUSE, BTN_OPEN, BTN_CROUCH,
+    BTN_SLOT1, BTN_SLOT2, BTN_PICKUP, BTN_BAG, BTN_PAUSE, BTN_OPEN, BTN_CROUCH, BTN_PLAY, BTN_HELI_JUMP,
     BTN_DEV_RES, BTN_DEV_PACE, BTN_DEV_LOAD, BTN_DEV_VIZ,
     BTN_COUNT
 } ButtonId;
@@ -68,6 +68,7 @@ typedef struct Controls {
     uint32_t pressed_mask;         /* buttons pressed this frame */
     uint32_t released_mask;        /* buttons released this frame */
     uint32_t held_mask;            /* buttons currently held */
+    uint8_t  hide_stick;           /* M20: no joystick (start screen, helicopter): touches go to look */
     /* M19: an open panel (inventory) takes the touches that land on it as taps. */
     uint8_t  panel_open;
     float    panel_x, panel_y, panel_w, panel_h;

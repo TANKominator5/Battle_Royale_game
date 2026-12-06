@@ -30,13 +30,15 @@ Unlock-Phone
 Get-ToolOutput $Adb @('shell', "am start -S -W -n $PackageName/$ActivityName") | Out-Null
 Start-Sleep -Seconds 5
 $script:n = 0
+$script:tag = 'r' + (Get-Random -Minimum 10000 -Maximum 99999)   # unique per run: never match a stale log line
+Get-ToolOutput $Adb @('logcat', '-c') | Out-Null
 function Get-State {
     $script:n++
-    Get-ToolOutput $Adb @('shell', "setprop debug.sr.where s$($script:n)") | Out-Null
+    Get-ToolOutput $Adb @('shell', "setprop debug.sr.where $($script:tag)s$($script:n)") | Out-Null
     $line = $null
     for ($t = 0; ($t -lt 12) -and (-not $line); $t++) {          # dev props are polled about once a second
         Start-Sleep -Milliseconds 300
-        $line = Get-ToolOutput $Adb @('logcat', '-d', '-s', "${LogTag}:V") | Where-Object { $_ -match "where s$($script:n):" } | Select-Object -Last 1
+        $line = Get-ToolOutput $Adb @('logcat', '-d', '-s', "${LogTag}:V") | Where-Object { $_ -match "where $($script:tag)s$($script:n):" } | Select-Object -Last 1
     }
     if ("$line" -match 'pos ([\d.-]+) ([\d.-]+) ([\d.-]+) yaw ([\d.-]+) pitch ([\d.-]+) ground (\d) crouch (\d) sprint (\d) jumps (\d+) inv (\d)') {
         return [pscustomobject]@{ X = [float]$Matches[1]; Y = [float]$Matches[2]; Z = [float]$Matches[3]; Yaw = [float]$Matches[4];

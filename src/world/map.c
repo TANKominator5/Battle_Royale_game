@@ -217,6 +217,10 @@ const char *map_validate(const uint8_t *d, uint32_t len)
         if (e[MLT_TIER] < 1u || e[MLT_TIER] > 3u || e[MLT_CAT] >= MAP_LOOT_CAT_COUNT || x > 16000u || z > 16000u)
             return fail("loot point %u bad (tier %u)", i, e[MLT_TIER]);
     }
+    SecRef fl;
+    if (!find_section(d, MAPSEC_FLIGHT, &fl) || fl.stride != MAP_FLIGHT_SIZE || fl.count < 1 || fl.count > MAP_FLIGHT_COUNT ||
+        fl.size != fl.count * MAP_FLIGHT_SIZE)
+        return fail("flight section missing or bad (%u)", fl.count, 0);
     return NULL;
 }
 
@@ -443,6 +447,23 @@ int world_load(World *w, AAssetManager *am, const char *name)
             l->y = (float)(int16_t)le_rd16(e + MLT_Y) / MAP_POS_UNITS;
             l->tier = e[MLT_TIER];
             l->cat = e[MLT_CAT];
+        }
+    }
+
+    /* Flight paths (M20). */
+    {
+        SecRef fl;
+        find_section(data, MAPSEC_FLIGHT, &fl);
+        w->nflight = (int)fl.count;
+        for (int i = 0; i < w->nflight; ++i) {
+            const uint8_t *e = data + fl.off + (uint32_t)i * MAP_FLIGHT_SIZE;
+            MapFlight *f = &w->flight[i];
+            f->x0 = (float)(int16_t)le_rd16(e + MFL_X0) / 8.0f;
+            f->z0 = (float)(int16_t)le_rd16(e + MFL_Z0) / 8.0f;
+            f->x1 = (float)(int16_t)le_rd16(e + MFL_X1) / 8.0f;
+            f->z1 = (float)(int16_t)le_rd16(e + MFL_Z1) / 8.0f;
+            f->alt = le_rd16(e + MFL_ALT) / 16.0f;
+            f->pois = e[MFL_POIS];
         }
     }
 

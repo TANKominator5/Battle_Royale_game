@@ -6,6 +6,7 @@
 
 #include "actorsfile.h"
 #include "config.h"
+#include "render/fog.h"
 #include "platform/log.h"
 #include "render/shaders.h"
 #include "world/map.h"
@@ -63,6 +64,7 @@ int actors_gl_init(ActorsGL *a, AAssetManager *am)
             a->skel.parent[p] = parent;
         }
     for (int l = 0; l < 3 && !err; ++l) err = load_mesh(&a->lod[l], d, k_lod_sec[l], &a->lod_tris[l]);
+    if (!err) err = load_mesh(&a->heli, d, ACTSEC_HELI, &a->heli_tris);
     AAsset_close(as);
     if (err) {
         LOGE("actors: %s", err);
@@ -95,6 +97,8 @@ void actors_gl_shutdown(ActorsGL *a)
         if (a->lod[l].vbo) glDeleteBuffers(1, &a->lod[l].vbo);
         if (a->lod[l].ibo) glDeleteBuffers(1, &a->lod[l].ibo);
     }
+    if (a->heli.vbo) glDeleteBuffers(1, &a->heli.vbo);
+    if (a->heli.ibo) glDeleteBuffers(1, &a->heli.ibo);
     if (a->prog) glDeleteProgram(a->prog);
     actors_gl_lost(a);
 }
@@ -123,12 +127,15 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
         const float cx = m[0] * rx + m[4] * ry + m[8] * rz + m[12];
         const float cy = m[1] * rx + m[5] * ry + m[9] * rz + m[13];
         const float cw = m[3] * rx + m[7] * ry + m[11] * rz + m[15];
-        const float mr = 1.2f * (fabsf(m[0]) + fabsf(m[5]) + 1.0f);
+        const float rad = s->mesh == ACTOR_HELI ? 7.0f : 1.2f;
+        const float mr = rad * (fabsf(m[0]) + fabsf(m[5]) + 1.0f);
         if (cw < -1.2f || cx > cw + mr || cx < -cw - mr || cy > cw + mr || cy < -cw - mr) continue;
-        const int l = dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2);
+        const int l = s->mesh == ACTOR_HELI ? 3 : (dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2));
+        const ActorLod *lm = l == 3 ? &a->heli : &a->lod[l];
+        const int ltris = l == 3 ? a->heli_tris : a->lod_tris[l];
         if (l != bound) {
-            glBindBuffer(GL_ARRAY_BUFFER, a->lod[l].vbo);
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, a->lod[l].ibo);
+            glBindBuffer(GL_ARRAY_BUFFER, lm->vbo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, lm->ibo);
             glVertexAttribPointer(ATTR_POS, 4, GL_SHORT, GL_FALSE, MAP_VERTEX_STRIDE, (const void *)0);
             glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, MAP_VERTEX_STRIDE, (const void *)8);
             bound = l;
@@ -137,16 +144,16 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
         const Mat4 rot = mat4_rotate_y(-s->yaw_deg);
         model = mat4_mul(&model, &rot);
         const Mat4 mvp = mat4_mul(vp, &model);
-        float f = (dist - FOG_START_M) / (FOG_END_M - FOG_START_M);
+        float f = (dist - g_fog.start) / (g_fog.end - g_fog.start);
         f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
         glUniformMatrix4fv(a->u_mvp, 1, GL_FALSE, mvp.m);
         glUniform4fv(a->u_bone, ACT_PART_COUNT * 3, s->bones);
         glUniform4fv(a->u_tint, ACT_PART_COUNT, s->tint);
         glUniform1f(a->u_fog_amt, f * f);
-        glDrawElements(GL_TRIANGLES, a->lod[l].icount, GL_UNSIGNED_SHORT, 0);
+        glDrawElements(GL_TRIANGLES, lm->icount, GL_UNSIGNED_SHORT, 0);
         rc->draws++;
-        rc->tris += (uint32_t)a->lod_tris[l];
-        tris += a->lod_tris[l];
+        rc->tris += (uint32_t)ltris;
+        tris += ltris;
     }
     glDisableVertexAttribArray(ATTR_POS);
     glDisableVertexAttribArray(ATTR_COLOR);

@@ -6,7 +6,10 @@
 #include "platform/clock.h"
 #include "platform/log.h"
 #include "propsfile.h"
+#include "render/fog.h"
 #include "render/shaders.h"
+
+FogParams g_fog = { FOG_START_M, FOG_END_M };   /* set per frame by the app (flight vs ground) */
 #include "uifile.h"
 #include "ui/font.h"
 #include "world/map.h"

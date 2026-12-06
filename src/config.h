@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m19"
+#define GAME_VERSION  "0.0.1-m20"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -97,6 +97,20 @@
 #define PLAYER_CROUCH_FACTOR     0.45f  /* crouched speed / standing speed (M19) */
 #define CAM_CROUCH_DROP_M        0.45f  /* the camera follows the head down when crouched */
 
+/* ---- Match start: helicopter (M20) ---- */
+#define FLIGHT_SPEED_MPS         42.0f  /* ~1.5 km path in ~36 s */
+#define FLIGHT_MAX_S             40.0f  /* auto-eject at the latest after this */
+#define FLIGHT_EJECT_MARGIN_M    60.0f  /* auto-eject this far before the last land on the path */
+#define FLIGHT_CAM_DIST_M        24.0f  /* orbit camera around the helicopter */
+#define FLIGHT_FOG_START_M       110.0f /* the fog moves out in the air */
+#define FLIGHT_FOG_END_M         330.0f
+#define FLIGHT_FAR_PLANE_M       340.0f
+#define FLIGHT_MAX_DRAWS         48     /* terrain chunks drawn from the air (LOD1 by distance) */
+#define DROP_SINK_MPS            11.0f  /* M20 placeholder descent until M21 freefall + parachute */
+#define DROP_STEER_MPS           9.0f
+#define MENU_ORBIT_R_M           480.0f /* start screen: slow orbit around the island */
+#define MENU_ORBIT_ALT_M         150.0f
+
 /* ---- Soldier (M15) ---- */
 #define ACTOR_LOD0_M             15.0f  /* near model below this camera distance */
 #define ACTOR_LOD1_M             60.0f  /* mid model below this, far model beyond */
@@ -169,6 +183,8 @@
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
 #define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
 #define CTRL_CROUCH              812.0f, 236.0f, 36.0f           /* M19: right edge above FIRE (tap = toggle) */
+#define CTRL_PLAY                307.0f, 330.0f, 240.0f, 80.0f   /* M20 start screen */
+#define CTRL_HELI_JUMP           640.0f, 300.0f, 180.0f, 80.0f   /* M20 helicopter (PLAN section 8) */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f

@@ -435,6 +435,30 @@ static void mesh_out(Bytes *out, AMesh *m, uint32_t *nv)
     *nv = m->nv;
 }
 
+/* ---- the helicopter (M20): olive body, glass, boom, fin, skids, rotors ---- */
+static void helicopter(AMesh *m)
+{
+    static const double C_BODY[3] = { 85, 96, 63 }, C_DARK[3] = { 44, 46, 44 }, C_GLASS[3] = { 36, 46, 54 };
+    const double bc[3] = { 0.0, 1.45, -0.5 }, br[3] = { 1.05, 1.05, 2.05 };
+    ellipsoid(m, ACT_HELI_BODY, bc, br, 10, 6, 0.0, 3.14159265358979, C_BODY, 0.0);
+    const double gc[3] = { 0.0, 1.70, -1.30 }, gr[3] = { 0.88, 0.70, 1.05 };
+    ellipsoid(m, ACT_HELI_BODY, gc, gr, 8, 3, 0.0, 1.70, C_GLASS, 0.0);                        /* windshield */
+    box(m, ACT_HELI_BODY, -0.50, 2.30, -0.70, 0.50, 2.62, 0.95, C_BODY);                        /* engine */
+    box(m, ACT_HELI_BODY, -0.18, 1.45, 1.10, 0.18, 1.85, 6.25, C_BODY);                         /* tail boom */
+    box(m, ACT_HELI_BODY, -0.06, 1.60, 5.70, 0.06, 3.00, 6.40, C_BODY);                         /* fin */
+    box(m, ACT_HELI_BODY, -0.90, 1.60, 5.00, 0.90, 1.68, 5.50, C_BODY);                         /* stabiliser */
+    box(m, ACT_HELI_BODY, -0.08, 2.62, -0.10, 0.08, 2.86, 0.10, C_DARK);                        /* mast */
+    for (int sd = -1; sd <= 1; sd += 2) {
+        box(m, ACT_HELI_BODY, sd * 0.95 - 0.05, 0.00, -1.90, sd * 0.95 + 0.05, 0.08, 1.70, C_DARK);   /* skid */
+        box(m, ACT_HELI_BODY, sd * 0.85 - 0.04, 0.08, -1.05, sd * 0.85 + 0.04, 0.70, -0.95, C_DARK);  /* struts */
+        box(m, ACT_HELI_BODY, sd * 0.85 - 0.04, 0.08, 0.75, sd * 0.85 + 0.04, 0.70, 0.85, C_DARK);
+    }
+    box(m, ACT_HELI_ROTOR, -5.20, 2.86, -0.13, 5.20, 2.91, 0.13, C_DARK);                       /* main rotor */
+    box(m, ACT_HELI_ROTOR, -0.13, 2.86, -5.20, 0.13, 2.91, 5.20, C_DARK);
+    box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.70, 6.15 - 0.07, 0.22, 2.20 + 0.70, 6.15 + 0.07, C_DARK);   /* tail rotor */
+    box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.07, 6.15 - 0.70, 0.22, 2.20 + 0.07, 6.15 + 0.70, C_DARK);
+}
+
 static AMesh s_mesh;
 
 int actors_write(const char *path)
@@ -465,16 +489,26 @@ int actors_write(const char *path)
         tris[l] = s_mesh.ntri;
         mesh_out(&mesh[l], &s_mesh, &nv[l]);
     }
-    const OutSection sec[4] = {
+    static Bytes heli;
+    uint32_t heli_nv = 0, heli_tris = 0;
+    memset(&s_mesh.vb, 0, sizeof s_mesh.vb);
+    memset(&s_mesh.ib, 0, sizeof s_mesh.ib);
+    s_mesh.nv = s_mesh.ntri = 0;
+    memset(&heli, 0, sizeof heli);
+    helicopter(&s_mesh);
+    heli_tris = s_mesh.ntri;
+    mesh_out(&heli, &s_mesh, &heli_nv);
+    const OutSection sec[5] = {
         { ACTSEC_SKELETON, ACT_PART_COUNT, ACT_BONE_SIZE, skel.size, skel.p },
         { ACTSEC_SOLDIER_L0, nv[0], MAP_VERTEX_STRIDE, mesh[0].size, mesh[0].p },
         { ACTSEC_SOLDIER_L1, nv[1], MAP_VERTEX_STRIDE, mesh[1].size, mesh[1].p },
         { ACTSEC_SOLDIER_L2, nv[2], MAP_VERTEX_STRIDE, mesh[2].size, mesh[2].p },
+        { ACTSEC_HELI, heli_nv, MAP_VERTEX_STRIDE, heli.size, heli.p },
     };
     uint32_t crc = 0, size = 0;
-    const int r = mapfile_write(ACTORSFILE_MAGIC, ACTORSFILE_VERSION, 0, sec, 4, path, &crc, &size);
+    const int r = mapfile_write(ACTORSFILE_MAGIC, ACTORSFILE_VERSION, 0, sec, 5, path, &crc, &size);
     if (r) { fprintf(stderr, "actors write failed (%d): %s\n", r, path); return 1; }
-    printf("ACTORS %s size=%u crc32=%08X soldier_tris=%u/%u/%u verts=%u/%u/%u\n", path, size, crc, tris[0], tris[1],
-           tris[2], nv[0], nv[1], nv[2]);
+    printf("ACTORS %s size=%u crc32=%08X soldier_tris=%u/%u/%u verts=%u/%u/%u heli_tris=%u\n", path, size, crc, tris[0],
+           tris[1], tris[2], nv[0], nv[1], nv[2], heli_tris);
     return 0;
 }

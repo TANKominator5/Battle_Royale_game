@@ -46,6 +46,10 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_BAG],      "BAG",    CTRL_BAG);
     RECT(&c->btn[BTN_PAUSE],    "II",     CTRL_PAUSE);
     CIRCLE(&c->btn[BTN_CROUCH], "CROUCH", CTRL_CROUCH);
+    RECT(&c->btn[BTN_PLAY],     "PLAY",   CTRL_PLAY);
+    RECT(&c->btn[BTN_HELI_JUMP], "JUMP",  CTRL_HELI_JUMP);
+    c->btn[BTN_PLAY].visible = 0;             /* the app shows the buttons of each match phase */
+    c->btn[BTN_HELI_JUMP].visible = 0;
     c->btn[BTN_FIRE].look_drag = 1;
     c->btn[BTN_PICKUP].visible = 0;           /* contextual: shown when loot is near (M17) */
     c->btn[BTN_OPEN].visible = 0;             /* contextual: shown next to a door (M13b) */
@@ -138,7 +142,7 @@ static void on_down(Controls *c, const TouchEvent *ev)
         }
         return;   /* a second finger on a held button is swallowed, never leaks to look */
     }
-    if (in_joy_grab(ev->x, ev->y) || (c->stick.sprint_lock && on_lock_target(ev->x, ev->y))) {
+    if (!c->hide_stick && (in_joy_grab(ev->x, ev->y) || (c->stick.sprint_lock && on_lock_target(ev->x, ev->y)))) {
         if (c->stick.owner == 0) {
             c->stick.owner = ev->serial;
             c->stick.sprint_lock = 0;                   /* touching the stick ends the lock */
@@ -308,6 +312,7 @@ void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, c
     for (int i = 0; i < BTN_COUNT; ++i)
         if (c->btn[i].visible) draw_button(b, &px, &c->btn[i]);
 
+    if (c->hide_stick) goto touches;
     /* Fixed joystick: base + knob (brighter while held or sprint-locked), and the
      * sprint-lock target above it while pushed forward or locked. */
     const float jr = CTRL_JOY_RADIUS * px.kx;
@@ -325,6 +330,7 @@ void controls_draw(const Controls *c, Batch *b, int32_t w, int32_t h, int viz, c
         draw_label(b, &px, CTRL_JOY_X, CTRL_JOY_Y - CTRL_SPRINT_LOCK_DY, "LOCK", NULL, lit ? 0x000000FFu : COL_TEXT);
     }
 
+touches:
     if (!viz || !in) return;
 
     /* Every tracked touch: disc + serial number, coloured by owner. */

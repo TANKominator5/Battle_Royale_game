@@ -60,6 +60,9 @@ void anim_step(AnimState *s, const AnimInput *in, float dt);
  * armed: rifle in hand (low ready / aim); unarmed: rifle hidden, arms swing freely. */
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *out);
 
+/* One part's 3x4 matrix: rotation (yaw, pitch, roll degrees) about pivot (model units). */
+void anim_part_m34(const float rot[3], const float pivot[3], float out[12]);
+
 /* 3x4 row-major matrix per part (12 floats), model units, for the P1 shader. */
 void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12]);
 

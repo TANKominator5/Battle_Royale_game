@@ -19,9 +19,10 @@
 #include <stdint.h>
 
 #define MAPFILE_MAGIC         0x504D5242u   /* "BRMP" read as little-endian u32 */
-#define MAPFILE_VERSION       7u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
+#define MAPFILE_VERSION       8u           /* v2 (M6): + terrain chunks, VB, IB; v3 (M10): + sites, roads, sea apron;
                                              * v4 (M12): + colliders, collision grid; v5 (M13): + houses;
-                                             * v6 (M13b): building types, farms, doors, floors; v7 (M16): + loot points */
+                                             * v6 (M13b): building types, farms, doors, floors; v7 (M16): + loot points;
+                                             * v8 (M20): + helicopter flight paths */
 #define MAPFILE_HEADER_SIZE   128u
 #define MAPFILE_SECTION_SIZE  32u
 #define MAPFILE_ALIGN         16u
@@ -82,6 +83,7 @@ enum MapSectionId {
     MAPSEC_HOUSES     = 10, /* MAP_HOUSE_SIZE records (MHO_* offsets) */
     MAPSEC_DOORS      = 11, /* MAP_DOOR_SIZE records (MDR_* offsets) */
     MAPSEC_LOOT       = 12, /* MAP_LOOT_SIZE records (MLT_* offsets): baked loot points (M16) */
+    MAPSEC_FLIGHT     = 13, /* MAP_FLIGHT_COUNT records (MFL_* offsets): helicopter flight paths (M20) */
     MAPSEC_STATS      = 15  /* ASCII baker stats line, informational */
 };
 
@@ -215,6 +217,18 @@ enum MapSectionId {
 #define MLT_Y        4   /* int16, MAP_POS_UNITS */
 #define MLT_TIER     6   /* u8 1..3 */
 #define MLT_CAT      7   /* u8 MAP_LOOT_CAT_* */
+/* ---- Flight paths (M20) ----------------------------------------------------
+ * Straight lines from the sea across the island and out over the sea again,
+ * at a fixed altitude; the game picks one per match. */
+#define MAP_FLIGHT_COUNT      8u
+#define MAP_FLIGHT_SIZE       12u
+#define MFL_X0       0   /* int16, 1/8 m (may lie outside the 1 km map) */
+#define MFL_Z0       2
+#define MFL_X1       4
+#define MFL_Z1       6
+#define MFL_ALT      8   /* u16, 1/16 m above sea level 0 */
+#define MFL_POIS     10  /* u8: towns / compound passed within 150 m */
+
 enum { MAP_LOOT_CAT_ANY = 0, MAP_LOOT_CAT_WEAPON = 1, MAP_LOOT_CAT_ARMOUR = 2, MAP_LOOT_CAT_MED = 3,
        MAP_LOOT_CAT_AMMO = 4, MAP_LOOT_CAT_COUNT = 5 };
 #define MAP_DOOR_SIZE         24u

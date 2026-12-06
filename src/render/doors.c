@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "render/fog.h"
 #include "game/game.h"
 #include "platform/log.h"
 
@@ -125,7 +126,7 @@ void doors_render(DoorsGL *d, const TerrainGL *t, const World *w, const float *a
     glUseProgram(t->prog);
     glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
     glUniform3f(t->u_cam, 0.0f, 0.0f, 0.0f);
-    glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), 1.0f / MAP_POS_UNITS, 0.0f);
+    glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), 1.0f / MAP_POS_UNITS, 0.0f);
     glEnableVertexAttribArray(ATTR_POS);
     glEnableVertexAttribArray(ATTR_COLOR);
     glVertexAttribPointer(ATTR_POS, 4, GL_SHORT, GL_FALSE, MAP_VERTEX_STRIDE, (const void *)0);

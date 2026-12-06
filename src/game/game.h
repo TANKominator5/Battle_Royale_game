@@ -50,6 +50,11 @@ typedef struct GameState {
     LootState loot;                /* items on the ground this match (M16) */
 } GameState;
 
+/* M20 placeholder descent (M21 brings freefall and the parachute): sink at
+ * DROP_SINK_MPS, steer with the stick at DROP_STEER_MPS; lands on terrain or a
+ * floor. Returns 1 on the step it lands. */
+int  player_drop_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg);
+
 void game_reset(GameState *g);
 void game_step(GameState *g, float dt_s, const GameInput *in);
 void game_apply_look(GameState *g, float dx_ref, float dy_ref);

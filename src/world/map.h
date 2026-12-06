@@ -48,6 +48,11 @@ typedef struct MapLoot {
     uint8_t  tier, cat;          /* 1..3, MAP_LOOT_CAT_* */
 } MapLoot;
 
+typedef struct MapFlight {
+    float    x0, z0, x1, z1, alt;   /* metres; the ends lie over the sea */
+    int      pois;
+} MapFlight;
+
 typedef struct MapDoor {
     float    hx, hz, y;          /* hinge (world), bottom of the leaf */
     float    w, h;               /* leaf size */
@@ -111,6 +116,8 @@ typedef struct World {
     MapDoor         doors[MAP_MAX_DOORS];
     int             nloot;
     MapLoot         loot[MAP_MAX_LOOT];   /* baked loot points (M16); items rolled per match */
+    int             nflight;
+    MapFlight       flight[MAP_FLIGHT_COUNT];   /* helicopter paths (M20); one per match */
     const uint8_t  *coll_off;    /* runtime (owned by the game): 1 = collider switched off (open door) */
     const float    *door_angle;  /* runtime (owned by the game): leaf angle in degrees, 0 closed .. 90 open */
     float           road_km;

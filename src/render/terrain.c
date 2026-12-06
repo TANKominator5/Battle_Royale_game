@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "render/fog.h"
 #include "core/mat4.h"
 #include "platform/clock.h"
 #include "platform/log.h"
@@ -141,7 +142,7 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     glUseProgram(t->prog);
     glUniform1f(t->u_uv, 1.0f / (PROPS_DETAIL_REPEAT_M * MAP_POS_UNITS));
     glUniform3f(t->u_fogcol, fog_r, fog_g, fog_b);
-    glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), scale, 0.0f);
+    glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), scale, 0.0f);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
     glBindBuffer(GL_ARRAY_BUFFER, t->vbo);
@@ -185,7 +186,7 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
             const Mat4 mvp = mat4_mul(&v->vp, &m);
             glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
             glUniform3f(t->u_cam, v->cam[0] * MAP_APRON_UNITS, v->cam[1] * MAP_APRON_UNITS, v->cam[2] * MAP_APRON_UNITS);
-            glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), as, 0.0f);
+            glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), as, 0.0f);
             glBindBuffer(GL_ARRAY_BUFFER, t->apron_vbo);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, t->apron_ibo);
             glVertexAttribPointer(ATTR_POS, 4, GL_SHORT, GL_FALSE, MAP_VERTEX_STRIDE, (const void *)0);
@@ -225,7 +226,7 @@ void terrain_draw_mesh(const TerrainGL *t, const PropsMesh *m, const Mat4 *vp, c
     /* Fog distance in model units (rotation ignored: the mesh is ~2 m tall). */
     glUniform3f(t->u_cam, (cam[0] - pos[0]) * PROPS_MESH_UNITS, (cam[1] - pos[1]) * PROPS_MESH_UNITS,
                 (cam[2] - pos[2]) * PROPS_MESH_UNITS);
-    glUniform4f(t->u_fog, FOG_START_M, 1.0f / (FOG_END_M - FOG_START_M), scale, 0.0f);
+    glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), scale, 0.0f);
     glBindBuffer(GL_ARRAY_BUFFER, m->vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo);
     glEnableVertexAttribArray(ATTR_POS);

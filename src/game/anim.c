@@ -245,6 +245,8 @@ static void local_m34(const float rot[3], const float pv[3], float *o)
     }
 }
 
+void anim_part_m34(const float rot[3], const float pivot[3], float out[12]) { local_m34(rot, pivot, out); }
+
 void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12])
 {
     M34 world[ACT_PART_COUNT];

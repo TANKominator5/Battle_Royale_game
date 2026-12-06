@@ -16,7 +16,12 @@
 
 #include "ui/batch.h"
 
+enum { HUD_GROUND = 0, HUD_FLIGHT, HUD_DROP };
+
 typedef struct HudState {
+    int         mode;              /* HUD_*: what the current match phase shows */
+    float       auto_jump_s;       /* helicopter: seconds until the auto-eject */
+    float       height_m;          /* descent: height above the ground */
     float       hp;                /* 0..100 */
     float       yaw_deg;           /* camera heading, 0 = north (-Z) */
     int         alive;             /* players + bots alive */
@@ -28,5 +33,8 @@ typedef struct HudState {
 } HudState;
 
 void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *s);
+
+/* Start screen title (M20): drawn over the slow orbit of the island. */
+void hud_menu(Batch *b, int32_t w, int32_t h);
 
 #endif /* SR_HUD_H */

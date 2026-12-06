@@ -33,6 +33,7 @@
 #include "core/strbuf.h"
 #include "game/anim.h"
 #include "game/camera.h"
+#include "game/flight.h"
 #include "game/game.h"
 #include "game/inventory.h"
 #include "platform/clock.h"
@@ -43,6 +44,7 @@
 #include "platform/memstat.h"
 #include "platform/input.h"
 #include "render/frame.h"
+#include "render/fog.h"
 #include "render/renderer.h"
 #include "ui/controls.h"
 #include "ui/hud.h"
@@ -89,6 +91,10 @@ typedef struct App {
     int64_t    inv_cpu_acc_ns;      /* pickup search + inventory UI, per log window */
     float      match_t;             /* seconds since the player spawned (HUD timer) */
     uint8_t    inv_open;            /* inventory panel shown (M19; the game keeps running) */
+    int        match;               /* MATCH_*: start screen, helicopter, descent, on the ground (M20) */
+    Flight     flight;
+    uint8_t    heli_jump;           /* JUMP pressed in the helicopter (latched until a sim step) */
+    float      menu_t;
     uint8_t    crouched;            /* crouch toggle (M19) */
     uint32_t   jumps;               /* jump presses (dev: 2-touch tests) */
     float      hp;                  /* player health (damage arrives in M23) */
@@ -328,6 +334,69 @@ static void app_spawn_loot(App *a, uint32_t seed)
          l->per_kind[IK_VEST], l->per_kind[IK_PACK], l->per_kind[IK_MED], ns_to_ms(clock_thread_cpu_ns() - t0));
 }
 
+/* A new match: fresh loot, empty inventory, timers (M20: PLAY, or a dev teleport from the menu). */
+static void app_new_match(App *a, uint32_t seed)
+{
+    app_spawn_loot(a, seed);
+    inv_reset(&a->inv);
+    a->inv_open = 0;
+    a->crouched = 0;
+    a->match_t = 0.0f;
+    a->hp = 100.0f;
+    a->heli_jump = 0;
+}
+
+/* PLAY: into the helicopter on this match's flight path. */
+static void app_start_flight(App *a)
+{
+    const uint32_t seed = (uint32_t)clock_now_ns() ^ 0x5EEDF00Du;
+    app_new_match(a, seed);
+    flight_start(&a->flight, &a->world, seed >> 3);
+    a->match = MATCH_FLIGHT;
+    a->game.player_spawned = 0;
+    a->game.yaw_deg = a->flight.yaw_deg;
+    a->game.pitch_deg = -12.0f;
+    LOGI("match: flight path %d of %d, auto-eject after %.0f m (%.1f s)", a->flight.path, a->world.nflight,
+         a->flight.eject_s, a->flight.eject_s / FLIGHT_SPEED_MPS);
+}
+
+/* JUMP (or the auto-eject): the player leaves the helicopter. */
+static void app_eject(App *a)
+{
+    float pos[3];
+    flight_pos(&a->flight, 1.0f, pos);
+    Player *pl = &a->game.player;
+    memset(pl, 0, sizeof *pl);
+    pl->x = pl->px = pos[0];
+    pl->y = pl->py = pos[1] - 2.0f;
+    pl->z = pl->pz = pos[2];
+    a->game.player_spawned = 1;
+    a->match = MATCH_DROP;
+    a->heli_jump = 0;
+    a->game.pitch_deg = -25.0f;
+    anim_init(&a->panim, a->game.yaw_deg);
+    LOGI("match: jumped at %.0f %.0f (%.1f s into the flight)", pos[0], pos[2], a->flight.s / FLIGHT_SPEED_MPS);
+}
+
+/* Which buttons each phase shows (before the touches are routed). */
+static void app_phase_buttons(App *a)
+{
+    static const ButtonId k_game[] = { BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED, BTN_SLOT1, BTN_SLOT2,
+                                       BTN_BAG, BTN_PAUSE, BTN_CROUCH };
+    const int ground = a->match == MATCH_GROUND;
+    for (size_t i = 0; i < sizeof k_game / sizeof k_game[0]; ++i) a->controls.btn[k_game[i]].visible = (uint8_t)ground;
+    a->controls.btn[BTN_PLAY].visible = (uint8_t)(a->match == MATCH_MENU && a->world.info.ok);
+    a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
+    a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
+    a->controls.btn[BTN_HELI_JUMP].active = 1;
+    a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
+    if (!ground) {
+        a->controls.btn[BTN_PICKUP].visible = 0;
+        a->controls.btn[BTN_OPEN].visible = 0;
+        a->inv_open = 0;
+    }
+}
+
 /* ---- Dev tools (properties + tap zones) ------------------------------------ */
 
 #if SR_DEV_TOOLS
@@ -526,6 +595,8 @@ static void app_poll_devprops(App *a, int64_t now)
             pl->y = pl->py = world_height(&a->world, x, z);
             pl->vy = 0.0f;
             pl->on_ground = 1;
+            if (a->match != MATCH_GROUND && a->match != MATCH_DROP) app_new_match(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);
+            a->match = MATCH_GROUND;
             a->game.player_spawned = 1;
             anim_init(&a->panim, a->game.yaw_deg);
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
@@ -643,7 +714,7 @@ static void app_update_inventory(App *a, const Controls *c)
     const float pos[3] = { pl->x, pl->y, pl->z };
     const float yr = a->game.yaw_deg * 0.017453293f;
     UiButton *pb = &a->controls.btn[BTN_PICKUP];
-    int li = a->game.player_spawned ? loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M) : -1;
+    int li = a->game.player_spawned && a->match == MATCH_GROUND ? loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M) : -1;
     if (controls_pressed(c, BTN_PICKUP) && li >= 0) {
         const int item = a->game.loot.items[li].item;
         const PickResult r = inv_pickup(v, &a->game.loot, li, pos, a->game.yaw_deg);
@@ -722,6 +793,7 @@ static void app_update_inventory(App *a, const Controls *c)
 static void app_update_input(App *a)
 {
     const int64_t c0 = clock_thread_cpu_ns();
+    app_phase_buttons(a);
     controls_update(&a->controls, &a->input);
 #if SR_DEV_TOOLS
     app_dev_buttons(a);
@@ -731,10 +803,12 @@ static void app_update_input(App *a)
     a->gin.move_y = c->stick.out_y;
     a->gin.sprint = c->stick.sprint_lock;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+    if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
+    if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
     /* Doors (M13b): OPEN / CLOSE appears next to the nearest door. */
     {
         const Player *pl = &a->game.player;
-        const int door = a->game.player_spawned ? door_nearest(&a->game, &a->world, pl->x, pl->y, pl->z) : -1;
+        const int door = a->game.player_spawned && a->match == MATCH_GROUND ? door_nearest(&a->game, &a->world, pl->x, pl->y, pl->z) : -1;
         UiButton *ob = &a->controls.btn[BTN_OPEN];
         if (controls_pressed(c, BTN_OPEN) && door >= 0) door_toggle(&a->game, &a->world, door);
         ob->visible = (uint8_t)(door >= 0);
@@ -817,12 +891,31 @@ static float ground_below(const World *w, float x, float y, float z)
     return f > g ? f : g;
 }
 
-static void app_draw_soldiers(App *a, int draw_player, const float feet[3], float alpha, const TerrainView *tv)
+static void app_draw_soldiers(App *a, int draw_player, const float feet[3], float alpha, const TerrainView *tv, int heli)
 {
-    static float bones[1 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 12];
-    static float tint[1 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 4];
-    ActorDraw list[1 + DEV_DUMMIES_MAX];
+    static float bones[2 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 12];
+    static float tint[2 + DEV_DUMMIES_MAX][ACT_PART_COUNT * 4];
+    ActorDraw list[2 + DEV_DUMMIES_MAX];
     int n = 0;
+    memset(list, 0, sizeof list);
+    if (heli && a->rend.actors.ready) {                    /* M20: the helicopter, rotors turning */
+        float *bn = bones[n];
+        static const float zero3[3] = { 0.0f, 0.0f, 0.0f };
+        const float rot0[3] = { 0.0f, 0.0f, 0.0f }, rotor[3] = { a->flight.rotor_deg, 0.0f, 0.0f };
+        const float tail[3] = { 0.0f, a->flight.tail_deg, 0.0f };
+        const float tail_pv[3] = { 0.0f, ACT_HELI_TAIL_Y * ACTORS_MESH_UNITS, ACT_HELI_TAIL_Z * ACTORS_MESH_UNITS };
+        memset(bn, 0, sizeof bones[n]);
+        anim_part_m34(rot0, zero3, bn + ACT_HELI_BODY * 12);
+        anim_part_m34(rotor, zero3, bn + ACT_HELI_ROTOR * 12);
+        anim_part_m34(tail, tail_pv, bn + ACT_HELI_TAIL * 12);
+        for (int k = 0; k < ACT_PART_COUNT * 4; ++k) tint[n][k] = 1.0f;
+        list[n].mesh = ACTOR_HELI;
+        flight_pos(&a->flight, alpha, list[n].pos);
+        list[n].yaw_deg = a->flight.yaw_deg;
+        list[n].bones = bn;
+        list[n].tint = tint[n];
+        ++n;
+    }
     const int64_t c0 = clock_thread_cpu_ns();
     const AnimSkeleton *sk = &a->rend.actors.skel;
     if (!sk->ready) return;
@@ -1054,27 +1147,27 @@ static void app_frame(App *a)
     if (dt > DT_CLAMP_NS) dt = DT_CLAMP_NS;
     a->sim_acc_ns += dt;
     int steps = 0;
-    if (!a->game.player_spawned && a->world.info.ok) {
-        player_spawn(&a->game.player, &a->world);
-        a->game.player_spawned = 1;
-        anim_init(&a->panim, a->game.yaw_deg);
-        app_spawn_loot(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);   /* new items every match */
-        inv_reset(&a->inv);
-        a->inv_open = 0;
-        a->crouched = 0;
-        a->match_t = 0.0f;
-        a->hp = 100.0f;
-    }
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
         game_step(&a->game, (float)SIM_DT_NS / 1.0e9f, &a->gin);
         a->world.coll_off = a->game.coll_off;
         a->world.door_angle = a->game.door_angle;
         doors_step(&a->game, &a->world, (float)SIM_DT_NS / 1.0e9f);
-        if (a->game.player_spawned) {
+        if (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)) {
+            const int eject = flight_step(&a->flight, (float)SIM_DT_NS / 1.0e9f);   /* flies on after the jump */
+            if (a->match == MATCH_FLIGHT && (eject || a->heli_jump)) app_eject(a);
+        }
+        if (a->game.player_spawned && (a->match == MATCH_DROP || a->match == MATCH_GROUND)) {
             const float sdt = (float)SIM_DT_NS / 1.0e9f;
             Player *pl = &a->game.player;
-            player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+            if (a->match == MATCH_DROP) {
+                if (player_drop_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg)) {
+                    a->match = MATCH_GROUND;
+                    LOGI("match: landed at %.0f %.1f %.0f after %.1f s", pl->x, pl->y, pl->z, a->match_t);
+                }
+            } else {
+                player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+            }
             AnimInput ain;                     /* M15: the soldier follows the simulated motion */
             memset(&ain, 0, sizeof ain);
             ain.vx = (pl->x - pl->px) / sdt;
@@ -1090,7 +1183,7 @@ static void app_frame(App *a)
         dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
-        if (a->game.player_spawned) a->match_t += (float)SIM_DT_NS / 1.0e9f;
+        if (a->match != MATCH_MENU) a->match_t += (float)SIM_DT_NS / 1.0e9f;   /* the timer starts at PLAY */
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
     }
@@ -1140,7 +1233,13 @@ static void app_frame(App *a)
         TerrainView tv;
         float fov = VIEW_FOV_DEG;
         float feet[3] = { 0.0f, 0.0f, 0.0f };
-        const int player_view = scene == SCENE_PLAYER && a->game.player_spawned;
+        const int player_view = scene == SCENE_PLAYER && a->game.player_spawned &&
+                                (a->match == MATCH_DROP || a->match == MATCH_GROUND);
+        const int air_view = scene == SCENE_PLAYER && (a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
+        float far_m = FAR_PLANE_M;
+        int max_draws = TERRAIN_MAX_DRAWS;
+        g_fog.start = FOG_START_M;
+        g_fog.end = FOG_END_M;
 #if SR_DEV_TOOLS
         const float cam_orbit = a->cam_orbit;
 #else
@@ -1161,16 +1260,45 @@ static void app_frame(App *a)
 #if SR_DEV_TOOLS
             if (a->fire_ray_pending) { a->fire_ray_pending = 0; app_fire_ray(a, tv.cam); }
 #endif
+        } else if (air_view && a->match == MATCH_FLIGHT) {
+            /* Helicopter: orbit camera around it (look drag turns), far view (M20). */
+            float hp[3];
+            flight_pos(&a->flight, alpha, hp);
+            const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
+            const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
+            tv.cam[0] = hp[0] - fx * FLIGHT_CAM_DIST_M;
+            tv.cam[1] = hp[1] + 2.0f - fy * FLIGHT_CAM_DIST_M;
+            tv.cam[2] = hp[2] - fz * FLIGHT_CAM_DIST_M;
+            const float gnd = world_height(&a->world, tv.cam[0], tv.cam[2]) + 3.0f;
+            if (tv.cam[1] < gnd) tv.cam[1] = gnd;
+            far_m = FLIGHT_FAR_PLANE_M;
+            max_draws = FLIGHT_MAX_DRAWS;
+            g_fog.start = FLIGHT_FOG_START_M;
+            g_fog.end = FLIGHT_FOG_END_M;
+        } else if (air_view) {
+            /* Start screen: slow orbit around the island, looking at its centre. */
+            a->menu_t += (float)dt / 1.0e9f;
+            const float ang = a->menu_t * 0.035f;
+            tv.cam[0] = 500.0f + sinf(ang) * MENU_ORBIT_R_M;
+            tv.cam[1] = MENU_ORBIT_ALT_M;
+            tv.cam[2] = 500.0f - cosf(ang) * MENU_ORBIT_R_M;
+            a->game.yaw_deg = atan2f(500.0f - tv.cam[0], -(500.0f - tv.cam[2])) * 57.29578f;
+            a->game.pitch_deg = -atan2f(MENU_ORBIT_ALT_M - 25.0f, MENU_ORBIT_R_M * 0.55f) * 57.29578f;
+            far_m = FLIGHT_FAR_PLANE_M;
+            max_draws = FLIGHT_MAX_DRAWS;
+            g_fog.start = FLIGHT_FOG_START_M;
+            g_fog.end = FLIGHT_FOG_END_M;
         } else {
             app_fly(a, (float)dt / 1.0e9f);
             tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
             if (controls_held(&a->controls, BTN_ADS)) fov = 40.0f;
         }
-        const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height, NEAR_PLANE_M, FAR_PLANE_M);
+        const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height,
+                                           air_view ? 1.0f : NEAR_PLANE_M, far_m);
         const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, a->game.pitch_deg, NULL);
         tv.vp = mat4_mul(&proj, &view);
-        tv.view_dist = TERRAIN_VIEW_DIST;
-        tv.max_draws = TERRAIN_MAX_DRAWS;
+        tv.view_dist = far_m;
+        tv.max_draws = max_draws;
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
 #endif
@@ -1182,7 +1310,8 @@ static void app_frame(App *a)
             const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
             if (hx * hx + hy * hy + hz * hz < CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M) draw_player = 0;
         }
-        app_draw_soldiers(a, draw_player, feet, alpha, &tv);
+        app_draw_soldiers(a, draw_player, feet, alpha, &tv,
+                          scene == SCENE_PLAYER && (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)));
         doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
         {
 #if SR_DEV_TOOLS
@@ -1208,15 +1337,20 @@ static void app_frame(App *a)
 #endif
         batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
     }
-    if (scene == SCENE_PLAYER) {                       /* crosshair (screen centre = camera ray) */
+    if (scene == SCENE_PLAYER && a->match == MATCH_GROUND) {   /* crosshair (screen centre = camera ray) */
         const float cx = (float)a->egl.width * 0.5f, cy = (float)a->egl.height * 0.5f;
         batch_rect(&a->rend.batch, cx - 6.0f, cy - 1.0f, 12.0f, 2.0f, 0xFFFFFFB0u);
         batch_rect(&a->rend.batch, cx - 1.0f, cy - 6.0f, 2.0f, 12.0f, 0xFFFFFFB0u);
     }
     const int64_t h0 = clock_thread_cpu_ns();
     const uint32_t q0 = a->rend.batch.quads;
-    if (scene == SCENE_PLAYER && a->game.player_spawned) {      /* HUD v1 (M18) */
+    if (scene == SCENE_PLAYER && a->match == MATCH_MENU) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
+    if (scene == SCENE_PLAYER && a->match != MATCH_MENU) {      /* HUD v1 (M18); M20 phases */
         HudState hs;
+        memset(&hs, 0, sizeof hs);
+        hs.mode = a->match == MATCH_FLIGHT ? HUD_FLIGHT : (a->match == MATCH_DROP ? HUD_DROP : HUD_GROUND);
+        hs.auto_jump_s = flight_time_left(&a->flight);
+        hs.height_m = a->game.player.y - world_height(&a->world, a->game.player.x, a->game.player.z);
         const Inventory *v = &a->inv;
         const int wpn = v->active != INV_NO_SLOT ? v->weapon[v->active] : 0;
         hs.hp = a->hp;
@@ -1246,7 +1380,7 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready && !a->inv_open) app_draw_overlay(a);   /* the inventory panel stays readable */
+    if (a->rend.ready && !a->inv_open && a->match != MATCH_MENU) app_draw_overlay(a);   /* panel and title stay readable */
 #endif
     batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);

@@ -196,6 +196,46 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     }
 }
 
+int player_drop_step(Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
+{
+    p->px = p->x; p->py = p->y; p->pz = p->z;
+    const float yaw = yaw_deg * 3.14159265f / 180.0f, f = -in->move_y, s = in->move_x;
+    p->x += (sinf(yaw) * f + cosf(yaw) * s) * DROP_STEER_MPS * dt;
+    p->z += (-cosf(yaw) * f + sinf(yaw) * s) * DROP_STEER_MPS * dt;
+    if (p->x < 2.0f) p->x = 2.0f;
+    if (p->z < 2.0f) p->z = 2.0f;
+    if (p->x > 998.0f) p->x = 998.0f;
+    if (p->z > 998.0f) p->z = 998.0f;
+    p->vy = -DROP_SINK_MPS;
+    p->y += p->vy * dt;
+    p->on_ground = 0;
+    float ground = world_height(w, p->x, p->z);
+    const float floor_top = collide_floor_top(w, p->x, p->z, p->y + COLL_STEP_M);
+    if (floor_top > ground) ground = floor_top;
+    if (ground < MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M) ground = MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M;   /* deep water: float */
+    if (p->y <= ground) {
+        /* No swimming yet: a landing in deep water moves to the nearest wadeable ground. */
+        if (MAP_SEA_LEVEL_M - world_height(w, p->x, p->z) > PLAYER_WADE_MAX_M) {
+            int found = 0;
+            for (float r = 4.0f; r <= 400.0f && !found; r += 4.0f)
+                for (int k = 0; k < 24 && !found; ++k) {
+                    const float a = (float)k * 0.2618f, x = p->x + cosf(a) * r, z = p->z + sinf(a) * r;
+                    if (x < 2.0f || z < 2.0f || x > 998.0f || z > 998.0f) continue;
+                    if (MAP_SEA_LEVEL_M - world_height(w, x, z) <= PLAYER_WADE_MAX_M * 0.8f) { p->x = x; p->z = z; found = 1; }
+                }
+            ground = world_height(w, p->x, p->z);
+        }
+        p->y = ground;
+        p->vy = 0.0f;
+        p->on_ground = 1;
+        float cx = p->x, cz = p->z;                      /* not inside a wall or a trunk */
+        collide_resolve(w, &cx, &cz, p->y, PLAYER_HEIGHT_M, PLAYER_RADIUS_M);
+        p->x = cx; p->z = cz;
+        return 1;
+    }
+    return 0;
+}
+
 void game_apply_look(GameState *g, float dx_ref, float dy_ref)
 {
     g->yaw_deg += dx_ref * LOOK_DEG_PER_UNIT;
