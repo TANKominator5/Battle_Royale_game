@@ -94,6 +94,8 @@ typedef struct App {
     int        match;               /* MATCH_*: start screen, helicopter, descent, on the ground (M20) */
     Flight     flight;
     Descent    descent;             /* freefall + parachute (M21) */
+    float      land_t;              /* seconds since landing (camera ease-in, canopy collapse); large = done */
+    float      land_pos[3], land_yaw;
     uint8_t    heli_jump;           /* JUMP pressed in the helicopter (latched until a sim step) */
     float      menu_t;
     uint8_t    crouched;            /* crouch toggle (M19) */
@@ -344,6 +346,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->inv_open = 0;
     a->crouched = 0;
     a->match_t = 0.0f;
+    a->land_t = 1e3f;
     a->hp = 100.0f;
     a->heli_jump = 0;
 }
@@ -604,6 +607,7 @@ static void app_poll_devprops(App *a, int64_t now)
             a->match = MATCH_GROUND;
             a->game.player_spawned = 1;
             anim_init(&a->panim, a->game.yaw_deg);
+            a->land_t = 1e3f;
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
         }
     }
@@ -980,6 +984,23 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
             list[n].bones = bn;
             list[n].tint = tint[n];
             ++n;
+        } else if (a->match == MATCH_GROUND && a->land_t < CHUTE_COLLAPSE_S) {   /* collapses ahead (user after M21b) */
+            float *bn = bones[n];
+            const float c = a->land_t / CHUTE_COLLAPSE_S, U = ACTORS_MESH_UNITS;
+            const float k = 1.0f - 0.45f * c, sy = 1.0f - 0.85f * c;
+            const float ay = ACT_CHUTE_ANCHOR_Y * U;
+            memset(bn, 0, sizeof bones[n]);
+            bn[0] = k; bn[5] = sy; bn[10] = k;
+            bn[7] = ay - sy * ay - 1.3f * c * U;          /* sinks ... */
+            bn[11] = -3.5f * c * U;                       /* ... and falls forward, away from the camera */
+            for (int t = 0; t < ACT_PART_COUNT * 4; ++t) tint[n][t] = 1.0f;
+            memcpy(list[n].pos, a->land_pos, sizeof list[n].pos);
+            list[n].mesh = ACTOR_CHUTE;
+            list[n].yaw_deg = a->land_yaw;
+            list[n].two_sided = 1;
+            list[n].bones = bn;
+            list[n].tint = tint[n];
+            ++n;
         }
     }
 #if SR_DEV_TOOLS
@@ -1209,10 +1230,18 @@ static void app_frame(App *a)
             if (a->match == MATCH_DROP) {
                 if (descent_step(&a->descent, pl, &a->world, &a->gin, sdt, a->game.yaw_deg)) {
                     a->match = MATCH_GROUND;
+                    a->land_t = 0.0f;                    /* ease the camera in, collapse the canopy */
+                    a->land_pos[0] = pl->x; a->land_pos[1] = pl->y; a->land_pos[2] = pl->z;
+                    a->land_yaw = a->panim.body_yaw;
                     LOGI("match: landed at %.0f %.1f %.0f after %.1f s", pl->x, pl->y, pl->z, a->match_t);
                 }
             } else {
                 player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+                if (a->land_t < LAND_BLEND_S) {          /* tilt the view up while the camera comes in */
+                    const float k = sdt / (LAND_BLEND_S - a->land_t + sdt);
+                    a->game.pitch_deg += (LAND_PITCH_DEG - a->game.pitch_deg) * k;
+                }
+                if (a->land_t < 100.0f) a->land_t += sdt;
             }
             AnimInput ain;                     /* M15: the soldier follows the simulated motion */
             memset(&ain, 0, sizeof ain);
@@ -1322,6 +1351,19 @@ static void app_frame(App *a)
                 const float hi = a->descent.height / 60.0f > 1.0f ? 1.0f : a->descent.height / 60.0f;
                 g_fog.start = FOG_START_M + (FLIGHT_FOG_START_M - FOG_START_M) * hi;
                 g_fog.end = FOG_END_M + (FLIGHT_FOG_END_M - FOG_END_M) * hi;
+            } else if (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S) {
+                /* Just landed: glide in from the parachute camera to the shoulder camera (eased). */
+                const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
+                const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
+                const float ty = feet[1] + 1.0f + 3.8f;
+                float from[3] = { feet[0] - fx * CHUTE_CAM_DIST_M, ty - fy * CHUTE_CAM_DIST_M, feet[2] - fz * CHUTE_CAM_DIST_M };
+                const float gnd = world_height(&a->world, from[0], from[2]) + 0.6f;
+                if (from[1] < gnd) from[1] = gnd;
+                float t = (a->land_t + alpha * (float)SIM_DT_NS / 1.0e9f) / LAND_BLEND_S;
+                t = t > 1.0f ? 1.0f : t;
+                const float w = t * t * (3.0f - 2.0f * t);   /* smoothstep */
+                for (int i = 0; i < 3; ++i) tv.cam[i] = from[i] + (tv.cam[i] - from[i]) * w;
+                fov = VIEW_FOV_DEG + (fov - VIEW_FOV_DEG) * w;
             }
 #if SR_DEV_TOOLS
             if (a->fire_ray_pending) { a->fire_ray_pending = 0; app_fire_ray(a, tv.cam); }

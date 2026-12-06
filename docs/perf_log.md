@@ -607,3 +607,11 @@ User feedback: the parachute landed the player inside buildings; improve the par
 | Descent frame rate | 57.4 FPS, 13.6–14.5k tris ✅ |
 | 2-touch, lifecycle, release build | PASS / PASS / VERIFY OK ✅ |
 
+### M21c — landing transition (2026-12-06)
+
+User feedback: the switch from the parachute to walking should happen gradually by zooming in.
+
+- After landing the camera glides from the parachute camera (12.5 m back, high) to the shoulder camera over `LAND_BLEND_S` 1.4 s (smoothstep), and the view tilts up from looking down to about `LAND_PITCH_DEG` -8 deg. The player can walk and look during it.
+- The canopy no longer vanishes: it stays where you landed and collapses over `CHUTE_COLLAPSE_S` 1.2 s, sinking and falling forward (away from the camera).
+- Checked in slow motion on the phone (blend stretched to 6 s for the capture, then reverted). Self-tests, 2-touch, lifecycle and release build pass.
+

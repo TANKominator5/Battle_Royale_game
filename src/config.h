@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m21b"
+#define GAME_VERSION  "0.0.1-m21c"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -124,6 +124,9 @@
 #define CHUTE_SIDE_MPS           4.0f
 #define DROP_CAM_DIST_M          5.5f   /* camera behind the falling soldier */
 #define CHUTE_CAM_DIST_M         12.5f  /* ... and further back under the canopy, which stays in frame */
+#define LAND_BLEND_S             1.4f   /* after landing the camera eases in to the shoulder view (user after M21b) */
+#define LAND_PITCH_DEG           -8.0f  /* ... and tilts up from looking down to about this */
+#define CHUTE_COLLAPSE_S         1.2f   /* the canopy collapses behind the landed player */
 #define MENU_ORBIT_R_M           480.0f /* start screen: slow orbit around the island */
 #define MENU_ORBIT_ALT_M         150.0f
 
