@@ -312,6 +312,7 @@ int world_load(World *w, AAssetManager *am, const char *name)
             c->flags = e[MCL_FLAGS];
             c->owner = le_rd16(e + MCL_OWNER);
             collider_finish(c);
+            collider_mark_roof(c);                       /* flat roofs: land and walk on them (M21) */
         }
         for (uint32_t c = 0; c < MAP_GRID_COUNT * MAP_GRID_COUNT; ++c) {
             s_grid_first[c] = le_rd16(data + gr.off + c * 4u);

@@ -50,6 +50,54 @@ static int cell_of(float v)
     return c < 0 ? 0 : (c >= GRID_N ? GRID_N - 1 : c);
 }
 
+/* ---- Roofs (M21: parachute landings) -------------------------------------- */
+
+#define ROOF_FLAGS (MAP_COLL_SHOT | MAP_COLL_CAMERA)
+
+static int is_roof_box(const Collider *c)
+{
+    return c->type == MAP_COLL_BOX && c->flags == ROOF_FLAGS && c->owner != MAP_COLL_OWNER_NONE;
+}
+
+void collider_mark_roof(Collider *c)
+{
+    if (is_roof_box(c) && c->y1 - c->y0 < 0.3f) c->flags |= MAP_COLL_FLOOR;   /* flat slab: walkable */
+}
+
+int collide_gable_roof(const World *w, float x, float z, float *top, float *dx, float *dz)
+{
+    if (!w->ncolliders) return 0;
+    const int cell = cell_of(z) * GRID_N + cell_of(x);
+    const uint16_t *idx = w->grid_idx + w->grid_first[cell];
+    const uint32_t n = w->grid_count[cell];
+    int found = 0;
+    float best = -1e9f;
+    for (uint32_t k = 0; k < n; ++k) {
+        const Collider *lo = &w->colliders[idx[k]];
+        if (!is_roof_box(lo) || lo->y1 - lo->y0 < 0.3f) continue;
+        if (x < lo->x0 || x > lo->x1 || z < lo->z0 || z > lo->z1) continue;
+        const Collider *up = 0;                          /* the ridge box stacked on this one */
+        for (uint32_t j = 0; j < n && !up; ++j) {
+            const Collider *u = &w->colliders[idx[j]];
+            if (u != lo && is_roof_box(u) && u->owner == lo->owner && fabsf(u->y0 - lo->y1) < 0.05f) up = u;
+        }
+        if (!up) continue;                               /* this is the ridge box itself */
+        const float ex = (lo->x1 - lo->x0) * 0.5f, ez = (lo->z1 - lo->z0) * 0.5f;
+        const float cx = (lo->x0 + lo->x1) * 0.5f, cz = (lo->z0 + lo->z1) * 0.5f;
+        const int span_z = (up->z1 - up->z0) < (lo->z1 - lo->z0) * 0.75f;   /* the ridge box is narrow across the span */
+        const float s = span_z ? fabsf(z - cz) : fabsf(x - cx), L = span_z ? ez : ex;
+        float t = lo->y0 + (up->y1 - lo->y0) * (1.0f - s / L);
+        if (t < lo->y0) t = lo->y0;
+        if (t <= best) continue;
+        best = t;
+        found = 1;
+        *dx = span_z ? 0.0f : (x >= cx ? 1.0f : -1.0f);
+        *dz = span_z ? (z >= cz ? 1.0f : -1.0f) : 0.0f;
+    }
+    if (found) *top = best;
+    return found;
+}
+
 /* ---- Character push-out --------------------------------------------------- */
 
 /* An opening or open door leaf (its closed blocker is switched off) is a thin

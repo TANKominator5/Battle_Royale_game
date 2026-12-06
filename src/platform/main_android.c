@@ -144,6 +144,7 @@ typedef struct App {
     uint32_t sub_cpu_n;
     float    sub_ms;
     DevProp  prop_gputime, prop_maptest, prop_mapfail, prop_tex, prop_tp, prop_slopetest, prop_raybench;
+    DevProp  prop_drop;           /* debug.sr.drop "x z h": start a descent h m above (x, z) (M21) */
     int      force_map_error;       /* dev: show the map error screen */
     DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress, prop_where;
     int64_t  loot_cpu_acc_ns;      /* loot marker build + submit, per log window */
@@ -391,6 +392,8 @@ static void app_phase_buttons(App *a)
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
+    a->controls.btn[BTN_CHUTE].visible = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
+    a->controls.btn[BTN_CHUTE].active = 1;
     a->controls.hide_stick = (uint8_t)(a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
     if (!ground) {
         a->controls.btn[BTN_PICKUP].visible = 0;
@@ -604,6 +607,26 @@ static void app_poll_devprops(App *a, int64_t now)
             LOGI("tp -> %.0f %.2f %.0f", x, pl->y, z);
         }
     }
+    if (devprop_changed(&a->prop_drop, v) && v[0] && a->world.info.ok) {   /* debug.sr.drop "x z h" */
+        char *q = NULL;
+        const float x = strtof(v, &q);
+        const float z = strtof(q, &q);
+        const float hh = strtof(q, &q);
+        if (x >= 1.0f && z >= 1.0f && x <= 999.0f && z <= 999.0f && hh > 1.0f) {
+            if (a->match == MATCH_MENU) app_new_match(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);
+            Player *pl = &a->game.player;
+            memset(pl, 0, sizeof *pl);
+            pl->x = pl->px = x;
+            pl->z = pl->pz = z;
+            pl->y = pl->py = world_height(&a->world, x, z) + hh;
+            a->game.player_spawned = 1;
+            a->match = MATCH_DROP;
+            a->game.pitch_deg = -28.0f;
+            descent_start(&a->descent, pl, &a->world);
+            anim_init(&a->panim, a->game.yaw_deg);
+            LOGI("drop -> %.1f %.1f %.1f", x, pl->y, z);
+        }
+    }
     if (devprop_changed(&a->prop_tex, v)) {               /* debug.sr.tex 565: test the fallback path */
         a->force_565 = strcmp(v, "565") == 0;
         if (a->rend.ready) {
@@ -807,6 +830,10 @@ static void app_update_input(App *a)
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
+    if (a->match == MATCH_DROP && controls_pressed(c, BTN_CHUTE) && !a->descent.chute) {
+        a->descent.chute = 1;                              /* open early (M21) */
+        LOGI("match: parachute opened at %.0f m", a->descent.height);
+    }
     /* Doors (M13b): OPEN / CLOSE appears next to the nearest door. */
     {
         const Player *pl = &a->game.player;
@@ -1283,7 +1310,7 @@ static void app_frame(App *a)
                 const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
                 const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
                 const float dist = DROP_CAM_DIST_M + (CHUTE_CAM_DIST_M - DROP_CAM_DIST_M) * a->descent.open;
-                const float ty = feet[1] + 1.0f + 3.0f * a->descent.open;   /* aim between soldier and canopy */
+                const float ty = feet[1] + 1.0f + 3.8f * a->descent.open;   /* aim between soldier and canopy */
                 tv.cam[0] = feet[0] - fx * dist;
                 tv.cam[1] = ty - fy * dist;
                 tv.cam[2] = feet[2] - fz * dist;
@@ -1642,6 +1669,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_mapfail, "debug.sr.mapfail");
     devprop_init(&a->prop_tex, "debug.sr.tex");
     devprop_init(&a->prop_tp, "debug.sr.tp");
+    devprop_init(&a->prop_drop, "debug.sr.drop");
     devprop_init(&a->prop_slopetest, "debug.sr.slopetest");
     devprop_init(&a->prop_raybench, "debug.sr.raybench");
     devprop_init(&a->prop_dummies, "debug.sr.dummies");

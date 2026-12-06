@@ -590,3 +590,20 @@ User feedback after M20 (with two reference pictures): fly higher and a little s
 - Deep-water landings still move to the nearest wadeable ground (no swimming yet).
 - Moved to M22: the gun in the soldier's hands per weapon type (fits with shooting).
 
+### M21b — descent collision, ram-air parachute, open early (2026-12-06)
+
+User feedback: the parachute landed the player inside buildings; improve the parachute; an option to open it earlier.
+
+- **Collision in the descent:** the descent only knew terrain and upper floors, so a roof (baked SHOT | CAMERA only) was fallen through and walls were never checked. Now, in the game only (map.bin unchanged, VERIFY OK): flat roof slabs are walkable floors from load (`collider_mark_roof`) — land and stand on them; gable roofs slide the player down and off (`collide_gable_roof`, surface from the eaves + ridge boxes, 5 m/s) and block from the side; walls push the falling player away (`collide_resolve`).
+- **Parachute:** ram-air wing (248 tris, actors.bin v3): arched span 7 m, 7 cells in alternating slate / olive that puff between the ribs, airfoil chord 3.6 m with dark open cell mouths at the front, closed tips, 16 lines to two risers at the shoulders. Camera 12.5 m back under the canopy.
+- **PARACHUTE button** (gold, bottom right) during freefall opens it at any height; it still opens by itself at 55 m.
+- Dev: `debug.sr.drop "x z h"` starts a descent h m above (x, z).
+
+| Gate | Result |
+|---|---|
+| Self-tests: chute onto a flat roof lands on it (y 26.15), onto a gable roof slides off to the ground | PASS (player 0 failures) |
+| Real map: drop onto a flat-roofed block | landed on the roof, y 44.1 ✅ |
+| Real map: drop onto a gable roof | slid off, landed on the ground outside the house ✅ |
+| Descent frame rate | 57.4 FPS, 13.6–14.5k tris ✅ |
+| 2-touch, lifecycle, release build | PASS / PASS / VERIFY OK ✅ |
+

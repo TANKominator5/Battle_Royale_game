@@ -48,6 +48,8 @@ void controls_init(Controls *c, int show_dev)
     CIRCLE(&c->btn[BTN_CROUCH], "CROUCH", CTRL_CROUCH);
     RECT(&c->btn[BTN_PLAY],     "PLAY",   CTRL_PLAY);
     RECT(&c->btn[BTN_HELI_JUMP], "JUMP",  CTRL_HELI_JUMP);
+    RECT(&c->btn[BTN_CHUTE],    "PARACHUTE", CTRL_CHUTE);
+    c->btn[BTN_CHUTE].visible = 0;
     c->btn[BTN_PLAY].visible = 0;             /* the app shows the buttons of each match phase */
     c->btn[BTN_HELI_JUMP].visible = 0;
     c->btn[BTN_FIRE].look_drag = 1;

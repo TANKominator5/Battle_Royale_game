@@ -244,9 +244,28 @@ int descent_step(Descent *d, Player *p, const World *w, const GameInput *in, flo
     if (p->z < 2.0f) p->z = 2.0f;
     if (p->x > 998.0f) p->x = 998.0f;
     if (p->z > 998.0f) p->z = 998.0f;
+    {   /* walls push the falling player away (M21) */
+        float cx = p->x, cz = p->z;
+        collide_resolve(w, &cx, &cz, p->y, PLAYER_HEIGHT_M, PLAYER_RADIUS_M);
+        p->x = cx; p->z = cz;
+    }
     p->vy = d->vy;
     p->y += d->vy * dt;
     p->on_ground = 0;
+    /* Gable roofs: slide down and off (no standing on a slope); hitting one from the side blocks. */
+    {
+        float rt, rdx, rdz;
+        if (collide_gable_roof(w, p->x, p->z, &rt, &rdx, &rdz) && p->y < rt) {
+            if (p->py >= rt - 1.0f) {
+                p->y = rt;
+                p->x += rdx * ROOF_SLIDE_MPS * dt;
+                p->z += rdz * ROOF_SLIDE_MPS * dt;
+            } else {
+                p->x = p->px;
+                p->z = p->pz;
+            }
+        }
+    }
     float ground = ground_under(w, p->x, p->y, p->z);
     if (ground < MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M) ground = MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M;   /* deep water: float */
     d->height = p->y - ground;
@@ -353,7 +372,7 @@ static int check(int ok, const char *what, float v)
 /* Collision + raycasts on flat ground (20 m) with a trunk, a wall and a low rock. */
 static int collision_selftest(World *w)
 {
-    enum { NC = 17, STEP0 = 3, SLAB = 15, DOOR = 16 };
+    enum { NC = 20, STEP0 = 3, SLAB = 15, DOOR = 16, FLAT = 17, GLO = 18, GUP = 19 };
     static Collider c[NC];
     static uint16_t first[MAP_GRID_COUNT * MAP_GRID_COUNT], count[MAP_GRID_COUNT * MAP_GRID_COUNT], idx[128];
     static uint16_t rfirst[WORLD_RGRID_N * WORLD_RGRID_N], rcount[WORLD_RGRID_N * WORLD_RGRID_N], ridx[128];
@@ -384,7 +403,16 @@ static int collision_selftest(World *w)
     c[DOOR].x0 = 539.45f; c[DOOR].x1 = 540.55f; c[DOOR].z0 = 599.9f; c[DOOR].z1 = 600.1f; c[DOOR].y0 = 19.95f;
     c[DOOR].y1 = 22.05f; c[DOOR].type = MAP_COLL_BOX;
     c[DOOR].flags = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_DOOR;
-    for (int i = 0; i < NC; ++i) collider_finish(&c[i]);
+    /* flat roof slab x 560..570, z 590..600, top 26.15 (house 1); gable roof x 580..590, z 590..600,
+     * span along z: eaves box 23..24 over the full footprint, ridge box 24..25 over z 592.5..597.5 (house 2) */
+    c[FLAT].x0 = 560.0f; c[FLAT].x1 = 570.0f; c[FLAT].z0 = 590.0f; c[FLAT].z1 = 600.0f; c[FLAT].y0 = 26.0f;
+    c[FLAT].y1 = 26.15f; c[FLAT].type = MAP_COLL_BOX; c[FLAT].flags = MAP_COLL_SHOT | MAP_COLL_CAMERA; c[FLAT].owner = 1;
+    c[GLO].x0 = 580.0f; c[GLO].x1 = 590.0f; c[GLO].z0 = 590.0f; c[GLO].z1 = 600.0f; c[GLO].y0 = 23.0f; c[GLO].y1 = 24.0f;
+    c[GLO].type = MAP_COLL_BOX; c[GLO].flags = MAP_COLL_SHOT | MAP_COLL_CAMERA; c[GLO].owner = 2;
+    c[GUP].x0 = 580.0f; c[GUP].x1 = 590.0f; c[GUP].z0 = 592.5f; c[GUP].z1 = 597.5f; c[GUP].y0 = 24.0f; c[GUP].y1 = 25.0f;
+    c[GUP].type = MAP_COLL_BOX; c[GUP].flags = MAP_COLL_SHOT | MAP_COLL_CAMERA; c[GUP].owner = 2;
+    c[0].owner = c[1].owner = c[2].owner = MAP_COLL_OWNER_NONE;
+    for (int i = 0; i < NC; ++i) { collider_finish(&c[i]); collider_mark_roof(&c[i]); }
     memset(off, 0, sizeof off);
     const int n = collide_build_grid(c, NC, first, count, idx, 128);
     collide_block_max(w->heights, block_max, block_slope);
@@ -451,6 +479,30 @@ static int collision_selftest(World *w)
                "open leaf: stop z (m)", 610.0f - d);
     d = test_walk_x(w, 541.2f, &blocked);
     f += check(d > 21.0f, "open leaf: pass its end (m)", d);
+    /* M21 descent: a flat roof is landed on; a gable roof slides the player off to the ground. */
+    {
+        static const float drops[2][2] = { { 565.0f, 595.0f }, { 585.0f, 594.0f } };
+        for (int t = 0; t < 2; ++t) {
+            Player dp;
+            Descent dsc;
+            GameInput in;
+            memset(&dp, 0, sizeof dp);
+            memset(&in, 0, sizeof in);
+            dp.x = drops[t][0]; dp.z = drops[t][1]; dp.y = 60.0f;
+            descent_start(&dsc, &dp, w);
+            dsc.chute = 1; dsc.open = 1.0f; dsc.vh = 0.0f; dsc.vy = -4.5f;
+            int landed = 0;
+            for (int fr = 0; fr < 60 * 40 && !landed; ++fr) {
+                dsc.vh = 0.0f;                            /* straight down: test the roof, not the glide */
+                landed = descent_step(&dsc, &dp, w, &in, 1.0f / 60.0f, 0.0f);
+            }
+            const int ok = t == 0 ? (landed && fabsf(dp.y - 26.15f) < 0.05f)
+                                  : (landed && fabsf(dp.y - 20.0f) < 0.05f && dp.z < 590.0f);
+            LOGI("player selftest  chute onto a %s roof: landed %d at y %.2f z %.2f -> %s", t ? "gable" : "flat", landed,
+                 dp.y, dp.z, ok ? "PASS" : "FAIL");
+            f += !ok;
+        }
+    }
     w->door_angle = NULL;
     w->ndoors = 0;
     w->coll_off = NULL;

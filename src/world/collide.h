@@ -41,6 +41,13 @@ int  world_raycast(const World *w, const float o[3], const float d[3], float max
  * (upper floors, stair steps). Returns -1e9 if there is none. */
 float collide_floor_top(const World *w, float x, float z, float limit);
 
+/* Roofs (baked SHOT | CAMERA boxes of a building). Flat roof slabs become
+ * walkable floors at load (landing from the parachute, walking on them). */
+void collider_mark_roof(Collider *c);
+/* Gable roof surface under (x, z): returns 1 and its height plus the
+ * horizontal downhill direction (dx, dz) - a falling player slides off. */
+int  collide_gable_roof(const World *w, float x, float z, float *top, float *dx, float *dz);
+
 /* Pushes a character cylinder out of MOVE colliders. Returns 1 if moved. */
 int  collide_resolve(const World *w, float *x, float *z, float feet_y, float height, float radius);
 

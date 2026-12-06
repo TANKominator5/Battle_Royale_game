@@ -478,16 +478,97 @@ static void beam(AMesh *m, int part, const double p0[3], const double p1[3], dou
     (void)d;
 }
 
+static void quad4(AMesh *m, const double a[3], const double b[3], const double c[3], const double d[3],
+                  const double n[3], const double *rgb)
+{
+    const uint32_t v0 = vtx(m, 0, a, n, rgb), v1 = vtx(m, 0, b, n, rgb), v2 = vtx(m, 0, c, n, rgb), v3 = vtx(m, 0, d, n, rgb);
+    tri(m, v0, v1, v2);
+    tri(m, v0, v2, v3);
+}
+
+/* Ram-air canopy (M21, user reference): a wing arched across the span (x), 7 cells
+ * that puff between the ribs, an airfoil along the chord (z, leading edge at -z),
+ * open cell mouths at the front, 16 lines down to two risers at the shoulders. */
+#define CN_CELLS   7
+#define CN_SUB     2
+#define CN_SEG     (CN_CELLS * CN_SUB)
+#define CN_CHORD   3
+static void canopy_point(int i, int j, int top, double out[3], double n[3])
+{
+    const double PI = 3.14159265358979;
+    static const double k_u[CN_CHORD] = { 0.0, 0.32, 1.0 };          /* chord stations, front -> back */
+    static const double k_th[CN_CHORD] = { 0.55, 0.48, 0.06 };       /* airfoil thickness */
+    static const double k_drop[CN_CHORD] = { 0.16, 0.0, 0.12 };      /* nose and tail sit a little lower */
+    const double R = 4.3, A = 56.0 * PI / 180.0, YC = 1.95;
+    const double f = (double)i / (double)CN_SEG;                     /* 0..1 across the span */
+    const double a = -A + 2.0 * A * f;
+    const double sub = (double)(i % CN_SUB) / (double)CN_SUB;        /* position inside the cell */
+    const double puff = top ? 0.11 * sin(PI * sub) : -0.05 * sin(PI * sub);
+    const double th = k_th[j];
+    const double r = R + (top ? th * 0.62 + puff : -th * 0.38 + puff);
+    const double zc = -1.8 + 3.6 * k_u[j];
+    out[0] = r * sin(a);
+    out[1] = YC + r * cos(a) - k_drop[j];
+    out[2] = zc;
+    const double sgn = top ? 1.0 : -1.0;
+    n[0] = sgn * sin(a); n[1] = sgn * cos(a); n[2] = j == 0 ? -0.35 : (j == CN_CHORD - 1 ? 0.25 : 0.0);
+}
+
 static void parachute(AMesh *m)
 {
-    static const double C_CANOPY[3] = { 44, 46, 50 }, C_LINE[3] = { 70, 72, 76 };
-    const double cc[3] = { 0.0, 5.4, 0.0 }, cr[3] = { 3.0, 1.15, 2.2 };
-    ellipsoid(m, 0, cc, cr, 10, 2, 0.0, 1.30, C_CANOPY, 0.0);
-    for (int k = 0; k < 8; ++k) {
-        const double t = 2.0 * 3.14159265358979 * ((double)k + 0.5) / 8.0;
-        const double rim[3] = { cc[0] + cr[0] * 0.95 * cos(t), cc[1] + cr[1] * cos(1.30), cc[2] + cr[2] * 0.95 * sin(t) };
-        const double sh[3] = { cos(t) > 0.0 ? 0.17 : -0.17, ACT_CHUTE_ANCHOR_Y + 0.02, 0.0 };
-        beam(m, 0, rim, sh, 0.012, C_LINE);
+    static const double C_A[3] = { 62, 66, 70 }, C_B[3] = { 104, 110, 82 };  /* slate / olive cells: the shading reads */
+    static const double C_UNDER[3] = { 92, 94, 92 }, C_MOUTH[3] = { 22, 23, 25 }, C_LINE[3] = { 215, 215, 208 };
+    double p[4][3], n[3], tmp[3];
+    for (int i = 0; i < CN_SEG; ++i) {
+        const double *col = ((i / CN_SUB) & 1) ? C_B : C_A;
+        for (int j = 0; j + 1 < CN_CHORD; ++j) {
+            for (int top = 0; top < 2; ++top) {          /* top skin, under skin */
+                canopy_point(i, j, top, p[0], n);
+                canopy_point(i + 1, j, top, p[1], tmp);
+                canopy_point(i + 1, j + 1, top, p[2], tmp);
+                canopy_point(i, j + 1, top, p[3], tmp);
+                double nn[3];
+                canopy_point(i, j, top, tmp, nn);
+                nn[2] = 0.0;
+                quad4(m, p[0], p[1], p[2], p[3], nn, top ? col : C_UNDER);
+            }
+        }
+        for (int e = 0; e < 2; ++e) {                     /* open mouths at the front, closed tail */
+            const int j = e ? CN_CHORD - 1 : 0;
+            canopy_point(i, j, 1, p[0], tmp);
+            canopy_point(i + 1, j, 1, p[1], tmp);
+            canopy_point(i + 1, j, 0, p[2], tmp);
+            canopy_point(i, j, 0, p[3], tmp);
+            const double ne[3] = { 0.0, 0.2, e ? 1.0 : -1.0 };
+            quad4(m, p[0], p[1], p[2], p[3], ne, e ? col : C_MOUTH);
+        }
+    }
+    for (int side = 0; side < 2; ++side) {                /* closed wing tips */
+        const int i = side ? CN_SEG : 0;
+        for (int j = 0; j + 1 < CN_CHORD; ++j) {
+            canopy_point(i, j, 1, p[0], tmp);
+            canopy_point(i, j + 1, 1, p[1], tmp);
+            canopy_point(i, j + 1, 0, p[2], tmp);
+            canopy_point(i, j, 0, p[3], tmp);
+            const double nt[3] = { side ? 1.0 : -1.0, 0.0, 0.0 };
+            quad4(m, p[0], p[1], p[2], p[3], nt, C_A);
+        }
+    }
+    /* Lines: from 4 ribs on each side, front and middle rows, to the riser at that shoulder. */
+    static const int k_rib[4] = { 1, 3, 5, 7 };          /* in cells from the tip */
+    for (int side = 0; side < 2; ++side)
+        for (int r = 0; r < 4; ++r)
+            for (int j = 0; j < 2; ++j) {
+                const int i = side ? CN_SEG - k_rib[r] * CN_SUB / 2 : k_rib[r] * CN_SUB / 2;
+                double a[3];
+                canopy_point(i, j, 0, a, tmp);
+                const double riser[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
+                beam(m, 0, a, riser, 0.018, C_LINE);
+            }
+    for (int side = 0; side < 2; ++side) {               /* risers: webbing down to the harness */
+        const double t0[3] = { side ? 0.20 : -0.20, ACT_CHUTE_ANCHOR_Y + 0.35, -0.02 };
+        const double t1[3] = { side ? 0.17 : -0.17, ACT_CHUTE_ANCHOR_Y - 0.05, 0.0 };
+        beam(m, 0, t0, t1, 0.03, C_UNDER);
     }
 }
 

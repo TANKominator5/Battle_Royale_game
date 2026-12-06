@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m21"
+#define GAME_VERSION  "0.0.1-m21b"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -116,13 +116,14 @@
 #define FALL_SIDE_MPS            7.0f
 #define FALL_TILT_DEG            72.0f  /* body tilt in freefall (belly down) */
 #define CHUTE_AUTO_OPEN_M        55.0f  /* the parachute opens by itself at this height above the ground */
+#define ROOF_SLIDE_MPS           5.0f   /* a gable roof slides the descending player off (M21) */
 #define CHUTE_OPEN_S             1.0f   /* canopy unfolds */
 #define CHUTE_SINK_MPS           4.5f
 #define CHUTE_FWD_MPS            5.0f   /* glide forward, stick neutral */
 #define CHUTE_FWD_MAX_MPS        9.0f   /* stick forward */
 #define CHUTE_SIDE_MPS           4.0f
 #define DROP_CAM_DIST_M          5.5f   /* camera behind the falling soldier */
-#define CHUTE_CAM_DIST_M         10.0f  /* ... and further back under the canopy, which stays in frame */
+#define CHUTE_CAM_DIST_M         12.5f  /* ... and further back under the canopy, which stays in frame */
 #define MENU_ORBIT_R_M           480.0f /* start screen: slow orbit around the island */
 #define MENU_ORBIT_ALT_M         150.0f
 
@@ -200,6 +201,7 @@
 #define CTRL_CROUCH              812.0f, 236.0f, 36.0f           /* M19: right edge above FIRE (tap = toggle) */
 #define CTRL_PLAY                307.0f, 330.0f, 240.0f, 80.0f   /* M20 start screen */
 #define CTRL_HELI_JUMP           640.0f, 300.0f, 180.0f, 80.0f   /* M20 helicopter (PLAN section 8) */
+#define CTRL_CHUTE               610.0f, 372.0f, 190.0f, 76.0f   /* M21 freefall: open the parachute early */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f
