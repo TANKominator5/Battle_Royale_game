@@ -851,3 +851,19 @@ Tuning:
 - **Terrain LOD** used the horizontal distance only: chunk LOD now uses the height above the chunk too (0 on the ground), and the full-detail radius is 60 m (not 80) under the parachute and while the landing camera eases in; loot is plain boxes during the descent. Drops from 140 m into the five busiest spots: peak 13.8k (was 19.1k).
 - Windows that straddle a new match are left out of the analysis (the bots' counters restart); the game now resets its deltas too.
 
+## After M31 — user requests (2026-12-06)
+
+| Change | Checked on the phone | Cost |
+|---|---|---|
+| **Live map + minimap** (ui.bin v4: island picture baked into the UI texture, RGBA 512x512; roads/buildings/compound as vector shapes; marker on map, minimap edge and compass) | open/close, marker set/clear, route clipped, BACK closes | minimap first drew through a scissor with 2 extra flushes: HUD 1.08 ms/frame over a 3-match run; now clipped in code: **HUD 0.16 ms** |
+| **Med picker** (column of carried meds, greyed when not usable, centre ring + seconds + CANCEL; sub-agent) | all choices, CANCEL keeps the item, greyed tap does nothing, fire cancels, walk with the column open; 15 new self-tests PASS | — |
+| **Healing animations** (bandage wrap, first aid with knees bent, health shot into the thigh; gun put away; bots too) | front and side views | — |
+| **Freefall / parachute animations** from the user's video (box pose, dive/brake/side, canopy deploy with overshoot, swing and bank; landing unchanged; sub-agent) | descent at 57.4 FPS, touchdown and zoom-in as before | actors.bin v4 |
+| **Vault rework** (sub-agent; host sweep `scriptsault_test.ps1`: 0/642 clean before, 640/642 after; climb animation; camera through the window; vault from a crouch) | flat-block window in and out, crouched vault, self-test PASS | — |
+| **UNCAPPED FPS option** | 250-300 frames/s rendered, 57 shown by the panel | more heat |
+| **Button icons** (ui.bin v5: 14 baked icons; menus, PICK UP, CANCEL keep words) | all in-match buttons | none |
+| **Parachute look** (9-cell ram-air wing, orange tips, line cascades; sub-agent) | under the canopy | 248 -> 584 tris, 1 draw |
+
+3-match profile with all of the above (match 1 at 57; matches 2-3 the player switched to UNCAPPED on the phone): 0 crashes; every CPU line within budget except the HUD (minimap scissor, fixed: 0.16 ms in a 3-minute re-run); draws <= 62, triangles <= 16,652, GPU 5.0 ms mean (worst 5 s 6.5), PSS <= 21 MB, sound mixer 0.08 ms.
+| **Tree look** (map re-locked on seed 48 with user approval; sub-agent): drooping irregular tiers, per-tree tint, lit tips / dark inner needles, tapered trunk, far model with 2 tiers matching the near one | forest from 4 spots | same triangles (18 / 24 / 6 per tree), heaviest view 11,202 tris (unchanged); only tree vertices and some chunk xz bounds differ in map.bin |
+
