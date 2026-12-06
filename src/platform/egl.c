@@ -171,13 +171,16 @@ int egl_surface_create(EglState *e, ANativeWindow *window, int32_t w, int32_t h)
             LOGW("setBuffersGeometry(%d x %d) failed; using native size", w, h);
     }
 
+    e->last_error = EGL_SUCCESS;
     e->surface = eglCreateWindowSurface(e->display, e->config, window, NULL);
     if (e->surface == EGL_NO_SURFACE) {
-        LOGE("eglCreateWindowSurface failed: %s", egl_error_str(eglGetError()));
+        e->last_error = eglGetError();
+        LOGE("eglCreateWindowSurface failed: %s", egl_error_str(e->last_error));
         return 0;
     }
     if (!eglMakeCurrent(e->display, e->surface, e->surface, e->context)) {
-        LOGE("eglMakeCurrent failed: %s", egl_error_str(eglGetError()));
+        e->last_error = eglGetError();
+        LOGE("eglMakeCurrent failed: %s", egl_error_str(e->last_error));
         eglDestroySurface(e->display, e->surface);
         e->surface = EGL_NO_SURFACE;
         return 0;

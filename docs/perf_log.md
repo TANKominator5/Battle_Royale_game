@@ -791,3 +791,20 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 
 - The settings' resolution button now starts the cycle at 854×480; 720×405 stays the default. Shot `docs/shots/RES_854.png`.
 
+## M29 — lifecycle hardening, context loss, low memory, 30-min soak (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| 0 crashes | 0 | interruption test (3 rounds) 0, soak 31 min 0, lifecycle 0 | ✅ |
+| Memory drift | ≤ 1 MB | soak: PSS 17.4–17.5 MB from minute 2 to 31; last 5 samples vs minutes 11–15: **−0.05 MB** | ✅ |
+| GL rebuild | ≤ 2 s | context destroyed for real (`debug.sr.ctxlost`): rebuild 74–96 ms, first frame on screen 63–157 ms after the loss, 0 GL errors; in a town with a scoped gun, on the start screen, and while in the background | ✅ |
+| Calls, lock screen | user | `scripts\interrupt_test.ps1 -Rounds 3`: home, screen off/lock screen, dialer opened on top (call), MENU, BACK each pause the match at that moment; position unchanged and clock frozen (pause t = t on return, 15/15); 3 context losses mid-match | ⏳ user |
+| Killed in the background | clean restart | `am kill` -> process gone -> relaunch: start screen, "settings: loaded" | ✅ |
+| BACK on the start screen | finish + relaunch | android_main exit, relaunch in the same process | ✅ |
+
+Soak (`scripts\soak_test.ps1 -Minutes 31`, dev autopilot `debug.sr.soak 1`: PLAY, jump, wander, bursts, RESTART; god mode): 3 full 10-minute matches + the start of a 4th; 57.41 FPS in the first 5 minutes (1.10 % missed) and 57.41 FPS in the last 5 (1.51 % missed); lowest 5 s window 57.2 FPS; CPU 2.2 ms/frame; battery 30.4 °C -> 31.2 °C (peak 32.6 °C). Samples in `build/soak.csv`.
+
+- LOW_MEMORY: nothing is allocated after load and most of the PSS is clean pages mapped from the APK (map.bin, sights.bin) that the kernel can drop and re-read by itself, so there is nothing to release; the event is logged with the memory figures. If Android kills the game in the background the match is lost and the next launch starts clean on the start screen (settings kept).
+- The first version of the interruption test measured the clock across its own resume step and flagged every case; the pause logs now carry the match clock and the test compares against them.
+- Shots: `M29_ctx_menu.png`, `M29_ctx_before.png`, `M29_ctx_after.png`, `M29_ctx_return.png`, `M29_soak.png`.
+

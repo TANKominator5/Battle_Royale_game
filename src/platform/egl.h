@@ -21,6 +21,7 @@ typedef struct EglState {
     int32_t    width, height;    /* actual surface size (eglQuerySurface) */
     int32_t    window_w, window_h; /* window size before geometry override */
     int        swap_interval;    /* requested; applied after every makeCurrent */
+    EGLint     last_error;       /* M29: error of the last failed surface create (EGL_CONTEXT_LOST -> rebuild) */
     int        initialized;      /* display + config chosen */
     /* EGL_ANDROID_presentation_time (NULL if absent): desired present time
      * (CLOCK_MONOTONIC ns) for the next swap; used for locked half rate.

@@ -76,6 +76,8 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 - Home gives PAUSE, LOST_FOCUS, TERM_WINDOW, SAVE_STATE, STOP. Returning gives START, RESUME, INIT_WINDOW, WINDOW_RESIZED, REDRAW_NEEDED, GAINED_FOCUS.
 - (M1) An unhandled **MENU** key makes NativeActivity open an empty options panel that steals focus. The game consumes MENU.
 - (M1) 10× home + 10× screen-off + back/relaunch: 12 surface rebuilds, context kept, 0 errors (`scripts/lifecycle_test.ps1`).
+- (M29) An app opened over the game (the dialer, as an incoming call would) gives PAUSE, LOST_FOCUS, TERM_WINDOW, STOP like home. LOST_FOCUS pauses the match at once (clock, bots, everything). `am kill` while in the background (what the low-memory killer does) ends the process without DESTROY; the next launch is a normal cold start. The notification shade cannot be opened over adb on this phone (fullscreen keeps focus), so it is checked by hand.
+- (M29) Context loss: `app_context_rebuild` destroys surface + context, marks every GL object lost, creates a new context and re-uploads everything from the assets (≈ 95 ms, 0 GL errors). It runs on EGL_CONTEXT_LOST from the swap or from eglMakeCurrent when a surface is created.
 
 ---
 
@@ -706,4 +708,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M26 | **done** | AI LOD, hints, far duels, HUNT / last-bot rule (fallback gun), 20-bot match 57.3–57.9 FPS, 1% ≥ 31, CPU ≤ 2.8 ms — VC5 | `M26: hints, far duels, last-bot hunt, 20-bot gate` |
 | M27 | **done** | pause menu (II / BACK / focus loss: RESUME, RESTART, HOME), WINNER / YOU SURVIVED / ELIMINATED screens (rank, kills, time, cause), HOME / RESTART, full match reset; restarts +0.0 MB PSS after the first match, new match ready in 2–3 ms | `M27: pause menu, end screens, restart and reset` |
 | M28 | **done** | adaptive quality (rolling 2 s mean: first step 0.5–0.75 s; restores one level per 10 s; failed step up blocked 60 s) + **settings page** (user: auto quality, FPS cap 57/28, resolution, view distance, look sensitivity, FPS counter; saved on the phone) | `M28: adaptive quality and settings page` |
+| M29 | **done** | interruptions in a match (home, lock screen, dialer/call screen, MENU, BACK): paused at once, clock frozen, 3 rounds 22/22 checks; GL context loss rebuilt in ~95 ms, first frame back 63–157 ms (gate 2 s); killed in the background -> clean cold start, settings kept; **31-min soak: 0 crashes, PSS drift −0.05 MB, 57.41 FPS first and last 5 min, battery 30.4 -> 31.2 °C** | `M29: lifecycle hardening, context loss, 30-min soak` |
 | M27–M32 | pending | | |

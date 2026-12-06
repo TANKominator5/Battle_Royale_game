@@ -115,6 +115,22 @@ typedef struct App {
     Bots       bots;                /* M24 */
     uint32_t   bot_shots_seen;      /* M25: bot shot events already turned into effects */
     int        god;                 /* dev: debug.sr.god 1 = bots cannot hurt the player */
+    /* M29 lifecycle */
+    int64_t    ctx_t0;              /* context rebuild started (0 = none pending its first frame) */
+    int        ctx_rebuilds;
+    float      ctx_rebuild_ms;      /* last rebuild: GL objects re-created */
+    int        low_memory;          /* LOW_MEMORY count */
+#if SR_DEV_TOOLS
+    DevProp    prop_ctxlost;        /* debug.sr.ctxlost <new value>: destroy the GL context as a real loss would (M29) */
+    DevProp    prop_soak;           /* debug.sr.soak 1: autopilot plays match after match, god mode (M29 soak) */
+    int        soak;
+    uint32_t   soak_rng;
+    int        soak_match;          /* match state the phase timer belongs to */
+    int64_t    soak_phase_t0, soak_next_ns;
+    float      soak_mx, soak_my, soak_turn;
+    int        soak_fire;
+    int        soak_matches;
+#endif
     int64_t    bot_cpu_acc_ns;      /* bots_step thread CPU (dev log) */
     int        bot_cpu_steps;
     float      hitmark_t;           /* hit marker on screen */
@@ -211,6 +227,11 @@ typedef struct App {
 
 static App g_app;   /* reset with memset at every android_main entry */
 
+static void app_context_rebuild(App *a, const char *why);
+#if SR_DEV_TOOLS
+static int app_soak_pilot(App *a);
+#endif
+
 static const int32_t k_ladder[RES_LADDER_COUNT][2] = RES_LADDER_INIT;
 #if SR_DEV_TOOLS
 static const int k_load_steps[DEV_LOAD_STEP_COUNT] = DEV_LOAD_STEPS_MS;
@@ -294,6 +315,12 @@ static int app_create_surface(App *a)
     }
     if (!egl_surface_create(&a->egl, win, a->res_w, a->res_h)) {
         LOGE("surface creation failed (requested %dx%d)", a->res_w, a->res_h);
+        if (a->egl.last_error == EGL_CONTEXT_LOST && !a->ctx_t0) {   /* M29: lost while away: rebuild once */
+            a->egl.last_error = EGL_SUCCESS;
+            a->ctx_t0 = 1;                                           /* no recursion */
+            app_context_rebuild(a, "make current");
+            return a->egl.surface != EGL_NO_SURFACE;
+        }
         return 0;
     }
     /* Touch arrives in window pixels whatever the buffer size (M1). */
@@ -423,18 +450,32 @@ static void app_settings_labels(App *a)
     b[BTN_SET5].active = s->show_fps;
 }
 
+/* M29: the GL context is gone (or is being replaced): every GL object is rebuilt from the
+ * assets still mapped in memory. The match itself (CPU state) is untouched. */
+static void app_context_rebuild(App *a, const char *why)
+{
+    const int64_t t0 = clock_now_ns();
+    egl_surface_destroy(&a->egl);
+    egl_context_destroy(&a->egl);
+    renderer_gl_lost(&a->rend);          /* handles are invalid; no GL calls */
+    a->caps_valid = 0;
+    int ok = egl_context_create(&a->egl);
+    if (ok && a->has_window) ok = app_create_surface(a);
+    a->ctx_rebuild_ms = (float)ns_to_ms(clock_now_ns() - t0);
+    a->ctx_rebuilds++;
+    a->ctx_t0 = t0;
+    LOGW("context rebuild #%d (%s): %.1f ms, surface %s, renderer %s, terrain %s", a->ctx_rebuilds, why, a->ctx_rebuild_ms,
+         a->egl.surface != EGL_NO_SURFACE ? "ok" : "pending", a->rend.ready ? "ok" : "pending",
+         a->rend.terrain.ready ? "ok" : "pending");
+    (void)ok;
+}
+
 static void app_handle_swap_error(App *a, EGLint err)
 {
     LOGW("eglSwapBuffers failed: %s", egl_error_str(err));
     switch (err) {
     case EGL_CONTEXT_LOST:
-        egl_surface_destroy(&a->egl);
-        egl_context_destroy(&a->egl);
-        renderer_gl_lost(&a->rend);      /* handles are invalid; no GL calls */
-        a->caps_valid = 0;
-        if (egl_context_create(&a->egl) && a->has_window) app_create_surface(a);
-        LOGW("context lost -> rebuilt (surface %s, renderer %s)",
-             a->egl.surface != EGL_NO_SURFACE ? "ok" : "pending", a->rend.ready ? "ok" : "pending");
+        app_context_rebuild(a, "swap");
         break;
     case EGL_BAD_SURFACE:
     case EGL_BAD_NATIVE_WINDOW:
@@ -755,9 +796,10 @@ static void app_poll_devprops(App *a, int64_t now)
     if (devprop_changed(&a->prop_orbit, v)) a->cam_orbit = v[0] ? strtof(v, NULL) : 0.0f;   /* degrees */
     if (devprop_changed(&a->prop_where, v) && v[0]) {     /* debug.sr.where <any new value>: log the player state */
         const Player *pl = &a->game.player;
-        LOGI("where %s: pos %.2f %.2f %.2f yaw %.1f pitch %.1f ground %d crouch %d sprint %d jumps %u inv %d", v, pl->x, pl->y,
-             pl->z, a->game.yaw_deg, a->game.pitch_deg, pl->on_ground, a->crouched, a->controls.stick.sprint_lock,
-             a->jumps, a->inv_open);
+        LOGI("where %s: pos %.2f %.2f %.2f yaw %.1f pitch %.1f ground %d crouch %d sprint %d jumps %u inv %d match %d t %.2f paused %d"
+             " hp %.0f alive %d ctx %d", v, pl->x, pl->y, pl->z, a->game.yaw_deg, a->game.pitch_deg, pl->on_ground, a->crouched,
+             a->controls.stick.sprint_lock, a->jumps, a->inv_open, (int)a->match, a->match_t, a->paused, a->health.hp,
+             bots_alive(&a->bots), a->ctx_rebuilds);
     }
     if (devprop_changed(&a->prop_armed, v)) a->armed = v[0] ? atoi(v) != 0 : 0;   /* debug.sr.armed 1 */
     if (devprop_changed(&a->prop_lootseed, v) && v[0] && a->world.info.ok)          /* debug.sr.lootseed N: re-roll */
@@ -833,6 +875,15 @@ static void app_poll_devprops(App *a, int64_t now)
              a->bots.duels_done, a->bots.hunt, a->bots.hunt_guns, a->game.player.x, a->game.player.z);
     }
     if (devprop_changed(&a->prop_god, v)) a->god = v[0] ? atoi(v) != 0 : 0;
+    if (devprop_changed(&a->prop_ctxlost, v) && v[0] && a->egl.surface != EGL_NO_SURFACE)
+        app_context_rebuild(a, "dev");     /* a real loss: destroying the context frees every GL object */
+    if (devprop_changed(&a->prop_soak, v)) {
+        a->soak = v[0] ? atoi(v) != 0 : 0;
+        a->god = a->soak;
+        a->soak_rng = 0x5EED2029u;
+        a->soak_match = -1;
+        LOGI("soak autopilot %s", a->soak ? "on (god mode)" : "off");
+    }
     if (devprop_changed(&a->prop_matchtime, v) && v[0] && a->match != MATCH_MENU) a->match_t = strtof(v, NULL);
     if (devprop_changed(&a->prop_botkill, v) && v[0] && atoi(v) >= 0 && a->match != MATCH_MENU) {
         int left = bots_alive(&a->bots) - atoi(v);           /* kill until N bots are left */
@@ -1144,6 +1195,9 @@ static void app_update_input(App *a)
     a->gin.move_y = c->stick.out_y;
     a->gin.sprint = c->stick.sprint_lock;
     a->gin.fire_held = (uint8_t)controls_held(c, BTN_FIRE);
+#if SR_DEV_TOOLS
+    if (a->soak && !a->settings_open && !a->paused && app_soak_pilot(a)) return;
+#endif
     if (controls_pressed(c, BTN_FIRE)) a->w_fire_pressed = 1;        /* M22: consumed by the next sim step */
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
@@ -2217,6 +2271,10 @@ static void app_frame(App *a)
         return;
     }
     renderer_frame_end(&a->rend);
+    if (a->ctx_t0) {                                       /* M29 gate: rebuild -> first frame on screen */
+        LOGW("context rebuild #%d: first frame %.1f ms after the loss", a->ctx_rebuilds, ns_to_ms(t_done - a->ctx_t0));
+        a->ctx_t0 = 0;
+    }
 
     pacer_frame_done(&a->pacer, t_start, t_done);
     const int64_t miss_ns = pacer_target_ns(&a->pacer) * MISS_FACTOR_X100 / 100;
@@ -2327,6 +2385,58 @@ static void app_release_touches(App *a)
     a->gin.fire_held = 0;
 }
 
+#if SR_DEV_TOOLS
+/* M29 soak: plays match after match without touches (god mode): PLAY, jump from the helicopter
+ * after a random wait, wander the island with turns, short bursts and jumps, RESTART 5 s after
+ * the end. Returns 1 when it consumed the frame's input (menu / end screens). */
+static uint32_t soak_rand(App *a) { a->soak_rng = a->soak_rng * 1664525u + 1013904223u; return a->soak_rng >> 8; }
+static float soak_unit(App *a) { return (float)(soak_rand(a) & 0xFFFF) / 65535.0f; }
+
+static int app_soak_pilot(App *a)
+{
+    const int64_t now = clock_now_ns();
+    if (a->match != a->soak_match) {
+        a->soak_match = a->match;
+        a->soak_phase_t0 = now;
+        a->soak_next_ns = now;
+    }
+    const float t = (float)ns_to_ms(now - a->soak_phase_t0) / 1000.0f;
+    switch (a->match) {
+    case MATCH_MENU:
+        if (t > 2.0f && a->world.info.ok) { app_start_flight(a); a->soak_matches++; LOGI("soak: match %d", a->soak_matches); }
+        return 1;
+    case MATCH_FLIGHT:
+        if (t > 6.0f + (float)(a->soak_matches % 4) * 5.0f) a->heli_jump = 1;   /* different drop zones */
+        return 0;
+    case MATCH_DEAD:
+    case MATCH_OVER:
+        if (t > 5.0f) { app_start_flight(a); a->soak_matches++; LOGI("soak: match %d", a->soak_matches); }
+        return 1;
+    case MATCH_DROP:
+        a->gin.move_x = 0.0f;
+        a->gin.move_y = -0.6f;                             /* glide forward */
+        return 0;
+    default: break;
+    }
+    if (now >= a->soak_next_ns) {                          /* a new leg every 3-8 s */
+        a->soak_next_ns = now + (int64_t)((3.0f + 5.0f * soak_unit(a)) * 1e9f);
+        const float ang = soak_unit(a) * 6.2831853f;
+        a->soak_mx = 0.35f * sinf(ang);
+        a->soak_my = -0.65f - 0.35f * soak_unit(a);        /* mostly forward */
+        a->soak_turn = (soak_unit(a) - 0.5f) * 3.0f;
+        a->soak_fire = soak_unit(a) < 0.3f ? 20 + (int)(soak_rand(a) % 40) : 0;
+        if (a->game.player.blocked || soak_unit(a) < 0.25f) a->gin.jump_pressed = 1;
+    }
+    a->gin.move_x = a->soak_mx;
+    a->gin.move_y = a->soak_my;
+    a->gin.sprint = 0;
+    game_apply_look(&a->game, a->soak_turn, 0.0f);
+    if (a->soak_fire > 0) { a->soak_fire--; a->gin.fire_held = 1; if ((a->soak_fire & 7) == 0) a->w_fire_pressed = 1; }
+    if (a->game.player.blocked && (soak_rand(a) & 31) == 0) a->gin.jump_pressed = 1;
+    return 0;
+}
+#endif
+
 static void on_app_cmd(struct android_app *android, int32_t cmd)
 {
     App *a = (App *)android->userData;
@@ -2348,7 +2458,7 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_LOST_FOCUS:
         a->focused = 0;
-        if (app_can_pause(a) && !a->paused) { a->paused = 1; LOGI("match: paused (focus lost)"); }
+        if (app_can_pause(a) && !a->paused) { a->paused = 1; LOGI("match: paused (focus lost) at t %.2f", a->match_t); }
         app_release_touches(a);           /* e.g. notification shade: no UP will come */
         break;
     case APP_CMD_RESUME:
@@ -2364,7 +2474,12 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         LOGI("config: orientation=%d (1=port 2=land)", AConfiguration_getOrientation(android->config));
         break;
     case APP_CMD_LOW_MEMORY:
-        LOGW("system reports LOW_MEMORY");
+        /* M29: nothing is allocated after load (arena + fixed pools) and most of the PSS is clean pages
+         * mapped from the APK (map.bin, sights.bin) that the kernel drops and re-reads by itself, so
+         * there is no cache to release. Log it; if Android kills the game in the background the next
+         * launch is a clean cold start with the settings kept. */
+        a->low_memory++;
+        LOGW("system reports LOW_MEMORY (#%d)", a->low_memory);
         log_self_memory("low_memory");
         break;
     default:
@@ -2393,7 +2508,7 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
                 if (app_can_pause(a)) {
                     a->paused = (uint8_t)!a->paused;
                     if (a->paused) { a->wctl.scoped = 0; a->controls.stick.sprint_lock = 0; }
-                    LOGI("match: %s (key)", a->paused ? "paused" : "resumed");
+                    LOGI("match: %s (key) at t %.2f", a->paused ? "paused" : "resumed", a->match_t);
                 } else if (key == AKEYCODE_BACK && (a->match == MATCH_DEAD || a->match == MATCH_OVER)) {
                     app_go_home(a);
                 }
@@ -2458,6 +2573,8 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_hurt, "debug.sr.hurt");
     devprop_init(&a->prop_botsnear, "debug.sr.botsnear");
     devprop_init(&a->prop_god, "debug.sr.god");
+    devprop_init(&a->prop_ctxlost, "debug.sr.ctxlost");
+    devprop_init(&a->prop_soak, "debug.sr.soak");
     devprop_init(&a->prop_matchtime, "debug.sr.matchtime");
     devprop_init(&a->prop_botkill, "debug.sr.botkill");
     devprop_init(&a->prop_botfight, "debug.sr.botfight");
