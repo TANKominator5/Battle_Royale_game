@@ -40,6 +40,7 @@ typedef struct UiButton {
     char     label[16];
     char     value[16];            /* optional second line */
     uint8_t  active;               /* highlighted (e.g. the weapon in hand) */
+    uint8_t  icon;                 /* weapon silhouette index + 1 (0 = none): drawn above the value */
     uint32_t owner;                /* touch serial, 0 = free */
     float    last_x, last_y;       /* look-drag tracking */
 } UiButton;

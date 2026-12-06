@@ -458,13 +458,23 @@ After a GL context loss: reopen the asset and re-upload.
 
 ### 7.1 Weapons
 
-| Weapon | Ammo | Dmg | RPM | Mag | Reload s | Range full/zero m | Spread hip/ADS ° | ADS FOV | Kick ° |
-|---|---|---|---|---|---|---|---|---|---|
-| Pistol | Light | 22 | 400 semi | 15 | 1.6 | 20/50 (floor 60%) | 3.0/1.0 | 50 | 1.2 |
-| SMG | Light | 18 | 750 auto | 30 | 2.2 | 25/60 | 4.0/1.5 | 50 | 0.6 |
-| Assault rifle | Medium | 30 | 600 auto | 30 | 2.6 | 60/150 | 3.5/0.8 | 45 | 0.9 |
-| Shotgun | Shell | 9×12 pellets | 70 pump | 5 | 3.5 | 8/25 (floor 20%) | 5.0/4.0 | 55 | 3.0 |
-| Sniper | Medium | 80 | 40 bolt | 5 | 3.5 | 250/250 | 6.0/0.05 | 22 | 4.0 |
+11 weapons (user request after M18: more than 5 types, own names). Invented names only — no real or PUBG weapon names. Stats are the design targets for M21–M23.
+
+| Weapon | Type | Ammo | Dmg | RPM | Mag | Reload s | Range full/zero m | Spread hip/ADS ° | ADS FOV | Kick ° | Tier |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| VIPER 9 | pistol | Light | 22 | 400 semi | 15 | 1.6 | 20/50 (floor 60%) | 3.0/1.0 | 50 | 1.2 | 1 |
+| COBRA | heavy revolver | Medium | 45 | 150 semi | 6 | 2.4 | 25/60 | 3.0/0.8 | 48 | 3.0 | 1–2 |
+| HORNET | SMG | Light | 18 | 750 auto | 30 | 2.2 | 25/60 | 4.0/1.5 | 50 | 0.6 | 1–2 |
+| MAMBA | machine pistol | Light | 15 | 1000 auto | 25 | 1.9 | 15/40 | 5.0/2.0 | 52 | 0.7 | 1–2 |
+| RAPTOR | assault rifle | Medium | 30 | 600 auto | 30 | 2.6 | 60/150 | 3.5/0.8 | 45 | 0.9 | 1–3 |
+| FALCON | bullpup rifle | Medium | 28 | 700 auto | 30 | 2.8 | 55/140 | 3.2/0.7 | 44 | 0.8 | 2–3 |
+| HAWK | marksman rifle | Medium | 50 | 180 semi | 10 | 3.0 | 120/220 | 4.0/0.3 | 30 | 2.0 | 2–3 |
+| GRIZZLY | light machine gun | Medium | 28 | 650 auto | 60 | 5.0 | 60/150 | 4.5/1.2 | 45 | 1.0 | 2–3 |
+| BULLDOG | pump shotgun | Shell | 9×12 pellets | 70 pump | 5 | 3.5 | 8/25 (floor 20%) | 5.0/4.0 | 55 | 3.0 | 1–3 |
+| JACKAL | double-barrel shotgun | Shell | 9×12 pellets | 2 shots | 2 | 2.8 | 6/20 (floor 20%) | 5.5/4.5 | 55 | 3.5 | 1–2 |
+| LONGBOW | sniper rifle | Medium | 80 | 40 bolt | 5 | 3.5 | 250/250 | 6.0/0.05 | 22 | 4.0 | 3 |
+
+Shapes: `shared/weapon_shapes.h` (own side profiles) drive both the guns lying on the ground and the HUD silhouettes in ui.bin.
 
 Hit zones: head (y > 1.5 m) ×2.0 (sniper ×2.5), torso ×1.0, legs (y < 0.9 m) ×0.8.
 
@@ -677,5 +687,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M15 | **done; VC3 awaits the user** | soldier 852 / 268 / 114 tris (3 LODs, 16 rigid parts) in actors.bin; keyframed walk/run + idle, jump/fall, land, crouch, aim; 7 soldiers 57.4 FPS, 0 missed, pose+bones+draw 0.18–0.30 ms (≤ 0.8) | `M15: soldier model, 3 LODs, keyframed animation, gear (VC3)` |
 | M16 | **done** | 150 baked loot points (116 indoor / 10 compound / 24 outdoor), map v7 re-locked (user approved); 20 item types rolled per match (~190 items with ammo beside weapons); 100 items on screen 57.4 FPS, loot CPU 0.04 ms | `M16: item tables, baked loot points, per-match roll, loot on the ground` |
 | M17 | **done** | PICK UP prompt (nearest item, in front first), 2 weapon slots (tap = in hand / put away, hold = drop), armour and backpack auto-equip with swap-drop, ammo/meds by capacity (partial pickups); 9/9 inventory self-tests; pickup + inventory 0.02 ms, 0 allocations | `M17: pickup, inventory, capacity, equip/drop/swap, prompt` |
-| M18 | **done** | own HUD font (stroke font, upper + lower case, baked outline) + UI atlas in new ui.bin; HUD v1: compass, alive/timer, health bar, weapon + ammo, gear levels; 188 quads / 376 tris in the shared UI draw, HUD + controls 0.11 ms | `M18: HUD v1 + baked HUD font (ui.bin)` |
+| M18 | **done** (+ 11 named weapons, silhouettes, ground models) | own HUD font (stroke font, upper + lower case, baked outline) + UI atlas in new ui.bin; HUD v1: compass, alive/timer, health bar, weapon + ammo, gear levels; 188 quads / 376 tris in the shared UI draw, HUD + controls 0.11 ms | `M18: HUD v1 + baked HUD font (ui.bin)` |
 | M19–M32 | pending | | |

@@ -47,6 +47,7 @@ typedef struct Batch {
     /* HUD font (M18, from ui.bin): per glyph x, y, w, h, xoff, yoff, advance (atlas px). */
     int      hud_ready;
     int16_t  hud[UI_GLYPH_COUNT][7];
+    int16_t  icon[UI_ICON_COUNT][4];   /* weapon silhouettes: atlas x, y, w, h */
 
     UiVertex verts[BATCH_MAX_QUADS * 4];
 } Batch;
@@ -74,6 +75,8 @@ float batch_text_width(float scale, const char *text);
  * Falls back to the built-in font if ui.bin is missing. Returns the end x. */
 float batch_hud_text(Batch *b, float x, float y, float cap, uint32_t rgba, const char *text);
 float batch_hud_text_width(const Batch *b, float cap, const char *text);
+/* Weapon silhouette i (0..UI_ICON_COUNT-1) fitted into the box, centred. */
+void  batch_icon(Batch *b, int i, float x, float y, float w, float h, uint32_t rgba);
 /* Uses a new texture (e.g. the ui.bin atlas) from now on. */
 void  batch_set_texture(Batch *b, GLuint tex, int tex_w, int tex_h, float white_u, float white_v);
 

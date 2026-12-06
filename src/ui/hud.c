@@ -121,7 +121,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
         for (int k = 1; k < 10; ++k) rect(b, &p, x0 + bw * (float)k / 10.0f - 0.75f, y0, 1.5f, bh, 0x10141280u);
     }
 
-    /* Weapon in hand and its ammo in the bag, bottom right between RELOAD and JUMP: "RIFLE 120". */
+    /* Weapon in hand (silhouette) and its ammo in the bag, bottom right between RELOAD and JUMP. */
     if (st->weapon && st->weapon[0]) {
         char n[8] = "";
         if (st->ammo >= 0) {
@@ -129,10 +129,11 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
             sb_init(&s2, n, (int)sizeof n);
             sb_u32(&s2, (uint32_t)st->ammo);
         }
-        const float wn = text_w(b, &p, 12.0f, st->weapon), wa = n[0] ? text_w(b, &p, 17.0f, n) + 6.0f : 0.0f;
-        const float x = 703.0f - (wn + wa) * 0.5f;
-        text(b, &p, x, 458.0f, 12.0f, COL_DIM, st->weapon);
-        if (n[0]) text(b, &p, x + wn + 6.0f, 453.0f, 17.0f, st->ammo ? COL_TEXT : COL_HP_LOW, n);
+        const float iw = 72.0f, wa = n[0] ? text_w(b, &p, 17.0f, n) + 6.0f : 0.0f, x = 700.0f - (iw + wa) * 0.5f;
+        rect(b, &p, x - 4.0f, 448.0f, iw + wa + 8.0f, 28.0f, 0x10141260u);
+        if (st->weapon_icon >= 0) batch_icon(b, st->weapon_icon, x * p.kx, 449.0f * p.ky, iw * p.kx, 26.0f * p.ky, 0xFFFFFFF0u);
+        else text(b, &p, x, 456.0f, 12.0f, COL_DIM, st->weapon);
+        if (n[0]) text(b, &p, x + iw + 6.0f, 453.0f, 17.0f, st->ammo ? COL_TEXT : COL_HP_LOW, n);
     }
 
     /* Gear, bottom left. */

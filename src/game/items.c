@@ -6,11 +6,17 @@
 /*                                   name             kind       lvl ammo              stack min max weight */
 const ItemDef k_items[ITEM_COUNT] = {
     [ITEM_NONE]        = { "",               IK_NONE,   0, 0,                 0,   0,  0,  0.0f },
-    [ITEM_PISTOL]      = { "Pistol",         IK_WEAPON, 0, ITEM_AMMO_LIGHT,   1,   1,  1,  0.0f },
-    [ITEM_SMG]         = { "SMG",            IK_WEAPON, 0, ITEM_AMMO_LIGHT,   1,   1,  1,  0.0f },
-    [ITEM_RIFLE]       = { "Assault rifle",  IK_WEAPON, 0, ITEM_AMMO_MEDIUM,  1,   1,  1,  0.0f },
-    [ITEM_SHOTGUN]     = { "Shotgun",        IK_WEAPON, 0, ITEM_AMMO_SHELL,   1,   1,  1,  0.0f },
-    [ITEM_SNIPER]      = { "Sniper rifle",   IK_WEAPON, 0, ITEM_AMMO_MEDIUM,  1,   1,  1,  0.0f },
+    [ITEM_PISTOL]         = { "Viper 9 pistol",          IK_WEAPON, 0, ITEM_AMMO_LIGHT,  1, 1, 1, 0.0f },
+    [ITEM_REVOLVER]       = { "Cobra revolver",          IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
+    [ITEM_SMG]            = { "Hornet SMG",              IK_WEAPON, 0, ITEM_AMMO_LIGHT,  1, 1, 1, 0.0f },
+    [ITEM_MACHINE_PISTOL] = { "Mamba machine pistol",    IK_WEAPON, 0, ITEM_AMMO_LIGHT,  1, 1, 1, 0.0f },
+    [ITEM_RIFLE]          = { "Raptor assault rifle",    IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
+    [ITEM_BULLPUP]        = { "Falcon bullpup rifle",    IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
+    [ITEM_DMR]            = { "Hawk marksman rifle",     IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
+    [ITEM_LMG]            = { "Grizzly machine gun",     IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
+    [ITEM_SHOTGUN]        = { "Bulldog pump shotgun",    IK_WEAPON, 0, ITEM_AMMO_SHELL,  1, 1, 1, 0.0f },
+    [ITEM_DOUBLE_BARREL]  = { "Jackal double-barrel",    IK_WEAPON, 0, ITEM_AMMO_SHELL,  1, 1, 1, 0.0f },
+    [ITEM_SNIPER]         = { "Longbow sniper rifle",    IK_WEAPON, 0, ITEM_AMMO_MEDIUM, 1, 1, 1, 0.0f },
     [ITEM_AMMO_LIGHT]  = { "Light ammo",     IK_AMMO,   0, 0,                 30,  30, 30, 0.4f },
     [ITEM_AMMO_MEDIUM] = { "Medium ammo",    IK_AMMO,   0, 0,                 30,  30, 30, 0.5f },
     [ITEM_AMMO_SHELL]  = { "Shells",         IK_AMMO,   0, 0,                 10,  5,  10, 1.0f },
@@ -31,7 +37,7 @@ const ItemDef k_items[ITEM_COUNT] = {
 const char *item_label(int item)
 {
     static const char *const k_label[ITEM_COUNT] = {
-        "", "PISTOL", "SMG", "RIFLE", "SHOTGUN", "SNIPER",
+        "", "VIPER 9", "COBRA", "HORNET", "MAMBA", "RAPTOR", "FALCON", "HAWK", "GRIZZLY", "BULLDOG", "JACKAL", "LONGBOW",
         "LIGHT AMMO", "MEDIUM AMMO", "SHELLS",
         "HELMET L1", "HELMET L2", "HELMET L3", "VEST L1", "VEST L2", "VEST L3",
         "BACKPACK L1", "BACKPACK L2", "BACKPACK L3",
@@ -69,9 +75,14 @@ int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count)
     }
     int item = ITEM_BANDAGE;
     switch (cat) {
-    case MAP_LOOT_CAT_WEAPON: {                           /* pistol, SMG, rifle, shotgun, sniper */
-        static const uint8_t w[3][5] = { { 40, 30, 10, 20, 0 }, { 10, 25, 40, 25, 0 }, { 0, 15, 50, 10, 25 } };
-        item = ITEM_PISTOL + pick(rng, w[t], 5);
+    case MAP_LOOT_CAT_WEAPON: {
+        /*                 VIPER COBRA HORNET MAMBA RAPTOR FALCON HAWK GRIZZLY BULLDOG JACKAL LONGBOW */
+        static const uint8_t w[3][ITEM_WEAPON_COUNT] = {
+            { 20, 10, 15, 15,  5,  0,  0,  0, 15, 20,  0 },     /* tier 1: sidearms, SMGs, shotguns */
+            {  5,  5, 15, 10, 20, 15,  5,  5, 10, 10,  0 },     /* tier 2: rifles appear */
+            {  0,  0,  5,  5, 20, 15, 15, 10,  5,  0, 25 },     /* tier 3: marksman, machine gun, sniper */
+        };
+        item = ITEM_WEAPON_FIRST + pick(rng, w[t], ITEM_WEAPON_COUNT);
         break;
     }
     case MAP_LOOT_CAT_ARMOUR: {                           /* helmet / vest / backpack, level by tier */

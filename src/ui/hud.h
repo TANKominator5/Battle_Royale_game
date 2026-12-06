@@ -22,6 +22,7 @@ typedef struct HudState {
     int         alive;             /* players + bots alive */
     float       time_s;            /* match time */
     const char *weapon;            /* label of the weapon in hand, or NULL */
+    int         weapon_icon;       /* its silhouette index, -1 = none */
     int         ammo;              /* its ammo in the bag (-1 = none) */
     int         helmet, vest, pack;   /* levels 0..3 */
 } HudState;

@@ -195,6 +195,16 @@ float batch_hud_text(Batch *b, float x, float y, float cap, uint32_t rgba, const
     return x;
 }
 
+void batch_icon(Batch *b, int i, float x, float y, float w, float h, uint32_t rgba)
+{
+    if (!b->hud_ready || i < 0 || i >= UI_ICON_COUNT) return;
+    const int16_t *r = b->icon[i];
+    const float s = w / (float)r[2] < h / (float)r[3] ? w / (float)r[2] : h / (float)r[3];
+    const float iw = (float)r[2] * s, ih = (float)r[3] * s;
+    batch_textured(b, x + (w - iw) * 0.5f, y + (h - ih) * 0.5f, iw, ih, (float)r[0], (float)r[1],
+                   (float)(r[0] + r[2]), (float)(r[1] + r[3]), rgba);
+}
+
 float batch_hud_text_width(const Batch *b, float cap, const char *text)
 {
     if (!b->hud_ready) return batch_text_width(cap / FONT_GLYPH_H, text);

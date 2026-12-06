@@ -15,6 +15,7 @@
 #include "baker.h"
 #include "uifile.h"
 #include "ui/font.h"
+#include "weapon_shapes.h"
 
 #define PITCH    2.0            /* atlas px per grid cell */
 #define STROKE_R 1.05           /* stroke radius, px */
@@ -116,28 +117,72 @@ static int raster(const uint8_t g[GH][GW], int c0, int c1, uint8_t *atlas, int o
                 }
             const double a = fill > line * 0.9 ? fill : line * 0.9;            /* outline 90 % opaque */
             const double l = a > 0.0 ? fill / a : 1.0;
-            uint8_t *t = atlas + ((size_t)(oy + y) * UI_ATLAS_SIZE + (size_t)(ox + x)) * 2;
+            uint8_t *t = atlas + ((size_t)(oy + y) * UI_ATLAS_W + (size_t)(ox + x)) * 2;
             t[0] = (uint8_t)(l * 255.0 + 0.5);
             t[1] = (uint8_t)(a * 255.0 + 0.5);
         }
     return w;
 }
 
+/* Distance (px) from a point to a rectangle, 0 inside. */
+static double rect_dist(double px, double py, double x0, double y0, double x1, double y1)
+{
+    const double dx = px < x0 ? x0 - px : (px > x1 ? px - x1 : 0.0);
+    const double dy = py < y0 ? y0 - py : (py > y1 ? py - y1 : 0.0);
+    return sqrt(dx * dx + dy * dy);
+}
+
+/* Side-view silhouette of weapon w, fitted into UI_ICON_W x UI_ICON_H at (ox, oy). */
+static void icon_raster(int w, uint8_t *atlas, int ox, int oy)
+{
+    const WeaponShape *s = &k_weapon_shapes[w];
+    double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (int i = 0; i < s->n; ++i) {
+        if (s->b[i].x0 < x0) x0 = s->b[i].x0;
+        if (s->b[i].x1 > x1) x1 = s->b[i].x1;
+        if (s->b[i].y0 < y0) y0 = s->b[i].y0;
+        if (s->b[i].y1 > y1) y1 = s->b[i].y1;
+    }
+    const double m = 2.5, sx = (UI_ICON_W - 2.0 * m) / (x1 - x0), sy = (UI_ICON_H - 2.0 * m) / (y1 - y0);
+    const double sc = sx < sy ? sx : sy;
+    const double cx = UI_ICON_W * 0.5 - (x0 + x1) * 0.5 * sc, cy = UI_ICON_H * 0.5 + (y0 + y1) * 0.5 * sc;
+    for (int y = 0; y < UI_ICON_H; ++y)
+        for (int x = 0; x < UI_ICON_W; ++x) {
+            double fill = 0.0, line = 0.0;
+            for (int sy2 = 0; sy2 < 4; ++sy2)
+                for (int sx2 = 0; sx2 < 4; ++sx2) {
+                    const double px = x + (sx2 + 0.5) / 4.0, py = y + (sy2 + 0.5) / 4.0;
+                    double d = 1e9;
+                    for (int i = 0; i < s->n; ++i) {            /* profile y up -> image y down */
+                        const WBox *bx = &s->b[i];
+                        const double dd = rect_dist(px, py, cx + bx->x0 * sc, cy - bx->y1 * sc, cx + bx->x1 * sc, cy - bx->y0 * sc);
+                        if (dd < d) d = dd;
+                    }
+                    if (d <= 0.0) fill += 1.0 / 16.0;
+                    if (d <= 1.3) line += 1.0 / 16.0;
+                }
+            const double a = fill > line * 0.9 ? fill : line * 0.9;
+            uint8_t *t = atlas + ((size_t)(oy + y) * UI_ATLAS_W + (size_t)(ox + x)) * 2;
+            t[0] = (uint8_t)((a > 0.0 ? fill / a : 1.0) * 255.0 + 0.5);
+            t[1] = (uint8_t)(a * 255.0 + 0.5);
+        }
+}
+
 int ui_write(const char *path)
 {
-    static uint8_t atlas[UI_ATLAS_SIZE * UI_ATLAS_SIZE * 2];
+    static uint8_t atlas[UI_ATLAS_W * UI_ATLAS_H * 2];
     static uint8_t dev[FONT_TEX_W * FONT_TEX_H * 2];
     memset(atlas, 0, sizeof atlas);
-    for (size_t i = 0; i < (size_t)UI_ATLAS_SIZE * UI_ATLAS_SIZE; ++i) atlas[i * 2] = 255;
+    for (size_t i = 0; i < (size_t)UI_ATLAS_W * UI_ATLAS_H; ++i) atlas[i * 2] = 255;
     font_build_atlas(dev);                                 /* dev font + white cell + shapes */
     for (int y = 0; y < FONT_TEX_H; ++y)
-        memcpy(atlas + (size_t)y * UI_ATLAS_SIZE * 2, dev + (size_t)y * FONT_TEX_W * 2, (size_t)FONT_TEX_W * 2);
+        memcpy(atlas + (size_t)y * UI_ATLAS_W * 2, dev + (size_t)y * FONT_TEX_W * 2, (size_t)FONT_TEX_W * 2);
 
     /* HUD glyphs: first the right half of the top (x 128..255, y 0..127), then the bottom half. */
     static uint8_t glyphs[UI_GLYPH_COUNT * UI_GLYPH_SIZE];
     memset(glyphs, 0, sizeof glyphs);
     const int gh = (int)((GH - 1) * PITCH) + 2 * PAD + 1;
-    static const int reg[2][4] = { { 128, 0, (int)UI_ATLAS_SIZE, 128 }, { 0, 128, (int)UI_ATLAS_SIZE, (int)UI_ATLAS_SIZE } };
+    static const int reg[2][4] = { { 128, 0, (int)UI_ATLAS_W, 128 }, { 0, 128, (int)UI_ATLAS_W, 256 } };
     int ri = 0, px = reg[0][0], py = reg[0][1], missing = 0;
     for (int i = 0; i < UI_GLYPH_COUNT; ++i) {
         const char c = (char)(UI_GLYPH_FIRST + i);
@@ -164,14 +209,25 @@ int ui_write(const char *path)
         m[UGL_ADV] = (uint8_t)((c1 - c0) * PITCH + 2.0 * STROKE_R + 2.0 + 0.5);
         px += w + 1;
     }
-    const OutSection sec[2] = {
-        { UISEC_ATLAS, 1, UI_ATLAS_SIZE, sizeof atlas, atlas },
+    _Static_assert(UI_ICON_COUNT == WEAPON_SHAPE_COUNT, "one silhouette per weapon");
+    if (py + gh > UI_ICON_Y) { fprintf(stderr, "ui: glyphs overlap the icon strip\n"); return 1; }
+    static uint8_t icons[UI_ICON_COUNT * UI_ICON_SIZE];
+    for (int i = 0; i < UI_ICON_COUNT; ++i) {
+        const int ix = (i % 4) * (UI_ICON_W + 2), iy = UI_ICON_Y + (i / 4) * (UI_ICON_H + 2);
+        icon_raster(i, atlas, ix, iy);
+        uint8_t *e = icons + i * UI_ICON_SIZE;
+        le_wr16(e + 0, (uint16_t)ix); le_wr16(e + 2, (uint16_t)iy);
+        le_wr16(e + 4, (uint16_t)UI_ICON_W); le_wr16(e + 6, (uint16_t)UI_ICON_H);
+    }
+    const OutSection sec[3] = {
+        { UISEC_ATLAS, 1, UI_ATLAS_W, sizeof atlas, atlas },
         { UISEC_GLYPHS, UI_GLYPH_COUNT, UI_GLYPH_SIZE, sizeof glyphs, glyphs },
+        { UISEC_ICONS, UI_ICON_COUNT, UI_ICON_SIZE, sizeof icons, icons },
     };
     uint32_t crc = 0, size = 0;
-    const int r = mapfile_write(UIFILE_MAGIC, UIFILE_VERSION, 0, sec, 2, path, &crc, &size);
+    const int r = mapfile_write(UIFILE_MAGIC, UIFILE_VERSION, 0, sec, 3, path, &crc, &size);
     if (r) { fprintf(stderr, "ui write failed (%d): %s\n", r, path); return 1; }
     printf("UI %s size=%u crc32=%08X glyphs=%d missing=%d atlas=%ux%u\n", path, size, crc, UI_GLYPH_COUNT, missing,
-           UI_ATLAS_SIZE, UI_ATLAS_SIZE);
+           UI_ATLAS_W, UI_ATLAS_H);
     return 0;
 }

@@ -264,7 +264,15 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
         const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;
         batch_rect(b, x, y, w, h, fill);
         batch_outline(b, x, y, w, h, px->ts > 2.0f ? 2.0f : 1.0f, edge);
-        draw_label(b, px, u->x + u->w * 0.5f, u->y + u->h * 0.5f, u->label, u->value, COL_TEXT);
+        if (u->icon) {
+            /* Weapon slot: silhouette, name below, slot number in the corner. */
+            batch_icon(b, u->icon - 1, x + w * 0.08f, y + h * 0.08f, w * 0.84f, h * 0.52f, 0xFFFFFFF0u);
+            const float cap = CTRL_LABEL_CAP * 0.75f * px->ky;
+            batch_hud_text(b, x + (w - batch_hud_text_width(b, cap, u->value)) * 0.5f, y + h * 0.68f, cap, COL_TEXT, u->value);
+            batch_hud_text(b, x + 3.0f * px->kx, y + 3.0f * px->ky, cap, 0xFFFFFF90u, u->label);
+        } else {
+            draw_label(b, px, u->x + u->w * 0.5f, u->y + u->h * 0.5f, u->label, u->value, COL_TEXT);
+        }
     }
 }
 

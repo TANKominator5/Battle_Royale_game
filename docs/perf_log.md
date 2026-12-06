@@ -536,3 +536,7 @@ Font (baker `ui.c`): own design — 5 × 9 cell grids (capitals, digits and punc
 
 HUD (`ui/hud.c`, reference units): compass top centre (±60°, 15° ticks, N/NE/E… labels, heading number), "1 ALIVE" + match timer top right, health bar bottom centre (10 segments, red below 25 HP), weapon in hand + its ammo in the bag bottom right (red at 0), H/V/B gear levels bottom left (level colour bar). Button labels use the HUD font (cap 13 reference units).
 
+### M18 follow-up — 11 named weapons, silhouettes, ground models (2026-12-06)
+
+User request: different gun names, silhouettes on the HUD, guns identifiable on the ground, more than 5 types. `shared/weapon_shapes.h`: 11 own side profiles (4–8 boxes each). The baker rasterises them into ui.bin (256×512 LA88 now; 62×26 silhouettes with outline below y 256); the game extrudes the same boxes into the loot models (a gun lies on its side, ×1.35). Weapon slots show silhouette + name (slot number in the corner), the HUD shows the silhouette in hand + ammo. Loot roll tables per tier over 11 weapons (sniper and marksman rifles mostly tier 3). Self-tests (player 19/19, inventory 9/9) pass; 100-item stress (≈40 guns) 57.4 FPS, 13.3k tris; static loot VBO capped at 2,600 boxes (16-bit indices).
+

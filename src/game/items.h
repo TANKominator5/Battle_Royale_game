@@ -1,7 +1,7 @@
 /*
  * Survive Royale - item table and per-match loot roll (M16, PLAN.md section 7).
- * 20 item types: 5 weapons, 3 ammo, helmet / vest / backpack L1-L3, 3 meds.
- * Generic names only. Pure data + a deterministic roll; no allocation.
+ * 26 item types: 11 weapons (own invented names), 3 ammo, helmet / vest /
+ * backpack L1-L3, 3 meds. Pure data + a deterministic roll; no allocation.
  */
 #ifndef SR_ITEMS_H
 #define SR_ITEMS_H
@@ -10,7 +10,9 @@
 
 typedef enum ItemId {
     ITEM_NONE = 0,
-    ITEM_PISTOL, ITEM_SMG, ITEM_RIFLE, ITEM_SHOTGUN, ITEM_SNIPER,
+    /* weapons, in shared/weapon_shapes.h order */
+    ITEM_PISTOL, ITEM_REVOLVER, ITEM_SMG, ITEM_MACHINE_PISTOL, ITEM_RIFLE, ITEM_BULLPUP, ITEM_DMR, ITEM_LMG,
+    ITEM_SHOTGUN, ITEM_DOUBLE_BARREL, ITEM_SNIPER,
     ITEM_AMMO_LIGHT, ITEM_AMMO_MEDIUM, ITEM_AMMO_SHELL,
     ITEM_HELMET1, ITEM_HELMET2, ITEM_HELMET3,
     ITEM_VEST1, ITEM_VEST2, ITEM_VEST3,
@@ -32,6 +34,14 @@ typedef struct ItemDef {
 } ItemDef;
 
 extern const ItemDef k_items[ITEM_COUNT];
+
+#define ITEM_WEAPON_FIRST  ITEM_PISTOL
+#define ITEM_WEAPON_COUNT  (ITEM_SNIPER - ITEM_PISTOL + 1)
+/* Weapon silhouette / ground-shape index (0..ITEM_WEAPON_COUNT-1), or -1. */
+static inline int item_weapon_index(int item)
+{
+    return item >= ITEM_WEAPON_FIRST && item <= ITEM_SNIPER ? item - ITEM_WEAPON_FIRST : -1;
+}
 
 /* Upper-case label for buttons (the UI font), at most 13 characters. */
 const char *item_label(int item);

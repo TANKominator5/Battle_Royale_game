@@ -43,10 +43,15 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     const char *err = container_validate(d, len, UIFILE_MAGIC, UIFILE_VERSION);
     uint32_t ao = 0, as = 0, ac = 0, ast = 0, go = 0, gs = 0, gc = 0, gst = 0;
     if (!err && (!container_find_section(d, UISEC_ATLAS, &ao, &as, &ac, &ast) ||
-                 as != UI_ATLAS_SIZE * UI_ATLAS_SIZE * 2u)) err = "atlas section bad";
+                 as != UI_ATLAS_W * UI_ATLAS_H * 2u)) err = "atlas section bad";
     if (!err && (!container_find_section(d, UISEC_GLYPHS, &go, &gs, &gc, &gst) || gc != UI_GLYPH_COUNT ||
                  gst != UI_GLYPH_SIZE || gs < UI_GLYPH_COUNT * UI_GLYPH_SIZE)) err = "glyph section bad";
+    uint32_t io = 0, is = 0, ic = 0, ist = 0;
+    if (!err && (!container_find_section(d, UISEC_ICONS, &io, &is, &ic, &ist) || ic != UI_ICON_COUNT ||
+                 ist != UI_ICON_SIZE || is < UI_ICON_COUNT * UI_ICON_SIZE)) err = "icon section bad";
     if (err) { LOGE("ui: %s", err); AAsset_close(a); return 0; }
+    for (int i = 0; i < UI_ICON_COUNT; ++i)
+        for (int k = 0; k < 4; ++k) b->icon[i][k] = (int16_t)le_rd16(d + io + (uint32_t)i * UI_ICON_SIZE + (uint32_t)k * 2u);
     for (int i = 0; i < UI_GLYPH_COUNT; ++i) {
         const uint8_t *g = d + go + (uint32_t)i * UI_GLYPH_SIZE;
         b->hud[i][0] = g[UGL_X]; b->hud[i][1] = g[UGL_Y]; b->hud[i][2] = g[UGL_W]; b->hud[i][3] = g[UGL_H];
@@ -56,7 +61,7 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, UI_ATLAS_SIZE, UI_ATLAS_SIZE, 0, GL_LUMINANCE_ALPHA,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, UI_ATLAS_W, UI_ATLAS_H, 0, GL_LUMINANCE_ALPHA,
                  GL_UNSIGNED_BYTE, d + ao);
     /* Linear: the HUD font is scaled; the dev font stays crisp at integer scales on texel edges. */
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -66,7 +71,7 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     glBindTexture(GL_TEXTURE_2D, 0);
     AAsset_close(a);
     b->hud_ready = 1;
-    LOGI("ui: ui.bin atlas %ux%u + HUD font (%d glyphs)", UI_ATLAS_SIZE, UI_ATLAS_SIZE, UI_GLYPH_COUNT);
+    LOGI("ui: ui.bin atlas %ux%u + HUD font (%d glyphs) + %d weapon silhouettes", UI_ATLAS_W, UI_ATLAS_H, UI_GLYPH_COUNT, UI_ICON_COUNT);
     return tex;
 }
 
@@ -82,7 +87,7 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps, AAssetManager *am)
     font_white_texel(&wu, &wv);                       /* same texel in ui.bin's top-left 128 x 128 */
     r->batch.hud_ready = 0;
     r->tex_ui = load_ui_texture(&r->batch, am);
-    const int tw = r->tex_ui ? (int)UI_ATLAS_SIZE : FONT_TEX_W, th = r->tex_ui ? (int)UI_ATLAS_SIZE : FONT_TEX_H;
+    const int tw = r->tex_ui ? (int)UI_ATLAS_W : FONT_TEX_W, th = r->tex_ui ? (int)UI_ATLAS_H : FONT_TEX_H;
     if (!r->tex_ui) r->tex_ui = create_font_texture();   /* fallback: built-in 5x7 font only */
     if (!batch_gl_init(&r->batch, r->prog_ui, r->tex_ui, tw, th, wu, wv)) return 0;
 #if SR_DEV_TOOLS

@@ -674,6 +674,7 @@ static void app_update_inventory(App *a, const Controls *c)
             a->slot_dropped[k] = 0;
         }
         strncpy(sbn->value, v->weapon[k] ? item_label(v->weapon[k]) : "", sizeof sbn->value - 1);
+        sbn->icon = (uint8_t)(v->weapon[k] ? item_weapon_index(v->weapon[k]) + 1 : 0);
         sbn->active = (uint8_t)(v->active == k);
     }
     /* Backpack load on BAG: "62/150". */
@@ -1181,6 +1182,7 @@ static void app_frame(App *a)
         hs.alive = 1;                                       /* bots arrive in M24-M26 */
         hs.time_s = a->match_t;
         hs.weapon = wpn ? item_label(wpn) : NULL;
+        hs.weapon_icon = wpn ? item_weapon_index(wpn) : -1;
         hs.ammo = wpn ? (int)v->count[k_items[wpn].ammo] : -1;
         hs.helmet = inv_level(v->helmet);
         hs.vest = inv_level(v->vest);

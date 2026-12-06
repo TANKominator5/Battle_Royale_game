@@ -6,8 +6,9 @@
 
 #include "config.h"
 #include "platform/log.h"
+#include "weapon_shapes.h"
 
-#define BOXES_PER_ITEM  2
+#define BOXES_PER_ITEM  WEAPON_SHAPE_BOXES   /* weapons: up to 8 boxes; other items 1-2 */
 #define VERTS_PER_BOX   24
 #define IDX_PER_BOX     36
 
@@ -16,13 +17,7 @@
 typedef struct LBox { float hx, hy, hz, ox, oy, oz; uint8_t r, g, b; } LBox;
 typedef struct LShape { int n; LBox b[BOXES_PER_ITEM]; } LShape;
 
-#define GUN 0x2E, 0x30, 0x32
 static const LShape k_shapes[ITEM_COUNT] = {
-    [ITEM_PISTOL]      = { 2, { { 0.09f, 0.025f, 0.020f, 0.02f, 0.025f, 0.0f, GUN }, { 0.025f, 0.020f, 0.045f, -0.04f, 0.020f, 0.05f, GUN } } },
-    [ITEM_SMG]         = { 2, { { 0.20f, 0.035f, 0.025f, 0.0f, 0.035f, 0.0f, GUN }, { 0.025f, 0.025f, 0.08f, 0.02f, 0.025f, 0.09f, GUN } } },
-    [ITEM_RIFLE]       = { 2, { { 0.40f, 0.035f, 0.030f, 0.0f, 0.035f, 0.0f, GUN }, { 0.030f, 0.025f, 0.09f, 0.06f, 0.025f, 0.10f, 0x3A, 0x3C, 0x30 } } },
-    [ITEM_SHOTGUN]     = { 2, { { 0.42f, 0.035f, 0.030f, 0.0f, 0.035f, 0.0f, GUN }, { 0.13f, 0.040f, 0.035f, -0.32f, 0.040f, 0.0f, 0x6B, 0x4A, 0x2E } } },
-    [ITEM_SNIPER]      = { 2, { { 0.52f, 0.035f, 0.030f, 0.0f, 0.035f, 0.0f, 0x34, 0x3C, 0x2C }, { 0.12f, 0.025f, 0.025f, 0.05f, 0.095f, 0.0f, 0x20, 0x20, 0x22 } } },
     [ITEM_AMMO_LIGHT]  = { 1, { { 0.08f, 0.06f, 0.06f, 0.0f, 0.06f, 0.0f, 0xD8, 0xB8, 0x3C } } },
     [ITEM_AMMO_MEDIUM] = { 1, { { 0.09f, 0.06f, 0.07f, 0.0f, 0.06f, 0.0f, 0x6E, 0x9A, 0x48 } } },
     [ITEM_AMMO_SHELL]  = { 1, { { 0.09f, 0.06f, 0.07f, 0.0f, 0.06f, 0.0f, 0xB8, 0x40, 0x34 } } },
@@ -39,10 +34,9 @@ static const LShape k_shapes[ITEM_COUNT] = {
     [ITEM_FIRSTAID]    = { 2, { { 0.14f, 0.06f, 0.10f, 0.0f, 0.06f, 0.0f, 0xEC, 0xEC, 0xE8 }, { 0.10f, 0.005f, 0.025f, 0.0f, 0.12f, 0.0f, 0xC8, 0x24, 0x24 } } },
     [ITEM_HEALTHSHOT]  = { 2, { { 0.10f, 0.02f, 0.02f, 0.0f, 0.02f, 0.0f, 0xE0, 0xE6, 0xEC }, { 0.03f, 0.025f, 0.025f, 0.10f, 0.025f, 0.0f, 0x3C, 0x78, 0xC8 } } },
 };
-#undef GUN
 
 #define VSTRIDE    16                                       /* float x, y, z + u8 rgba */
-#define MAX_BOXES  (GAME_MAX_LOOT * BOXES_PER_ITEM)
+#define MAX_BOXES  2600                                     /* 62,400 vertices: 16-bit indices */
 static uint8_t s_vb[MAX_BOXES * VERTS_PER_BOX * VSTRIDE];       /* build scratch, no malloc */
 
 int loot_gl_init(LootGL *g)
@@ -124,21 +118,48 @@ static int cell_of(float x, float z)
     return cz * LOOT_CELLS + cx;
 }
 
+/* Shape of an item: weapons come from the shared side profiles (lying on their side). */
+static const LShape *item_shape(int item, LShape *tmp)
+{
+    const int w = item_weapon_index(item);
+    if (w < 0) return &k_shapes[item];
+    const WeaponShape *ws = &k_weapon_shapes[w];
+    tmp->n = ws->n;
+    for (int i = 0; i < ws->n; ++i) {
+        const WBox *b = &ws->b[i];
+        LBox *o = &tmp->b[i];
+        o->hx = (b->x1 - b->x0) * 0.5f; o->hz = (b->y1 - b->y0) * 0.5f; o->hy = b->t * 0.5f;
+        o->ox = (b->x0 + b->x1) * 0.5f; o->oz = -(b->y0 + b->y1) * 0.5f; o->oy = b->t * 0.5f;
+        o->r = b->r; o->g = b->g; o->b = b->b;
+    }
+    return tmp;
+}
+
 /* All items that are on the ground, grouped by cell, into the static VBO. */
 static void build(LootGL *g, const LootState *l)
 {
     memset(g->cell_count, 0, sizeof g->cell_count);
     memset(g->item_nbox, 0, sizeof g->item_nbox);
+    int total = 0, placed = 0;
     for (int i = 0; i < l->n; ++i)
-        if (!(l->items[i].flags & LOOT_TAKEN)) g->cell_count[cell_of(l->items[i].x, l->items[i].z)] += (uint16_t)k_shapes[l->items[i].item].n;
+        if (!(l->items[i].flags & LOOT_TAKEN)) {
+            LShape tmp;
+            const int c = cell_of(l->items[i].x, l->items[i].z);
+            if (total + item_shape(l->items[i].item, &tmp)->n > MAX_BOXES) break;     /* never overflow */
+            total += item_shape(l->items[i].item, &tmp)->n;
+            g->cell_count[c] = (uint16_t)(g->cell_count[c] + item_shape(l->items[i].item, &tmp)->n);
+        }
     uint16_t acc = 0;
     for (int c = 0; c < LOOT_CELLS * LOOT_CELLS; ++c) { g->cell_first[c] = acc; acc = (uint16_t)(acc + g->cell_count[c]); }
     uint16_t fill[LOOT_CELLS * LOOT_CELLS];
     memcpy(fill, g->cell_first, sizeof fill);
     for (int i = 0; i < l->n; ++i) {
         const LootItem *it = &l->items[i];
-        const LShape *s = &k_shapes[it->item];
+        LShape tmp;
+        const LShape *s = item_shape(it->item, &tmp);
         if ((it->flags & LOOT_TAKEN) || !s->n) continue;
+        if (placed + s->n > total) break;                  /* same cut-off as the count pass */
+        placed += s->n;
         const int c = cell_of(it->x, it->z);
         g->item_box[i] = fill[c];
         g->item_nbox[i] = (uint8_t)s->n;
