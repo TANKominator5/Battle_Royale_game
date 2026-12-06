@@ -409,7 +409,7 @@
 #define MAPFULL_X                230.0f /* the whole island, right of the joystick */
 #define MAPFULL_Y                30.0f
 #define MAPFULL_S                420.0f
-#define CTRL_MAP_CLOSE           662.0f, 30.0f, 64.0f, 64.0f
+#define CTRL_MAP_CLOSE           662.0f, 96.0f, 64.0f, 64.0f   /* below the dev buttons */
 #define MAPUI_ROAD_TOL_M         1.5f   /* road polylines simplified to runs within this */
 #define MAP_MARKER_HIT           14.0f  /* a tap this close to the marker clears it (reference units) */
 

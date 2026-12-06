@@ -167,10 +167,29 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         text_centre(b, p, v->ox + m->comp_x * v->k, v->oy + (m->comp_z + m->comp_r) * v->k + 4.0f, 10.0f, 0xF4F4F0E0u, "MILITARY");
 }
 
+/* Liang-Barsky: clip the segment to the view box; 0 if nothing is left. */
+static int clip(const View *v, float *x0, float *y0, float *x1, float *y1)
+{
+    const float dx = *x1 - *x0, dy = *y1 - *y0;
+    const float pp[4] = { -dx, dx, -dy, dy }, q[4] = { *x0 - v->x0, v->x1 - *x0, *y0 - v->y0, v->y1 - *y0 };
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int i = 0; i < 4; ++i) {
+        if (pp[i] == 0.0f) { if (q[i] < 0.0f) return 0; continue; }
+        const float t = q[i] / pp[i];
+        if (pp[i] < 0.0f) { if (t > t1) return 0; if (t > t0) t0 = t; }
+        else { if (t < t0) return 0; if (t < t1) t1 = t; }
+    }
+    const float ax = *x0, ay = *y0;
+    *x0 = ax + dx * t0; *y0 = ay + dy * t0;
+    *x1 = ax + dx * t1; *y1 = ay + dy * t1;
+    return 1;
+}
+
 static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, int clamp, float arrow_s)
 {
     if (k->flight) {
-        line(b, p, v->ox + k->fx0 * v->k, v->oy + k->fz0 * v->k, v->ox + k->fx1 * v->k, v->oy + k->fz1 * v->k, 1.6f, COL_FLIGHT);
+        float x0 = v->ox + k->fx0 * v->k, y0 = v->oy + k->fz0 * v->k, x1 = v->ox + k->fx1 * v->k, y1 = v->oy + k->fz1 * v->k;
+        if (clip(v, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, 1.6f, COL_FLIGHT);
         const float hx = v->ox + k->hx * v->k, hy = v->oy + k->hz * v->k;
         batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 5.0f * p->kx, 0x141410E0u);
         batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 3.6f * p->kx, 0xF4F4F0FFu);
@@ -211,12 +230,13 @@ void mapui_minimap(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMark
     v.oy = MINIMAP_Y + MINIMAP_S * 0.5f - cz * v.k;
     draw_world(b, &p, m, &v, 2.4f, 0);
     draw_marks(b, &p, &v, k, 1, 5.5f);
-    /* frame and north tick */
-    const uint32_t fr = 0x141410D0u;
-    rect(&b[0], &p, MINIMAP_X - 2.0f, MINIMAP_Y - 2.0f, MINIMAP_S + 4.0f, 2.0f, fr);
-    rect(b, &p, MINIMAP_X - 2.0f, MINIMAP_Y + MINIMAP_S, MINIMAP_S + 4.0f, 2.0f, fr);
-    rect(b, &p, MINIMAP_X - 2.0f, MINIMAP_Y, 2.0f, MINIMAP_S, fr);
-    rect(b, &p, MINIMAP_X + MINIMAP_S, MINIMAP_Y, 2.0f, MINIMAP_S, fr);
+    /* frame, inside the box (the scissor clips anything outside) */
+    const uint32_t fr = 0x141410E0u;
+    const float t = 2.0f;
+    rect(b, &p, MINIMAP_X, MINIMAP_Y, MINIMAP_S, t, fr);
+    rect(b, &p, MINIMAP_X, MINIMAP_Y + MINIMAP_S - t, MINIMAP_S, t, fr);
+    rect(b, &p, MINIMAP_X, MINIMAP_Y, t, MINIMAP_S, fr);
+    rect(b, &p, MINIMAP_X + MINIMAP_S - t, MINIMAP_Y, t, MINIMAP_S, fr);
 }
 
 /* ---- full map ----------------------------------------------------------------- */
@@ -245,7 +265,7 @@ void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *
     /* 100 m grid with A..J across and 1..10 down */
     for (int i = 1; i < 10; ++i) {
         const float t = (float)i * MAPFULL_S / 10.0f;
-        rect(&b[0], &p, MAPFULL_X + t - 0.5f, MAPFULL_Y, 1.0f, MAPFULL_S, 0xF4F4F030u);
+        rect(b, &p, MAPFULL_X + t - 0.5f, MAPFULL_Y, 1.0f, MAPFULL_S, 0xF4F4F030u);
         rect(b, &p, MAPFULL_X, MAPFULL_Y + t - 0.5f, MAPFULL_S, 1.0f, 0xF4F4F030u);
     }
     for (int i = 0; i < 10; ++i) {
@@ -267,7 +287,7 @@ void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *
         sb_str(&s, "MARKER ");
         sb_u32(&s, (uint32_t)(sqrtf(dx * dx + dz * dz) + 0.5f));
         sb_str(&s, " M");
-        text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + 70.0f, 12.0f, COL_MARK, line_);
+        text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + 176.0f, 12.0f, COL_MARK, line_);
     }
     text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + MAPFULL_S - 46.0f, 10.0f, 0xF4F4F0B0u, "TAP THE MAP");
     text(b, &p, MAPFULL_X + MAPFULL_S + 12.0f, MAPFULL_Y + MAPFULL_S - 32.0f, 10.0f, 0xF4F4F0B0u, "TO SET OR");

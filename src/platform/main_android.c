@@ -2610,7 +2610,7 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready && !a->inv_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
+    if (a->rend.ready && !a->inv_open && !a->map_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
         a->match != MATCH_OVER) {
         const int64_t o0 = clock_thread_cpu_ns();
         app_draw_overlay(a);
