@@ -7,7 +7,8 @@
  *          not in water, on roads, on site pads or slopes > 35 deg; 3.2 m spacing.
  *   Rocks: biased to slopes, 3 m spacing from rocks, 2.5 m from pines.
  * Meshes (merged into the chunk meshes, flat-shaded, no alpha):
- *   pine  LOD0 26 tris (square trunk + 3 hexagonal cone tiers), LOD1 6 tris
+ *   pine  LOD0 18 / 24 tris (tapered trunk + 3 / 4 jagged tiers), LOD1 6 tris (2 tiers);
+ *         see "Pines" below
  *   rock  LOD0 18 tris (two jittered hexagonal rings + top), LOD1 4 tris (big rocks only)
  * Lighting: Lambert (wrapped for foliage) x terrain sun visibility at the base,
  * vertical AO gradient, sky ambient, 15 % desaturation (PLAN.md 5.2).
@@ -233,6 +234,28 @@ static double sun_vis(const Map *m, double x, double z)
     return m->shadow[zi * HM_N + xi];
 }
 
+/* One vertex: lit colour o (0..255 scale) desaturated 15 %, position quantised chunk-local. */
+static void put_vertex(Emit *e, const double p[3], const double o[3], uint8_t detail)
+{
+    const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
+    uint8_t *v = bytes_grow(e->vb, MAP_VERTEX_STRIDE);
+    le_wr16(v + 0, (uint16_t)q16((p[0] - e->ox) * MAP_POS_UNITS));
+    le_wr16(v + 2, (uint16_t)q16(p[1] * MAP_POS_UNITS));
+    le_wr16(v + 4, (uint16_t)q16((p[2] - e->oz) * MAP_POS_UNITS));
+    le_wr16(v + 6, 0);
+    v[8] = c8(lum + (o[0] - lum) * 0.85); v[9] = c8(lum + (o[1] - lum) * 0.85); v[10] = c8(lum + (o[2] - lum) * 0.85);
+    v[11] = detail;
+    if (p[1] < *e->ymin) *e->ymin = p[1];
+    if (p[1] > *e->ymax) *e->ymax = p[1];
+}
+
+static void put_tri(Emit *e, uint32_t base)
+{
+    uint8_t *ix = bytes_grow(e->ib, 6);
+    le_wr16(ix, (uint16_t)base); le_wr16(ix + 2, (uint16_t)(base + 1)); le_wr16(ix + 4, (uint16_t)(base + 2));
+    e->tris++;
+}
+
 /* One flat-shaded triangle (world positions). ao per vertex; wrap = foliage light wrap.
  * `centre` is a point inside the solid: the normal is flipped to face away from it. */
 static void tri(Emit *e, const double p[3][3], const double ao[3], const double albedo[3], double shade,
@@ -256,20 +279,9 @@ static void tri(Emit *e, const double p[3][3], const double ao[3], const double 
     for (int k = 0; k < 3; ++k) {
         double o[3];
         for (int c = 0; c < 3; ++c) o[c] = albedo[c] * shade * (amb_c[c] * 0.62 * ao[k] + sun_c[c] * 1.05 * ndl * sun * (0.55 + 0.45 * ao[k]));
-        const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
-        uint8_t *v = bytes_grow(e->vb, MAP_VERTEX_STRIDE);
-        le_wr16(v + 0, (uint16_t)q16((p[k][0] - e->ox) * MAP_POS_UNITS));
-        le_wr16(v + 2, (uint16_t)q16(p[k][1] * MAP_POS_UNITS));
-        le_wr16(v + 4, (uint16_t)q16((p[k][2] - e->oz) * MAP_POS_UNITS));
-        le_wr16(v + 6, 0);
-        v[8] = c8(lum + (o[0] - lum) * 0.85); v[9] = c8(lum + (o[1] - lum) * 0.85); v[10] = c8(lum + (o[2] - lum) * 0.85);
-        v[11] = detail;
-        if (p[k][1] < *e->ymin) *e->ymin = p[k][1];
-        if (p[k][1] > *e->ymax) *e->ymax = p[k][1];
+        put_vertex(e, p[k], o, detail);
     }
-    uint8_t *ix = bytes_grow(e->ib, 6);
-    le_wr16(ix, (uint16_t)base); le_wr16(ix + 2, (uint16_t)(base + 1)); le_wr16(ix + 4, (uint16_t)(base + 2));
-    e->tris++;
+    put_tri(e, base);
 }
 
 static void rot(double c, double s, double lx, double lz, double *wx, double *wz)
@@ -278,59 +290,183 @@ static void rot(double c, double s, double lx, double lz, double *wx, double *wz
     *wz = lx * s + lz * c;
 }
 
-/* Hexagonal cone: base ring at yb (radius r), apex at ya. */
-static void cone(Emit *e, const Tree *t, double yb, double ya, double r, int odd, const double alb[3], double sun,
-                 double ao_b, double ao_a)
+/* ---- Pines ---------------------------------------------------------------------
+ * Look pass (user, 2026-12-06): same trees, colliders and triangle counts, nicer
+ * shape and colour.
+ *   LOD0 small/mid (h < 10.5): trunk 3 + three pentagonal tiers 15 = 18 tris
+ *   LOD0 tall:                 trunk 3 + hexagonal tier 6 + three pentagonal 15 = 24
+ *   LOD1:                      two triangular tiers 3 + 3 = 6 (same layered outline)
+ * Tiers narrow towards the top; each ring is jagged (per-vertex reach and droop:
+ * the longest branches hang lowest) and turned by a per-tier angle; the top
+ * leans a little. Every ring vertex stays inside the old bottom-tier hexagon,
+ * so the chunk bounds (and the view audit) cannot grow. Colour: per-tree tint
+ * between blue-green and yellow-green; light tips, dark inner needles under
+ * the tier above, a lit leader at the top. All variation comes from a hash of
+ * the tree position (no RNG draws). */
+
+static uint32_t tree_salt(const Tree *t)
 {
-    const double centre[3] = { t->x, t->y + yb + (ya - yb) * 0.3, t->z };
-    /* odd tiers turn 30 degrees: (cos 30, sin 30) applied after the tree rotation */
-    double c = t->c, s = t->s;
-    if (odd) { const double c2 = c * 0.86602540378443865 - s * 0.5, s2 = s * 0.86602540378443865 + c * 0.5; c = c2; s = s2; }
-    for (int k = 0; k < 6; ++k) {
-        const int k1 = (k + 1) % 6;
-        double ax, az, bx, bz;
-        rot(c, s, k_hex[k][0] * r, k_hex[k][1] * r, &ax, &az);
-        rot(c, s, k_hex[k1][0] * r, k_hex[k1][1] * r, &bx, &bz);
-        const double p[3][3] = { { t->x + ax, t->y + yb, t->z + az }, { t->x + bx, t->y + yb, t->z + bz },
-                                 { t->x, t->y + ya, t->z } };
-        const double ao[3] = { ao_b, ao_b, ao_a };
-        tri(e, p, ao, alb, t->var, sun, 0.35, centre, 100);
+    uint32_t h = (uint32_t)(int32_t)(t->x * 16.0) * 0x9E3779B1u ^ (uint32_t)(int32_t)(t->z * 16.0) * 0x85EBCA6Bu;
+    h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+    return h;
+}
+
+static double hash01(uint32_t salt, int k)
+{
+    uint32_t h = salt ^ (uint32_t)(k + 1) * 0x85EBCA6Bu;
+    h ^= h >> 13; h *= 0xC2B2AE35u; h ^= h >> 16;
+    return (double)(h & 0xFFFF) / 65535.0;
+}
+
+/* Pull a tree-local xz offset inside the hexagon of circumradius r (vertices at 0, 60, ... deg). */
+static void clamp_hex(double *lx, double *lz, double r)
+{
+    const double a = 0.86602540378443865;
+    double m = *lz < 0.0 ? -*lz : *lz;
+    const double d1 = a * *lx + 0.5 * *lz, d2 = -a * *lx + 0.5 * *lz;
+    if ((d1 < 0.0 ? -d1 : d1) > m) m = d1 < 0.0 ? -d1 : d1;
+    if ((d2 < 0.0 ? -d2 : d2) > m) m = d2 < 0.0 ? -d2 : d2;
+    const double lim = a * r;
+    if (m > lim) { *lx *= lim / m; *lz *= lim / m; }
+}
+
+/* Flat-shaded triangle with per-vertex albedo: wrapped sun, sky fill brighter on
+ * up-facing faces (foliage lets light through, so shadow sides are not black). */
+static void lit_tri(Emit *e, const double p[3][3], const double alb[3][3], const double ao[3], double sun,
+                    double wrap, double amb, const double centre[3], uint8_t detail)
+{
+    static const double sun_c[3] = { 1.00, 0.91, 0.78 }, amb_c[3] = { 0.663, 0.714, 0.753 };
+    const double ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
+    const double vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
+    double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const double nl = sqrt(nx * nx + ny * ny + nz * nz);
+    if (nl < 1e-12) return;
+    nx /= nl; ny /= nl; nz /= nl;
+    const double cx = (p[0][0] + p[1][0] + p[2][0]) / 3.0 - centre[0];
+    const double cy = (p[0][1] + p[1][1] + p[2][1]) / 3.0 - centre[1];
+    const double cz = (p[0][2] + p[1][2] + p[2][2]) / 3.0 - centre[2];
+    if (nx * cx + ny * cy + nz * cz < 0.0) { nx = -nx; ny = -ny; nz = -nz; }
+    double ndl = nx * MAP_SUN_X + ny * MAP_SUN_Y + nz * MAP_SUN_Z;
+    ndl = (ndl + wrap) / (1.0 + wrap);
+    if (ndl < 0.0) ndl = 0.0;
+    const double sky = amb * (0.82 + 0.18 * ny);
+    const uint32_t base = e->vb->size / MAP_VERTEX_STRIDE - e->v0;
+    for (int k = 0; k < 3; ++k) {
+        double o[3];
+        for (int c = 0; c < 3; ++c) o[c] = alb[k][c] * (amb_c[c] * sky * ao[k] + sun_c[c] * 0.92 * ndl * sun * (0.35 + 0.65 * ao[k]));
+        put_vertex(e, p[k], o, detail);
+    }
+    put_tri(e, base);
+}
+
+typedef struct Tier {
+    int    n;                 /* ring vertices: 3, 5 or 6 */
+    double y_ring, y_apex;    /* fractions of the tree height */
+    double rad;               /* fraction of the canopy radius */
+    double ao_ring, ao_apex;
+    int    top;               /* the leader: lit apex, leaning */
+} Tier;
+
+static const double k_pent[5][2] = {
+    { 1.0, 0.0 }, { 0.30901699437494742, 0.95105651629515357 }, { -0.80901699437494742, 0.58778525229247313 },
+    { -0.80901699437494742, -0.58778525229247313 }, { 0.30901699437494742, -0.95105651629515357 },
+};
+
+/* One foliage tier: a fan from a jagged ring to the apex. (rc, rs) turns the ring
+ * in the tree's local frame; jag = 1 jitters reach and droop per vertex. */
+static void emit_tier(Emit *e, const Tree *t, uint32_t salt, int ti, const Tier *d, double rc, double rs, int jag,
+                      const double tint[3], double sun)
+{
+    const double H = t->h, R = d->rad * t->r;
+    double ring[6][3], tip[6][3];
+    for (int k = 0; k < d->n; ++k) {
+        double dx, dz;
+        if (d->n == 5) { dx = k_pent[k][0]; dz = k_pent[k][1]; }
+        else if (d->n == 6) { dx = k_hex[k][0]; dz = k_hex[k][1]; }
+        else { dx = k_hex[k * 2][0]; dz = k_hex[k * 2][1]; }
+        const double u = jag ? hash01(salt, 16 + ti * 8 + k) : 1.0;
+        const double reach = R * (0.80 + 0.20 * u), droop = H * (jag ? 0.010 + 0.050 * u : 0.02);
+        double lx, lz, wx, wz;
+        rot(rc, rs, dx * reach, dz * reach, &lx, &lz);
+        clamp_hex(&lx, &lz, t->r);
+        rot(t->c, t->s, lx, lz, &wx, &wz);
+        ring[k][0] = t->x + wx; ring[k][1] = t->y + d->y_ring * H - droop; ring[k][2] = t->z + wz;
+        /* tips: a little lighter and warmer, +-4 % per vertex */
+        const double v = 0.96 + 0.08 * hash01(salt, 64 + ti * 8 + k);
+        tip[k][0] = tint[0] * 1.05 * v; tip[k][1] = tint[1] * 1.04 * v; tip[k][2] = tint[2] * 0.99 * v;
+    }
+    double apex[3] = { t->x, t->y + d->y_apex * H, t->z };
+    double in[3];
+    if (d->top) {
+        const double lean = 0.022 * H;
+        apex[0] += (hash01(salt, 2) * 2.0 - 1.0) * lean;
+        apex[2] += (hash01(salt, 3) * 2.0 - 1.0) * lean;
+        in[0] = tint[0] * 1.10; in[1] = tint[1] * 1.08; in[2] = tint[2] * 0.95;   /* fresh leader */
+    } else {
+        in[0] = tint[0] * 0.74; in[1] = tint[1] * 0.80; in[2] = tint[2] * 0.92;   /* inner needles, bluish shade */
+    }
+    const double centre[3] = { t->x, t->y + (d->y_ring + (d->y_apex - d->y_ring) * 0.3) * H, t->z };
+    for (int k = 0; k < d->n; ++k) {
+        const int k1 = (k + 1) % d->n;
+        const double p[3][3] = { { ring[k][0], ring[k][1], ring[k][2] }, { ring[k1][0], ring[k1][1], ring[k1][2] },
+                                 { apex[0], apex[1], apex[2] } };
+        const double alb[3][3] = { { tip[k][0], tip[k][1], tip[k][2] }, { tip[k1][0], tip[k1][1], tip[k1][2] },
+                                   { in[0], in[1], in[2] } };
+        const double ao[3] = { d->ao_ring, d->ao_ring, d->ao_apex };
+        lit_tri(e, p, alb, ao, sun, 0.5, 0.80, centre, 100);
     }
 }
 
 static void emit_tree(Emit *e, const Map *m, const Tree *t, int lod)
 {
-    static const double foliage[3] = { 0x3E, 0x5A, 0x2A }, trunk[3] = { 0x4A, 0x3A, 0x2A };
+    static const double blue[3] = { 0x35, 0x58, 0x3C }, base[3] = { 0x3E, 0x5A, 0x2A }, yellow[3] = { 0x4A, 0x5E, 0x2C };
+    static const double bark[3] = { 0x5C, 0x43, 0x2E };
+    const uint32_t salt = tree_salt(t);
     const double sun = sun_vis(m, t->x, t->z), H = t->h;
+    /* Per-tree tint: blue-green .. base .. yellow-green, brightness from var (0.9..1.1) +-5 %. */
+    const double hue = hash01(salt, 0), bright = t->var * (0.95 + 0.10 * hash01(salt, 1));
+    double tint[3];
+    for (int c = 0; c < 3; ++c)
+        tint[c] = bright * (hue < 0.5 ? blue[c] + (base[c] - blue[c]) * hue * 2.0 : base[c] + (yellow[c] - base[c]) * (hue - 0.5) * 2.0);
     if (lod == 1) {
-        cone(e, t, 0.12 * H, H, t->r, 0, foliage, sun, 0.6, 1.0);
+        /* Two triangular tiers inside the old hexagon: lower on hex vertices 0/2/4, upper on 1/3/5. */
+        static const Tier lo = { 3, 0.13, 0.66, 1.00, 0.84, 0.40, 0 }, hi = { 3, 0.44, 1.00, 0.62, 0.95, 1.00, 1 };
+        emit_tier(e, t, salt, 0, &lo, 1.0, 0.0, 0, tint, sun);
+        emit_tier(e, t, salt, 1, &hi, 0.5, 0.86602540378443865, 0, tint, sun);
         return;
     }
-    /* Trunk: triangular prism, no caps (6 tris). */
-    const double w = 0.035 * H, y0 = -0.3, y1 = 0.30 * H;
-    const double centre[3] = { t->x, t->y + 0.5 * (y0 + y1), t->z };
+    /* Trunk: open triangular pyramid tapering into the crown (3 tris), same base as the collider. */
+    const double w = 0.035 * H, y0 = -0.3, ya = 0.55 * H;
+    const double centre[3] = { t->x, t->y + 0.3 * ya, t->z };
+    double bk[3][3];
+    for (int k = 0; k < 3; ++k) {
+        double ax, az;
+        rot(t->c, t->s, k_hex[k * 2][0] * w, k_hex[k * 2][1] * w, &ax, &az);
+        bk[k][0] = t->x + ax; bk[k][1] = t->y + y0; bk[k][2] = t->z + az;
+    }
     for (int k = 0; k < 3; ++k) {
         const int k1 = (k + 1) % 3;
-        double ax, az, bx, bz;
-        rot(t->c, t->s, k_hex[k * 2][0] * w, k_hex[k * 2][1] * w, &ax, &az);
-        rot(t->c, t->s, k_hex[k1 * 2][0] * w, k_hex[k1 * 2][1] * w, &bx, &bz);
-        const double p0[3] = { t->x + ax, t->y + y0, t->z + az }, p1[3] = { t->x + bx, t->y + y0, t->z + bz };
-        const double p2[3] = { t->x + bx, t->y + y1, t->z + bz }, p3[3] = { t->x + ax, t->y + y1, t->z + az };
-        const double ta[3][3] = { { p0[0], p0[1], p0[2] }, { p1[0], p1[1], p1[2] }, { p2[0], p2[1], p2[2] } };
-        const double tb[3][3] = { { p0[0], p0[1], p0[2] }, { p2[0], p2[1], p2[2] }, { p3[0], p3[1], p3[2] } };
-        const double ao_a[3] = { 0.45, 0.45, 0.7 }, ao_b[3] = { 0.45, 0.7, 0.7 };
-        tri(e, ta, ao_a, trunk, t->var, sun, 0.0, centre, 80);
-        tri(e, tb, ao_b, trunk, t->var, sun, 0.0, centre, 80);
+        const double p[3][3] = { { bk[k][0], bk[k][1], bk[k][2] }, { bk[k1][0], bk[k1][1], bk[k1][2] },
+                                 { t->x, t->y + ya, t->z } };
+        const double alb[3][3] = { { bark[0], bark[1], bark[2] }, { bark[0], bark[1], bark[2] },
+                                   { bark[0] * 0.8, bark[1] * 0.8, bark[2] * 0.8 } };
+        const double ao[3] = { 0.55, 0.55, 0.40 };
+        lit_tri(e, p, alb, ao, sun, 0.15, 0.80, centre, 80);
     }
-    if (H < 10.5) {                                 /* small + mid pines: 2 tiers (6 + 12 = 18 tris) */
-        cone(e, t, 0.20 * H, 0.66 * H, t->r, 0, foliage, sun, 0.50, 0.85);
-        cone(e, t, 0.52 * H, 1.00 * H, 0.64 * t->r, 1, foliage, sun, 0.70, 1.00);
-        return;
+    static const Tier small[3] = {
+        { 5, 0.19, 0.60, 1.00, 0.84, 0.36, 0 }, { 5, 0.41, 0.81, 0.74, 0.90, 0.42, 0 }, { 5, 0.62, 1.00, 0.47, 0.96, 1.00, 1 },
+    };
+    static const Tier tall[4] = {
+        { 6, 0.17, 0.51, 1.00, 0.82, 0.34, 0 }, { 5, 0.35, 0.68, 0.80, 0.86, 0.38, 0 },
+        { 5, 0.52, 0.84, 0.59, 0.91, 0.44, 0 }, { 5, 0.69, 1.00, 0.37, 0.97, 1.00, 1 },
+    };
+    const Tier *tiers = H < 10.5 ? small : tall;
+    const int nt = H < 10.5 ? 3 : 4;
+    for (int i = 0; i < nt; ++i) {
+        double rc, rs;
+        unit_vec(hash01(salt, 4 + i * 2), hash01(salt, 5 + i * 2), &rc, &rs);
+        emit_tier(e, t, salt, i, &tiers[i], rc, rs, 1, tint, sun);
     }
-    static const double tb_[3] = { 0.20, 0.44, 0.68 }, th_[3] = { 0.40, 0.36, 0.32 }, tr_[3] = { 1.0, 0.78, 0.55 };
-    static const double ao_lo[3] = { 0.50, 0.62, 0.75 }, ao_hi[3] = { 0.80, 0.90, 1.00 };
-    for (int i = 0; i < 3; ++i)                     /* 6 + 18 = 24 tris */
-        cone(e, t, tb_[i] * H, (tb_[i] + th_[i]) * H, tr_[i] * t->r, i & 1, foliage, sun, ao_lo[i], ao_hi[i]);
 }
 
 static double jitter(uint32_t salt, int k)
