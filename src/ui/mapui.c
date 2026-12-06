@@ -123,6 +123,35 @@ static void pin(Batch *b, const Px *p, float x, float y, float r)
 /* A world -> screen mapping: sx = ox + x * k, sy = oy + z * k. */
 typedef struct View { float ox, oy, k; float x0, y0, x1, y1; } View;
 
+/* Liang-Barsky: clip the segment to the view box; 0 if nothing is left. */
+static int clip(const View *v, float *x0, float *y0, float *x1, float *y1)
+{
+    const float dx = *x1 - *x0, dy = *y1 - *y0;
+    const float pp[4] = { -dx, dx, -dy, dy }, q[4] = { *x0 - v->x0, v->x1 - *x0, *y0 - v->y0, v->y1 - *y0 };
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int i = 0; i < 4; ++i) {
+        if (pp[i] == 0.0f) { if (q[i] < 0.0f) return 0; continue; }
+        const float t = q[i] / pp[i];
+        if (pp[i] < 0.0f) { if (t > t1) return 0; if (t > t0) t0 = t; }
+        else { if (t < t0) return 0; if (t < t1) t1 = t; }
+    }
+    const float ax = *x0, ay = *y0;
+    *x0 = ax + dx * t0; *y0 = ay + dy * t0;
+    *x1 = ax + dx * t1; *y1 = ay + dy * t1;
+    return 1;
+}
+
+/* A rectangle cut to the view box (the minimap draws without a scissor: no extra flush, M31 follow-up). */
+static void rect_in(Batch *b, const Px *p, const View *v, float x, float y, float w, float h, uint32_t c)
+{
+    float x0 = x, y0 = y, x1 = x + w, y1 = y + h;
+    if (x0 < v->x0) x0 = v->x0;
+    if (y0 < v->y0) y0 = v->y0;
+    if (x1 > v->x1) x1 = v->x1;
+    if (y1 > v->y1) y1 = v->y1;
+    if (x1 > x0 && y1 > y0) rect(b, p, x0, y0, x1 - x0, y1 - y0, c);
+}
+
 static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, float road_w, int labels)
 {
     /* the island picture, clipped to the map's own square [0, 1000] */
@@ -145,44 +174,29 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         const float *g = m->seg[i];
         if ((g[0] < cx0 && g[2] < cx0) || (g[0] > cx1 && g[2] > cx1) || (g[1] < cz0 && g[3] < cz0) || (g[1] > cz1 && g[3] > cz1))
             continue;
-        line(b, p, v->ox + g[0] * v->k, v->oy + g[1] * v->k, v->ox + g[2] * v->k, v->oy + g[3] * v->k, road_w, COL_ROAD);
+        float x0 = v->ox + g[0] * v->k, y0 = v->oy + g[1] * v->k, x1 = v->ox + g[2] * v->k, y1 = v->oy + g[3] * v->k;
+        View in = *v;                                      /* inset by half the width: the ends stay inside */
+        in.x0 += road_w * 0.5f; in.y0 += road_w * 0.5f; in.x1 -= road_w * 0.5f; in.y1 -= road_w * 0.5f;
+        if (clip(&in, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, road_w, COL_ROAD);
     }
     if (m->comp) {                                         /* compound walls */
         const float x0 = v->ox + (m->comp_x - m->comp_r) * v->k, y0 = v->oy + (m->comp_z - m->comp_r) * v->k;
         const float d = 2.0f * m->comp_r * v->k, t = 1.6f;
-        rect(b, p, x0, y0, d, t, COL_WALL);
-        rect(b, p, x0, y0 + d - t, d, t, COL_WALL);
-        rect(b, p, x0, y0, t, d, COL_WALL);
-        rect(b, p, x0 + d - t, y0, t, d, COL_WALL);
+        rect_in(b, p, v, x0, y0, d, t, COL_WALL);
+        rect_in(b, p, v, x0, y0 + d - t, d, t, COL_WALL);
+        rect_in(b, p, v, x0, y0, t, d, COL_WALL);
+        rect_in(b, p, v, x0 + d - t, y0, t, d, COL_WALL);
     }
     for (int i = 0; i < m->nhouse; ++i) {
         const float *h = m->house[i];
         if (h[2] < cx0 || h[0] > cx1 || h[3] < cz0 || h[1] > cz1) continue;
         const float x0 = v->ox + h[0] * v->k, y0 = v->oy + h[1] * v->k;
         const float ww = (h[2] - h[0]) * v->k, hh = (h[3] - h[1]) * v->k;
-        rect(b, p, x0 - 0.6f, y0 - 0.6f, ww + 1.2f, hh + 1.2f, COL_HOUSE_E);
-        rect(b, p, x0, y0, ww, hh, COL_HOUSE);
+        rect_in(b, p, v, x0 - 0.6f, y0 - 0.6f, ww + 1.2f, hh + 1.2f, COL_HOUSE_E);
+        rect_in(b, p, v, x0, y0, ww, hh, COL_HOUSE);
     }
     if (labels && m->comp)
         text_centre(b, p, v->ox + m->comp_x * v->k, v->oy + (m->comp_z + m->comp_r) * v->k + 4.0f, 10.0f, 0xF4F4F0E0u, "MILITARY");
-}
-
-/* Liang-Barsky: clip the segment to the view box; 0 if nothing is left. */
-static int clip(const View *v, float *x0, float *y0, float *x1, float *y1)
-{
-    const float dx = *x1 - *x0, dy = *y1 - *y0;
-    const float pp[4] = { -dx, dx, -dy, dy }, q[4] = { *x0 - v->x0, v->x1 - *x0, *y0 - v->y0, v->y1 - *y0 };
-    float t0 = 0.0f, t1 = 1.0f;
-    for (int i = 0; i < 4; ++i) {
-        if (pp[i] == 0.0f) { if (q[i] < 0.0f) return 0; continue; }
-        const float t = q[i] / pp[i];
-        if (pp[i] < 0.0f) { if (t > t1) return 0; if (t > t0) t0 = t; }
-        else { if (t < t0) return 0; if (t < t1) t1 = t; }
-    }
-    const float ax = *x0, ay = *y0;
-    *x0 = ax + dx * t0; *y0 = ay + dy * t0;
-    *x1 = ax + dx * t1; *y1 = ay + dy * t1;
-    return 1;
 }
 
 static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, int clamp, float arrow_s)
@@ -191,8 +205,10 @@ static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, 
         float x0 = v->ox + k->fx0 * v->k, y0 = v->oy + k->fz0 * v->k, x1 = v->ox + k->fx1 * v->k, y1 = v->oy + k->fz1 * v->k;
         if (clip(v, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, 1.6f, COL_FLIGHT);
         const float hx = v->ox + k->hx * v->k, hy = v->oy + k->hz * v->k;
-        batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 5.0f * p->kx, 0x141410E0u);
-        batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 3.6f * p->kx, 0xF4F4F0FFu);
+        if (hx > v->x0 + 5.0f && hx < v->x1 - 5.0f && hy > v->y0 + 5.0f && hy < v->y1 - 5.0f)
+            batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 5.0f * p->kx, 0x141410E0u);
+        if (hx > v->x0 + 5.0f && hx < v->x1 - 5.0f && hy > v->y0 + 5.0f && hy < v->y1 - 5.0f)
+            batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 3.6f * p->kx, 0xF4F4F0FFu);
     }
     if (k->marker) {
         float x = v->ox + k->mx * v->k, y = v->oy + k->mz * v->k;

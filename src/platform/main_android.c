@@ -2700,14 +2700,7 @@ static void app_frame(App *a)
             if (a->map_open) {
                 mapui_full(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
             } else {
-                int sc[4];
-                mapui_minimap_px(a->egl.width, a->egl.height, sc);
-                batch_flush(&a->rend.batch, &a->rend.counters);
-                glEnable(GL_SCISSOR_TEST);
-                glScissor(sc[0], sc[1], sc[2], sc[3]);
-                mapui_minimap(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
-                batch_flush(&a->rend.batch, &a->rend.counters);
-                glDisable(GL_SCISSOR_TEST);
+                mapui_minimap(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);   /* clipped in code: no flush */
             }
         }
     }

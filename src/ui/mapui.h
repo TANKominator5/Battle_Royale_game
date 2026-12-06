@@ -47,7 +47,7 @@ typedef struct MapMarks {
 
 void mapui_build(MapUi *m, const World *w);
 
-/* Minimap quads (call between a flush and the next flush, with the scissor set to mapui_minimap_px). */
+/* Minimap quads, clipped to the box in code (no scissor, no extra flush). */
 void mapui_minimap(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k);
 /* The minimap box in framebuffer pixels for glScissor (origin bottom-left). */
 void mapui_minimap_px(int32_t w, int32_t h, int out[4]);
