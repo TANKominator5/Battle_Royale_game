@@ -120,6 +120,22 @@ static void push_quad(Batch *b, float x0, float y0, float x1, float y1,
     b->quads++;
 }
 
+void batch_quad4(Batch *b, const float x[4], const float y[4], const uint32_t rgba[4])
+{
+    const uint32_t used_quads = b->ring_used / (uint32_t)(4 * sizeof(UiVertex));
+    if (b->quads + used_quads >= BATCH_MAX_QUADS) {
+        b->dropped++;
+        return;
+    }
+    UiVertex *v = &b->verts[b->quads * 4];
+    for (int i = 0; i < 4; ++i) {
+        const uint32_t c = rgba[i];
+        v[i] = (UiVertex){ to_q4(x[i]), to_q4(y[i]), b->white_u, b->white_v,
+                           (uint8_t)(c >> 24), (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c };
+    }
+    b->quads++;
+}
+
 void batch_rect(Batch *b, float x, float y, float w, float h, uint32_t rgba)
 {
     push_quad(b, x, y, x + w, y + h, b->white_u, b->white_v, b->white_u, b->white_v, rgba);

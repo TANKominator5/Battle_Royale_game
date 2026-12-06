@@ -1612,6 +1612,7 @@ static void app_frame(App *a)
             hs.sight = sc == ITEM_SCOPE_RD ? 2 : (sc == ITEM_SCOPE_2X ? 3 : (sc == ITEM_SCOPE_4X ? 4 : 1));
         }
         hs.crosshair = -1.0f;
+        hs.kick = a->wctl.punch;
         if (wpn) {                                          /* gap = the spread cone at the screen */
             WeaponInput ci;
             memset(&ci, 0, sizeof ci);

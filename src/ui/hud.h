@@ -36,6 +36,7 @@ typedef struct HudState {
     float       reload_k;          /* 0 = not reloading, else 0..1 progress */
     int         sight;             /* M22 view through the sight: 0 none, 1 iron, 2 red dot, 3 2x, 4 4x */
     float       crosshair;         /* hip crosshair gap, reference units (<0 = dot only) */
+    float       kick;              /* recoil punch (degrees): the sight jumps */
     int         helmet, vest, pack;   /* levels 0..3 */
 } HudState;
 

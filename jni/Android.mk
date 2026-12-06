@@ -30,6 +30,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/ui/debug_overlay.c \
                     ../src/ui/controls.c \
                     ../src/ui/hud.c \
+                    ../src/ui/sights.c \
                     ../src/ui/inventory_ui.c \
                     ../src/test/m4_scene.c \
                     ../src/test/m4_bench.c \

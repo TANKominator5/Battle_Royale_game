@@ -62,6 +62,9 @@ void batch_set_canvas(Batch *b, float w, float h);   /* flushes pending quads if
 
 /* rgba = 0xRRGGBBAA */
 void batch_rect(Batch *b, float x, float y, float w, float h, uint32_t rgba);
+/* Any convex quad, untextured, one colour per corner (gradients). Corners in
+ * the order top-left, top-right, bottom-left, bottom-right (as push_quad). */
+void batch_quad4(Batch *b, const float x[4], const float y[4], const uint32_t rgba[4]);
 void batch_textured(Batch *b, float x, float y, float w, float h,
                     float tx0, float ty0, float tx1, float ty1, uint32_t rgba);
 /* Anti-aliased disc or ring (SHAPE_DISC / SHAPE_RING) centred at (cx, cy). */

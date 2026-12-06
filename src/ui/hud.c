@@ -6,6 +6,7 @@
 #include "config.h"
 #include "core/strbuf.h"
 #include "ui/font.h"
+#include "ui/sights.h"
 #include "uifile.h"
 
 #define COL_TEXT     0xF4F4F0FFu
@@ -106,16 +107,13 @@ static void circle4(Batch *b, const Px *p, float cx, float cy, float r, int tx, 
 }
 
 /* Sight overlays (M22, user: iron sights on every gun, red dot, 2x, 4x). */
-static void sight_view(Batch *b, const Px *p, int sight)
+static void sight_view(Batch *b, const Px *p, int sight, int weapon, float kick)
 {
     const float cx = 427.0f, cy = 240.0f;
     const uint32_t metal = 0x1C1E20FFu, reticle = 0x101010F0u;
-    if (sight == 1) {                                     /* iron sights: rear notch + front post (tip = aim point) */
-        rect(b, p, cx - 74.0f, cy + 14.0f, 64.0f, 54.0f, metal);
-        rect(b, p, cx + 10.0f, cy + 14.0f, 64.0f, 54.0f, metal);
-        rect(b, p, cx - 74.0f, cy + 68.0f, 148.0f, 40.0f, metal);
-        rect(b, p, cx - 3.0f, cy, 6.0f, 108.0f, 0x2A2C2EFFu);
-        rect(b, p, cx - 1.0f, cy, 2.0f, 3.0f, 0xF2C14EFFu); /* a dot of paint on the post */
+    (void)metal;
+    if (sight == 1) {                                     /* iron sights: each gun its own (ui/sights.c) */
+        sight_iron_draw(b, p->kx, p->ky, weapon < 0 ? 4 : weapon, kick);
     } else if (sight == 2) {                              /* red dot: housing ring, mount, the dot */
         circle4(b, p, cx, cy, 118.0f, UI_RING_X, UI_RING_Y, 0x2A2C2EF0u);
         rect(b, p, cx - 70.0f, cy + 112.0f, 140.0f, 22.0f, 0x2A2C2EFFu);
@@ -155,7 +153,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
 
-    if (st->mode == HUD_GROUND && st->sight) sight_view(b, &p, st->sight);
+    if (st->mode == HUD_GROUND && st->sight) sight_view(b, &p, st->sight, st->weapon_icon, st->kick);
     if (st->mode == HUD_GROUND && !st->sight) {           /* hip crosshair: the gap shows the spread */
         const float cx = 427.0f, cy = 240.0f, g = st->crosshair;
         if (g < 0.0f) {

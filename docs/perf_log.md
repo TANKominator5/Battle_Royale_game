@@ -649,3 +649,12 @@ User decisions for M22: no over-the-shoulder ADS; a **SCOPE** button instead; **
 - **HUD**: rounds loaded / in the bag, RELOADING bar, hip crosshair whose gap shows the spread.
 - Dev: `debug.sr.give "weapon_item [scope_item]"` puts a loaded gun in hand with 120 rounds (items: 1 VIPER .. 11 LONGBOW; sights 27 red dot, 28 2x, 29 4x).
 
+### M22b — iron sights, one per gun (2026-12-06)
+
+User feedback: the iron sights looked horrible; make them better and unique per gun (reference pictures given; own designs).
+
+- New `ui/sights.c`: shaded vector art per gun in the UI batch. New primitive `batch_quad4` (any quad, a colour per corner: slopes and metal gradients); round apertures cut with the ui.bin lens mask; rings from the ring quarters.
+- VIPER 9 three-dot U notch on the slide (serrations); COBRA stainless top-strap groove, red-insert ramp, hammer spur; HORNET hooded front ring + drum diopter with wings; MAMBA tan square notch, eared post; RAPTOR A-frame front tower, winged peep aperture, ribbed rail; FALCON hooded post, ring on the carry handle; HAWK globe front, diopter cup; GRIZZLY heavy guarded post, ladder leaf, ribbed cover; BULLDOG ghost ring, orange bead; JACKAL rib between the two barrels with a brass bead (no rear sight); LONGBOW thin eared post, low notch blade, olive receiver with rail.
+- The sight jumps with each shot's recoil punch.
+- All 11 captured on the phone: `docs/shots/M22b_iron_sights.png`. Frame rate unchanged (57.4). 2-touch: one run failed the inventory case after the dev-give test, three reruns (with and without a gun in hand) PASS; release VERIFY OK.
+
