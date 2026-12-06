@@ -300,6 +300,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 - **Down:** step down when the 2 s average is above 20 ms (above 36 ms in half mode).
 - **Up:** step up after 10 s with no misses and CPU < 60%. A failed step-up blocks that level for 60 s.
 - **Resolution change:** keep the context, recreate the surface. If the stall exceeds 50 ms (M1 measures it), only change at quiet moments.
+- **M28 (user):** a SETTINGS page (start screen + pause menu) sets the top of the ladder: auto quality on/off, FPS cap 57 / 28, resolution 720×405 … 427×240, view distance 250 / 200 / 170 m, look sensitivity, FPS counter; saved in the app's data folder. With auto quality on, the ladder runs from the chosen settings down (resolution → view distance → half rate); off = the settings are kept exactly. Down uses a rolling 2 s mean; up allows ≤ 2 % missed frames in the 10 s. **Q7–Q8 (fewer bots) are not implemented** pending the user's call.
 
 ---
 
@@ -704,4 +705,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M25b | **done** | playtest fixes: loot clusters (~550 items), bots loot by need and fight back, 10:00 SURVIVED / WINNER screens + countdown, KILLS counter | `M25b: loot, bots fight back, match end` |
 | M26 | **done** | AI LOD, hints, far duels, HUNT / last-bot rule (fallback gun), 20-bot match 57.3–57.9 FPS, 1% ≥ 31, CPU ≤ 2.8 ms — VC5 | `M26: hints, far duels, last-bot hunt, 20-bot gate` |
 | M27 | **done** | pause menu (II / BACK / focus loss: RESUME, RESTART, HOME), WINNER / YOU SURVIVED / ELIMINATED screens (rank, kills, time, cause), HOME / RESTART, full match reset; restarts +0.0 MB PSS after the first match, new match ready in 2–3 ms | `M27: pause menu, end screens, restart and reset` |
+| M28 | **done** | adaptive quality (rolling 2 s mean: first step 0.5–0.75 s; restores one level per 10 s; failed step up blocked 60 s) + **settings page** (user: auto quality, FPS cap 57/28, resolution, view distance, look sensitivity, FPS counter; saved on the phone) | `M28: adaptive quality and settings page` |
 | M27–M32 | pending | | |

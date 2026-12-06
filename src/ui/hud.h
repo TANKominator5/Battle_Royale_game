@@ -62,5 +62,9 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *s);
 
 /* Start screen title (M20): drawn over the slow orbit of the island. */
 void hud_menu(Batch *b, int32_t w, int32_t h);
+/* M28: the settings page behind its buttons (names, the level in use, a note). */
+void hud_settings(Batch *b, int32_t w, int32_t h, int auto_q, const char *now_line);
+/* M28: small FPS counter (top left, right of the pause button). */
+void hud_fps(Batch *b, int32_t w, int32_t h, int fps, int res_w, int res_h);
 
 #endif /* SR_HUD_H */

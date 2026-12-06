@@ -761,3 +761,18 @@ User feedback: (1) loot very scarce; (2) bots not shooting back even after being
 - **Reset**: a new match also closes every door, clears tracers, puffs and the muzzle flash, the descent, weapon-slot holds, latched button presses, sprint lock, vault and hit-marker state (loot, inventory, bots, health, weapon were already reset).
 - Shots: `docs/shots/M27_pause.png`, `M27_survived.png`, `M27_eliminated.png`, `M27_winner.png`, `M27_home.png`.
 
+## M28 — adaptive quality + half-rate lock, settings page (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| Steps down | ≤ 2 s | phone, 25 ms dev CPU load: first step **0.74 s** after the load; then one step every 2.1 s down the ladder (720 → 640 → 569 → 480 → 427, 200 m, 170 m, half rate: 7 steps in 14.8 s). Host test: 0.54 s | ✅ |
+| Restores after 10 s | 10 s | load removed: half → full after 10.1 s, then one level every 10–19 s back to 720×405 / 250 m / full (all 7 in 96 s) | ✅ |
+| ≤ 1 change / 10 s | steady | step ups are ≥ 10 s apart; a step up that fails within 10 s blocks that level for 60 s (host test: up at 29.4 s, down at 31.6 s, next try at 91.6 s); no flapping in steady play | ✅ |
+| Visible switches | user | shots `M28_fps.png` (720×405) and `M28_lowest.png` (427×240, 170 m, half) | ⏳ |
+| Settings saved | across restarts | "settings: closed, saved" -> force-stop -> "settings: loaded" with the same values | ✅ |
+| 2-touch, lifecycle, release | pass | PASS; PASS (PSS 18.9 MB); VERIFY OK | ✅ |
+
+- First phone run found two problems, fixed: (1) the down check waited for a whole 2 s block (first step 2.1 s) -> rolling 2 s mean checked every frame; (2) step ups never finished because one missed frame in 10 s reset the clean stretch (normal play misses 1–7 per 5 s) -> up allows ≤ 2 % misses.
+- Settings page: AUTO QUALITY, FPS CAP, RESOLUTION, VIEW DISTANCE, LOOK SENSITIVITY, SHOW FPS; each button steps its value and applies it at once; BACK (or the BACK key) saves `files/settings.bin` (12 bytes, checked). Opened from the start screen (bottom left) and the pause menu.
+- Quality is not measured under the pause menu or the settings page. Shots: `M28_menu.png`, `M28_settings.png`, `M28_fps.png`, `M28_lowest.png`.
+

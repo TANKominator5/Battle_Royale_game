@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m27"
+#define GAME_VERSION  "0.0.1-m28"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -323,6 +323,33 @@
 #define CTRL_HOME                207.0f, 300.0f, 200.0f, 76.0f   /* M27 pause menu + end screens */
 #define CTRL_RESTART             447.0f, 300.0f, 200.0f, 76.0f
 #define END_BUTTONS_AFTER_S      1.5f   /* M27: HOME / RESTART appear this long after the end */
+#define CTRL_SETTINGS            24.0f, 400.0f, 200.0f, 64.0f    /* M28: start screen + pause menu */
+#define CTRL_SET_BACK            16.0f, 16.0f, 150.0f, 64.0f
+#define SET_COL0_X               60.0f  /* M28 settings page: 2 columns x 3 rows of value buttons */
+#define SET_COL1_X               457.0f
+#define SET_BTN_W                337.0f
+#define SET_BTN_H                64.0f
+#define SET_ROW0_Y               120.0f
+#define SET_ROW_DY               120.0f
+
+/* ---- Adaptive quality + settings (M28, PLAN 4.7) ---- */
+#define QUALITY_WINDOW_NS        2000000000LL   /* down: mean frame interval over 2 s ... */
+#define QUALITY_DOWN_FULL_NS     20000000LL     /* ... above 20 ms at full rate */
+#define QUALITY_DOWN_HALF_NS     36000000LL     /* ... above 36 ms at half rate */
+#define QUALITY_UP_AFTER_NS      10000000000LL  /* up: 10 s nearly clean, 10 s after the last change */
+#define QUALITY_UP_CPU_PCT       60             /* ... and CPU below 60 % of the frame time */
+#define QUALITY_MISS_X100        150            /* a frame interval above 1.5 x the target is a miss */
+#define QUALITY_UP_MISS_PCT      2              /* up: at most 2 % missed frames over the 10 s */
+#define QUALITY_FAIL_NS          10000000000LL  /* a step up undone within 10 s ... */
+#define QUALITY_BLOCK_NS         60000000000LL  /* ... blocks that level for 60 s */
+#define QUALITY_SKIP_FRAMES      3              /* frames ignored after a change (surface recreate) */
+#define QUALITY_INTERVAL_CLAMP_NS 100000000LL
+#define SET_RES_FIRST            1              /* 720x405 is the best offered (854x480 rejected, PLAN 4.1) */
+#define VIEW_DIST_COUNT          3
+#define VIEW_DIST_OPTIONS        { 250.0f, 200.0f, 170.0f }
+#define LOOK_SENS_COUNT          6
+#define LOOK_SENS_OPTIONS        { 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f }
+#define LOOK_SENS_DEFAULT        2              /* 100 % */
 /* Dev buttons (SR_DEV_TOOLS): top-right row, react on press. */
 #define CTRL_DEV_X0              496.0f /* right of the perf overlay panel */
 #define CTRL_DEV_Y               4.0f

@@ -53,6 +53,14 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_HOME],     "HOME",    CTRL_HOME);
     RECT(&c->btn[BTN_RESTART],  "RESTART", CTRL_RESTART);
     c->btn[BTN_RESUME].visible = c->btn[BTN_HOME].visible = c->btn[BTN_RESTART].visible = 0;
+    RECT(&c->btn[BTN_SETTINGS], "SETTINGS", CTRL_SETTINGS);
+    RECT(&c->btn[BTN_SET_BACK], "BACK",     CTRL_SET_BACK);
+    c->btn[BTN_SETTINGS].visible = c->btn[BTN_SET_BACK].visible = 0;
+    for (int i = 0; i < 6; ++i) {             /* value buttons of the settings page; labels set by the app */
+        set_rect(&c->btn[BTN_SET0 + i], "", (i % 2) ? SET_COL1_X : SET_COL0_X, SET_ROW0_Y + (float)(i / 2) * SET_ROW_DY,
+                 SET_BTN_W, SET_BTN_H);
+        c->btn[BTN_SET0 + i].visible = 0;
+    }
     c->btn[BTN_CHUTE].visible = 0;
     c->btn[BTN_PLAY].visible = 0;             /* the app shows the buttons of each match phase */
     c->btn[BTN_HELI_JUMP].visible = 0;

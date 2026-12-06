@@ -403,3 +403,45 @@ void hud_menu(Batch *b, int32_t w, int32_t h)
     text_centre(b, &p, 427.0f, 445.0f, 10.0f, COL_DIM, GAME_VERSION);
 }
 
+void hud_settings(Batch *b, int32_t w, int32_t h, int auto_q, const char *now_line)
+{
+    static const char *const k_names[6] = { "AUTO QUALITY", "FPS CAP", "RESOLUTION", "VIEW DISTANCE", "LOOK SENSITIVITY",
+                                            "SHOW FPS" };
+    Px p;
+    p.kx = (float)w / (float)DISPLAY_REF_W;
+    p.ky = (float)h / (float)DISPLAY_REF_H;
+    rect(b, &p, 0.0f, 0.0f, 854.0f, 480.0f, 0x0C100ED8u);
+    text(b, &p, 190.0f, 30.0f, 28.0f, COL_TEXT, "SETTINGS");        /* right of BACK, clear of the dev row */
+    for (int i = 0; i < 6; ++i) {
+        const float x = (i % 2) ? SET_COL1_X : SET_COL0_X, y = SET_ROW0_Y + (float)(i / 2) * SET_ROW_DY;
+        text(b, &p, x, y - 24.0f, 13.0f, COL_TEXT, k_names[i]);
+    }
+    text_centre(b, &p, 427.0f, 436.0f, 12.0f, 0xF2C14EFFu, now_line);
+    text_centre(b, &p, 427.0f, 458.0f, 10.0f, COL_DIM,
+                auto_q ? "Auto quality lowers resolution, then view distance, then the FPS cap when the game slows down."
+                       : "Auto quality is off: the game keeps exactly these settings.");
+}
+
+void hud_fps(Batch *b, int32_t w, int32_t h, int fps, int res_w, int res_h)
+{
+    Px p;
+    p.kx = (float)w / (float)DISPLAY_REF_W;
+    p.ky = (float)h / (float)DISPLAY_REF_H;
+    char line[40], num[12];
+    StrBuf sb, sn;
+    sb_init(&sb, line, (int)sizeof line);
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)(fps < 0 ? 0 : fps));
+    sb_str(&sb, num);
+    sb_str(&sb, " FPS  ");
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)res_w);
+    sb_str(&sb, num);
+    sb_str(&sb, "X");
+    sb_init(&sn, num, (int)sizeof num);
+    sb_u32(&sn, (uint32_t)res_h);
+    sb_str(&sb, num);
+    rect(b, &p, 88.0f, 18.0f, text_w(b, &p, 14.0f, line) + 12.0f, 26.0f, COL_PANEL);
+    text(b, &p, 94.0f, 24.0f, 14.0f, fps >= 50 ? COL_TEXT : 0xF2C14EFFu, line);
+}
+

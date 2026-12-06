@@ -47,6 +47,8 @@
 #include "platform/log.h"
 #include "platform/memstat.h"
 #include "platform/input.h"
+#include "platform/settings.h"
+#include "core/quality.h"
 #include "render/frame.h"
 #include "render/fog.h"
 #include "render/renderer.h"
@@ -123,6 +125,15 @@ typedef struct App {
     uint8_t    fell;                /* M27: the death was fall damage */
     int        place;               /* M27: rank at the end (1 + bots alive at death) */
     int        killer_item;         /* M27: the killer bot's gun, 0 = none */
+    Settings   set;                 /* M28: the player's settings (saved in the data folder) */
+    Quality    q;                   /* M28: adaptive quality ladder */
+    uint8_t    settings_open;       /* M28: the settings page is shown */
+    uint8_t    q_frozen;            /* quality measurements stopped (pause / settings) */
+    float      look_sens;           /* look sensitivity factor */
+    float      view_dist;           /* metres on the ground (quality level) */
+    int64_t    prev_done_ns;        /* last frame's swap return (quality interval) */
+    int64_t    fps_t0;
+    int        fps_frames, fps_shown;
     uint8_t    w_med;               /* latched MED press */
     int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
     uint32_t   hud_frames, hud_quads;
@@ -217,6 +228,7 @@ static void app_reset_timing(App *a)
     const int64_t now = clock_now_ns();
     a->sim_prev_ns = now;
     a->sim_acc_ns = 0;
+    a->prev_done_ns = 0;                 /* the next frame is not a quality sample (M28) */
     frame_stats_reset(&a->stats, now);
 #if FEATURE_PERF_OVERLAY
     frame_stats_reset(&a->ostats, now);
@@ -333,6 +345,82 @@ SR_MAYBE_UNUSED static void app_set_pace(App *a, int mode)
     pacer_set_mode(&a->pacer, mode);
     LOGI("pacing -> %s (target %.2f ms)", pacer_mode_str(mode), ns_to_ms(pacer_target_ns(&a->pacer)));
     app_reset_timing(a);
+}
+
+static const float k_view_dist[VIEW_DIST_COUNT] = VIEW_DIST_OPTIONS;
+static const float k_look_sens[LOOK_SENS_COUNT] = LOOK_SENS_OPTIONS;
+
+/* M28: the quality level in use -> resolution, view distance, frame rate. */
+static void app_apply_level(App *a)
+{
+    const QualityLevel *l = quality_level(&a->q);
+    a->view_dist = k_view_dist[l->dist];
+    app_set_resolution(a, k_ladder[l->res][0], k_ladder[l->res][1], l->res);
+    const int mode = l->half ? PACE_HALF : PACE_FULL;
+    if (a->pacer.mode != mode) app_set_pace(a, mode);
+}
+
+/* M28: settings -> quality ladder (from its best level), look sensitivity. */
+static void app_apply_settings(App *a)
+{
+    const Settings *s = &a->set;
+    quality_setup(&a->q, s->auto_q, s->res, RES_LADDER_COUNT - 1, s->dist, VIEW_DIST_COUNT, s->half);
+    a->look_sens = k_look_sens[s->sens];
+    app_apply_level(a);
+    quality_restart(&a->q, clock_now_ns());
+    LOGI("settings: auto quality %s, cap %s, %dx%d, %.0f m, look x%.2f, fps counter %s (%d quality levels)",
+         s->auto_q ? "on" : "off", s->half ? "28" : "57", k_ladder[s->res][0], k_ladder[s->res][1],
+         k_view_dist[s->dist], a->look_sens, s->show_fps ? "on" : "off", a->q.n);
+}
+
+static void app_close_settings(App *a)
+{
+    a->settings_open = 0;
+    const int ok = settings_save(&a->set, a->android->activity->internalDataPath);
+    LOGI("settings: closed, %s", ok ? "saved" : "NOT saved");
+}
+
+/* M28 settings page: each value button steps its setting (applied at once). */
+static void app_settings_input(App *a)
+{
+    const Controls *c = &a->controls;
+    Settings *s = &a->set;
+    int changed = 1;
+    if (controls_pressed(c, BTN_SET0)) s->auto_q ^= 1u;
+    else if (controls_pressed(c, BTN_SET1)) s->half ^= 1u;
+    else if (controls_pressed(c, BTN_SET2)) s->res = (uint8_t)(s->res + 1 >= RES_LADDER_COUNT ? SET_RES_FIRST : s->res + 1);
+    else if (controls_pressed(c, BTN_SET3)) s->dist = (uint8_t)((s->dist + 1) % VIEW_DIST_COUNT);
+    else if (controls_pressed(c, BTN_SET4)) s->sens = (uint8_t)((s->sens + 1) % LOOK_SENS_COUNT);
+    else if (controls_pressed(c, BTN_SET5)) s->show_fps ^= 1u;
+    else changed = 0;
+    if (changed) app_apply_settings(a);
+    if (controls_pressed(c, BTN_SET_BACK)) app_close_settings(a);
+}
+
+/* Value labels of the settings page. */
+static void app_settings_labels(App *a)
+{
+    const Settings *s = &a->set;
+    UiButton *b = a->controls.btn;
+    StrBuf sb;
+    sb_init(&sb, b[BTN_SET0].label, (int)sizeof b[BTN_SET0].label);
+    sb_str(&sb, s->auto_q ? "ON" : "OFF");
+    sb_init(&sb, b[BTN_SET1].label, (int)sizeof b[BTN_SET1].label);
+    sb_str(&sb, s->half ? "28 FPS" : "57 FPS");
+    sb_init(&sb, b[BTN_SET2].label, (int)sizeof b[BTN_SET2].label);
+    sb_i32(&sb, k_ladder[s->res][0]);
+    sb_str(&sb, " X ");
+    sb_i32(&sb, k_ladder[s->res][1]);
+    sb_init(&sb, b[BTN_SET3].label, (int)sizeof b[BTN_SET3].label);
+    sb_i32(&sb, (int32_t)k_view_dist[s->dist]);
+    sb_str(&sb, " M");
+    sb_init(&sb, b[BTN_SET4].label, (int)sizeof b[BTN_SET4].label);
+    sb_i32(&sb, (int32_t)(k_look_sens[s->sens] * 100.0f + 0.5f));
+    sb_str(&sb, " %");
+    sb_init(&sb, b[BTN_SET5].label, (int)sizeof b[BTN_SET5].label);
+    sb_str(&sb, s->show_fps ? "ON" : "OFF");
+    b[BTN_SET0].active = s->auto_q;
+    b[BTN_SET5].active = s->show_fps;
 }
 
 static void app_handle_swap_error(App *a, EGLint err)
@@ -473,6 +561,9 @@ static void app_phase_buttons(App *a)
     a->controls.btn[BTN_HOME].visible = (uint8_t)ended;
     a->controls.btn[BTN_RESTART].visible = (uint8_t)ended;
     a->controls.btn[BTN_RESTART].active = 1;
+    a->controls.btn[BTN_SETTINGS].visible = (uint8_t)(a->match == MATCH_MENU && a->world.info.ok);
+    a->controls.btn[BTN_SET_BACK].visible = 0;
+    for (int i = 0; i < 6; ++i) a->controls.btn[BTN_SET0 + i].visible = 0;
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
@@ -501,6 +592,15 @@ static void app_phase_buttons(App *a)
         a->controls.btn[BTN_HOME].visible = 1;
         a->controls.btn[BTN_RESTART].visible = 1;
         a->controls.btn[BTN_RESTART].active = 0;
+        a->controls.btn[BTN_SETTINGS].visible = 1;
+        a->controls.hide_stick = 1;
+        a->inv_open = 0;
+    }
+    if (a->settings_open) {                                /* M28: only the settings page */
+        for (int i = 0; i < BTN_DEV_RES; ++i) a->controls.btn[i].visible = 0;
+        a->controls.btn[BTN_SET_BACK].visible = 1;
+        for (int i = 0; i < 6; ++i) a->controls.btn[BTN_SET0 + i].visible = 1;
+        app_settings_labels(a);
         a->controls.hide_stick = 1;
         a->inv_open = 0;
     }
@@ -1048,8 +1148,15 @@ static void app_update_input(App *a)
     if (controls_pressed(c, BTN_RELOAD)) a->w_reload = 1;
     if (controls_pressed(c, BTN_ADS)) a->w_scope = 1;                /* the SCOPE button */
     if (controls_pressed(c, BTN_MED)) a->w_med = 1;
+    if (a->settings_open) {                                /* M28 settings page */
+        app_settings_input(a);
+        return;
+    }
+    if (a->match == MATCH_MENU && controls_pressed(c, BTN_SETTINGS)) { a->settings_open = 1; return; }
     if (a->paused) {                                       /* M27 pause menu */
-        if (controls_pressed(c, BTN_RESUME)) {
+        if (controls_pressed(c, BTN_SETTINGS)) {
+            a->settings_open = 1;
+        } else if (controls_pressed(c, BTN_RESUME)) {
             a->paused = 0;
             a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = 0;
             a->gin.jump_pressed = 0;
@@ -1112,7 +1219,8 @@ static void app_update_input(App *a)
             const float f = weapon_scope_fov(iv->weapon[iv->active], iv->scope[iv->active]);
             k = 1.0f + (f / VIEW_FOV_DEG - 1.0f) * a->wctl.scope_k;
         }
-        if (!a->paused) game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
+        k *= a->look_sens;                                 /* M28 setting */
+        if (!a->paused && !a->settings_open) game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
     }
 
     a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
@@ -1817,10 +1925,11 @@ static void app_frame(App *a)
                                 (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD ||
                                  a->match == MATCH_OVER);
         const int air_view = scene == SCENE_PLAYER && (a->match == MATCH_MENU || a->match == MATCH_FLIGHT);
-        float far_m = FAR_PLANE_M;
+        float far_m = a->view_dist;                         /* M28: quality level / setting */
         int max_draws = TERRAIN_MAX_DRAWS;
-        g_fog.start = FOG_START_M;
-        g_fog.end = FOG_END_M;
+        const float gfog_s = FOG_START_M * a->view_dist / FAR_PLANE_M, gfog_e = FOG_END_M * a->view_dist / FAR_PLANE_M;
+        g_fog.start = gfog_s;
+        g_fog.end = gfog_e;
 #if SR_DEV_TOOLS
         const float cam_orbit = a->cam_orbit;
 #else
@@ -1852,8 +1961,8 @@ static void app_frame(App *a)
                 far_m = FLIGHT_FAR_PLANE_M;                  /* still high up: the far view */
                 max_draws = FLIGHT_MAX_DRAWS;
                 const float hi = a->descent.height / 60.0f > 1.0f ? 1.0f : a->descent.height / 60.0f;
-                g_fog.start = FOG_START_M + (FLIGHT_FOG_START_M - FOG_START_M) * hi;
-                g_fog.end = FOG_END_M + (FLIGHT_FOG_END_M - FOG_END_M) * hi;
+                g_fog.start = gfog_s + (FLIGHT_FOG_START_M - gfog_s) * hi;
+                g_fog.end = gfog_e + (FLIGHT_FOG_END_M - gfog_e) * hi;
             } else if (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S) {
                 /* Just landed: glide in from the parachute camera to the shoulder camera (eased). */
                 const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
@@ -1974,8 +2083,22 @@ static void app_frame(App *a)
     }
     const int64_t h0 = clock_thread_cpu_ns();
     const uint32_t q0 = a->rend.batch.quads;
-    if (scene == SCENE_PLAYER && a->match == MATCH_MENU) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
-    if (scene == SCENE_PLAYER && a->match != MATCH_MENU) {      /* HUD v1 (M18); M20 phases */
+    if (scene == SCENE_PLAYER && a->settings_open) {        /* M28 */
+        char now[64];
+        StrBuf sb;
+        sb_init(&sb, now, (int)sizeof now);
+        sb_str(&sb, a->set.auto_q ? "IN USE NOW: " : "IN USE: ");
+        sb_i32(&sb, a->egl.width);
+        sb_str(&sb, " X ");
+        sb_i32(&sb, a->egl.height);
+        sb_str(&sb, " - ");
+        sb_i32(&sb, (int32_t)a->view_dist);
+        sb_str(&sb, " M - ");
+        sb_str(&sb, a->pacer.mode == PACE_HALF ? "28 FPS" : "57 FPS");
+        hud_settings(&a->rend.batch, a->egl.width, a->egl.height, a->set.auto_q, now);
+    }
+    if (scene == SCENE_PLAYER && a->match == MATCH_MENU && !a->settings_open) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
+    if (scene == SCENE_PLAYER && a->match != MATCH_MENU && !a->settings_open) {      /* HUD v1 (M18); M20 phases */
         HudState hs;
         memset(&hs, 0, sizeof hs);
         hs.mode = a->match == MATCH_FLIGHT ? HUD_FLIGHT : (a->match == MATCH_DROP ? HUD_DROP : HUD_GROUND);
@@ -2050,6 +2173,8 @@ static void app_frame(App *a)
         }
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
     }
+    if (a->set.show_fps && !a->settings_open && scene == SCENE_PLAYER)
+        hud_fps(&a->rend.batch, a->egl.width, a->egl.height, a->fps_shown, a->egl.width, a->egl.height);
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
     if (a->inv_open && scene == SCENE_PLAYER) invui_draw(&a->rend.batch, a->egl.width, a->egl.height, &a->inv);
     a->hud_cpu_acc_ns += clock_thread_cpu_ns() - h0;
@@ -2064,7 +2189,7 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready && !a->inv_open && !a->paused && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
+    if (a->rend.ready && !a->inv_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
         a->match != MATCH_OVER)
         app_draw_overlay(a);                                   /* menus and end screens stay readable */   /* panel and title stay readable */
 #endif
@@ -2096,6 +2221,29 @@ static void app_frame(App *a)
     const int64_t cpu_ns = clock_thread_cpu_ns() - cpu_start;
     frame_stats_add(&a->stats, t_done, cpu_ns, t_swap - t_start, t_done - t_swap, miss_ns);
     a->frames_total++;
+    a->fps_frames++;
+    if (t_done - a->fps_t0 >= 1000000000LL) {                   /* M28 FPS counter: 1 s windows */
+        a->fps_shown = a->fps_t0 ? (int)((int64_t)a->fps_frames * 1000000000LL / (t_done - a->fps_t0)) : 0;
+        a->fps_t0 = t_done;
+        a->fps_frames = 0;
+    }
+    {   /* M28 adaptive quality (not under the pause menu or the settings page) */
+        const int64_t interval = a->prev_done_ns ? t_done - a->prev_done_ns : 0;
+        a->prev_done_ns = t_done;
+        if (a->paused || a->settings_open) {
+            a->q_frozen = 1;
+        } else if (a->q_frozen) {
+            a->q_frozen = 0;
+            quality_restart(&a->q, t_done);
+        } else if (interval > 0 &&
+                   quality_frame(&a->q, t_done, interval, cpu_ns, pacer_target_ns(&a->pacer), a->pacer.mode == PACE_HALF)) {
+            const QualityLevel *l = quality_level(&a->q);
+            LOGI("quality: level %d of %d -> %dx%d, %.0f m, %s (2 s mean %.1f ms, change %d)", a->q.cur, a->q.n - 1,
+                 k_ladder[l->res][0], k_ladder[l->res][1], k_view_dist[l->dist], l->half ? "half" : "full",
+                 a->q.last_avg_ms, a->q.changes);
+            app_apply_level(a);
+        }
+    }
 
 #if FEATURE_PERF_OVERLAY
     frame_stats_add(&a->ostats, t_done, cpu_ns, t_swap - t_start, t_done - t_swap, miss_ns);
@@ -2233,6 +2381,10 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
          * ("AtchDlg") that steals focus and pauses the game (found in M1).
          * Consume it; a later milestone maps it to the pause menu. */
         const int up = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP;
+        if ((key == AKEYCODE_BACK || key == AKEYCODE_MENU) && a->settings_open) {   /* M28 */
+            if (up) app_close_settings(a);
+            return 1;
+        }
         if (key == AKEYCODE_MENU || (key == AKEYCODE_BACK && a->match != MATCH_MENU)) {
             /* M27: in a match BACK / MENU open and close the pause menu; on an end screen BACK goes home */
             if (up) {
@@ -2321,6 +2473,13 @@ void android_main(struct android_app *android)
     a->m4p.load_pct = 100;
     a->m4p.use_etc1 = 1;
 #endif
+
+    /* M28: the player's settings (resolution, frame rate, view distance, look) */
+    {
+        const int ok = settings_load(&a->set, android->activity->internalDataPath);
+        LOGI("settings: %s", ok ? "loaded" : "defaults");
+        app_apply_settings(a);
+    }
 
     android->userData = a;
     android->onAppCmd = on_app_cmd;

@@ -9,11 +9,13 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/platform/egl.c \
                     ../src/platform/gl_info.c \
                     ../src/platform/devprops.c \
+                    ../src/platform/settings.c \
                     ../src/platform/log.c \
                     ../src/platform/memstat.c \
                     ../src/platform/input.c \
                     ../src/core/frame_stats.c \
                     ../src/core/pacer.c \
+                    ../src/core/quality.c \
                     ../src/core/strbuf.c \
                     ../src/game/game.c \
                     ../src/game/anim.c \
