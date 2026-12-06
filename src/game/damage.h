@@ -44,8 +44,14 @@ float damage_base(int w, float dist, int zone);
  * the direction indicator, or < -999 for none. Returns the HP lost. */
 float damage_take(Health *h, Inventory *v, float dmg, int zone, float src_bearing);
 
-/* Starts the best med for the current HP (tap MED). Returns the item or 0. */
+/* Starts the best med for the current HP (bots). Returns the item or 0. */
 int   health_use(Health *h, const Inventory *v);
+/* 1 if this med (ITEM_BANDAGE / ITEM_FIRSTAID / ITEM_HEALTHSHOT) could be started now:
+ * alive, nothing else in use, one in the bag, and under its cap (bandage and
+ * first-aid kit below MED_CAP_SMALL; health shot below 100 with no boost running). */
+int   health_can_use(const Health *h, const Inventory *v, int item);
+/* Starts the chosen med (the player's med picker) if health_can_use. Returns 1 if started. */
+int   health_use_item(Health *h, const Inventory *v, int item);
 void  health_cancel(Health *h);
 /* One step: med progress (completes -> item consumed), health-shot boost, indicator timers. */
 void  health_step(Health *h, Inventory *v, float dt);

@@ -169,6 +169,153 @@ static void quad(Batch *b, const Px *p, const float x[4], const float y[4], uint
     batch_quad4(b, xs, ys, cs);
 }
 
+/* A bar of half-width hw from (x0, y0) to (x1, y1), reference units. */
+static void bar(Batch *b, const Px *p, float x0, float y0, float x1, float y1, float hw, uint32_t c)
+{
+    const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
+    if (l <= 0.0f) return;
+    const float nx = -dy / l * hw, ny = dx / l * hw;
+    const float x[4] = { x0 + nx, x1 + nx, x0 - nx, x1 - nx };
+    const float y[4] = { y0 + ny, y1 + ny, y0 - ny, y1 - ny };
+    quad(b, p, x, y, c);
+}
+
+static void disc(Batch *b, const Px *p, float cx, float cy, float r, uint32_t c)
+{
+    batch_shape(b, SHAPE_DISC, cx * p->kx, cy * p->ky, r * p->kx, c);
+}
+
+/* ---- Med picker (user after M31) ----------------------------------------------- */
+
+_Static_assert(ITEM_FIRSTAID == ITEM_BANDAGE + 1 && ITEM_HEALTHSHOT == ITEM_BANDAGE + 2, "med picker: meds are consecutive");
+
+/* Top of slot k of the column (0 = the lowest, just above MED). */
+static float medcol_slot_y(int k)
+{
+    return MEDCOL_BOTTOM - MEDCOL_SLOT - (float)k * (MEDCOL_SLOT + MEDCOL_GAP);
+}
+
+int hud_medcol_rect(const int count[HUD_MEDS], float r[4])
+{
+    int n = 0;
+    for (int i = 0; i < HUD_MEDS; ++i) n += count[i] > 0;
+    if (!n) { r[0] = r[1] = r[2] = r[3] = 0.0f; return 0; }
+    const float top = medcol_slot_y(n - 1) - MEDCOL_HEAD_H;
+    r[0] = MEDCOL_X;
+    r[1] = top;
+    r[2] = MEDCOL_SLOT;
+    r[3] = MEDCOL_BOTTOM - top;
+    return n;
+}
+
+int hud_medcol_hit(const int count[HUD_MEDS], float x, float y)
+{
+    float r[4];
+    if (!hud_medcol_rect(count, r) || x < r[0] || x > r[0] + r[2] || y < r[1] || y > r[1] + r[3]) return -1;
+    if (y < r[1] + MEDCOL_HEAD_H) return HUD_MEDCOL_CLOSE;
+    int k = 0;
+    for (int i = 0; i < HUD_MEDS; ++i) {
+        if (count[i] <= 0) continue;
+        const float sy = medcol_slot_y(k++);               /* half the gap on each side counts too */
+        if (y >= sy - MEDCOL_GAP * 0.5f && y <= sy + MEDCOL_SLOT + MEDCOL_GAP * 0.5f) return i;
+    }
+    return -1;
+}
+
+/* Vector med icons centred at (cx, cy), about 40 x 36 units; dim = greyed. */
+static void med_icon(Batch *b, const Px *p, int item, float cx, float cy, int dim)
+{
+    const uint32_t a = dim ? 0x58u : 0xFFu;
+    if (item == ITEM_BANDAGE) {                          /* a roll with its loose end */
+        bar(b, p, cx - 4.0f, cy + 9.0f, cx + 17.0f, cy + 13.0f, 3.5f, 0xE2D8BC00u | a);
+        disc(b, p, cx - 4.0f, cy - 2.0f, 13.0f, 0xEDE4CC00u | a);
+        disc(b, p, cx - 4.0f, cy - 2.0f, 6.0f, 0xBFAF8E00u | a);
+        disc(b, p, cx - 4.0f, cy - 2.0f, 2.5f, 0x6E604A00u | a);
+    } else if (item == ITEM_FIRSTAID) {                  /* white case, handle, red cross */
+        rect(b, p, cx - 7.0f, cy - 16.0f, 14.0f, 3.0f, 0xC8C8C000u | a);
+        rect(b, p, cx - 7.0f, cy - 16.0f, 3.0f, 7.0f, 0xC8C8C000u | a);
+        rect(b, p, cx + 4.0f, cy - 16.0f, 3.0f, 7.0f, 0xC8C8C000u | a);
+        rect(b, p, cx - 17.0f, cy - 10.0f, 34.0f, 24.0f, 0xF2F2EE00u | a);
+        rect(b, p, cx - 2.5f, cy - 6.0f, 5.0f, 16.0f, 0xD8302800u | a);
+        rect(b, p, cx - 8.0f, cy - 0.5f, 16.0f, 5.0f, 0xD8302800u | a);
+    } else {                                             /* syringe, needle up-right */
+        const float ux = 0.7071f, uy = -0.7071f, nx = 0.7071f, ny = 0.7071f;
+#define AX(t) (cx + (t) * ux)
+#define AY(t) (cy + (t) * uy)
+        bar(b, p, AX(-19.0f) - nx * 6.0f, AY(-19.0f) - ny * 6.0f, AX(-19.0f) + nx * 6.0f, AY(-19.0f) + ny * 6.0f, 1.6f, 0xB8B8B000u | a);
+        bar(b, p, AX(-19.0f), AY(-19.0f), AX(-10.0f), AY(-10.0f), 1.5f, 0xB8B8B000u | a);              /* plunger */
+        bar(b, p, AX(-10.0f), AY(-10.0f), AX(10.0f), AY(10.0f), 5.0f, 0xD8E2E200u | a);                /* barrel */
+        bar(b, p, AX(-3.0f), AY(-3.0f), AX(9.0f), AY(9.0f), 3.4f, 0xD2DC3C00u | a);                    /* the dose */
+        bar(b, p, AX(-10.0f) - nx * 8.0f, AY(-10.0f) - ny * 8.0f, AX(-10.0f) + nx * 8.0f, AY(-10.0f) + ny * 8.0f, 1.5f,
+            0xB8B8B000u | a);                                                                           /* finger grip */
+        bar(b, p, AX(10.0f), AY(10.0f), AX(13.5f), AY(13.5f), 2.4f, 0x9A9A9400u | a);                  /* hub */
+        bar(b, p, AX(13.5f), AY(13.5f), AX(22.0f), AY(22.0f), 0.7f, 0xE8E8E800u | a);                  /* needle */
+#undef AX
+#undef AY
+    }
+}
+
+/* The column above MED: a collapse arrow, then one slot per med in the bag (icon + count). */
+static void med_column(Batch *b, const Px *p, const HudState *st)
+{
+    float r[4];
+    if (!hud_medcol_rect(st->med_count, r)) return;
+    const float ax = r[0] + r[2] * 0.5f, ay = r[1] + MEDCOL_HEAD_H * 0.5f - 1.0f;
+    rect(b, p, ax - 16.0f, r[1] + 2.0f, 32.0f, MEDCOL_HEAD_H - 8.0f, MEDCOL_RGBA);
+    bar(b, p, ax - 8.0f, ay - 3.5f, ax, ay + 3.5f, 1.4f, COL_TEXT);                          /* "v": close */
+    bar(b, p, ax, ay + 3.5f, ax + 8.0f, ay - 3.5f, 1.4f, COL_TEXT);
+    const float t = p->kx * 1.5f < 1.0f ? 1.0f : p->kx * 1.5f;
+    int k = 0;
+    for (int i = 0; i < HUD_MEDS; ++i) {
+        if (st->med_count[i] <= 0) continue;
+        const float y = medcol_slot_y(k++);
+        const int on = st->med_usable[i] != 0;
+        rect(b, p, r[0], y, MEDCOL_SLOT, MEDCOL_SLOT, MEDCOL_RGBA);
+        batch_outline(b, r[0] * p->kx, y * p->ky, MEDCOL_SLOT * p->kx, MEDCOL_SLOT * p->ky, t, on ? MEDCOL_EDGE_RGBA : MEDCOL_OFF_RGBA);
+        med_icon(b, p, ITEM_BANDAGE + i, r[0] + MEDCOL_SLOT * 0.5f, y + MEDCOL_SLOT * 0.42f, !on);
+        char num[8];
+        StrBuf sb;
+        sb_init(&sb, num, (int)sizeof num);
+        sb_u32(&sb, (uint32_t)st->med_count[i]);
+        text_right(b, p, r[0] + MEDCOL_SLOT - 5.0f, y + MEDCOL_SLOT - 16.0f, 12.0f, on ? COL_TEXT : COL_DIM, num);
+    }
+}
+
+/* While a med is in use: a progress ring (clockwise from the top) with the
+ * seconds left inside and what is happening under it; CANCEL is MED moved below. */
+static void med_ring(Batch *b, const Px *p, const HudState *st)
+{
+    const float cx = MEDRING_X, cy = MEDRING_Y, ro = MEDRING_R, ri = MEDRING_R - MEDRING_W;
+    const float step = 6.2831853f / (float)MEDRING_SEGS;
+    float k = st->med_k < 0.0f ? 0.0f : (st->med_k > 1.0f ? 1.0f : st->med_k);
+    const float done = k * (float)MEDRING_SEGS;
+    disc(b, p, cx, cy, ro + 3.0f, 0x10141270u);
+    for (int s = 0; s < MEDRING_SEGS; ++s) {
+        const float a0 = (float)s * step;
+        float split = done - (float)s;                    /* share of this segment already done */
+        split = split < 0.0f ? 0.0f : (split > 1.0f ? 1.0f : split);
+        const float am = a0 + step * split, a1 = a0 + step;
+        for (int part = 0; part < 2; ++part) {
+            const float u0 = part ? am : a0, u1 = part ? a1 : am;
+            if (u1 <= u0) continue;
+            const float s0 = sinf(u0), c0 = cosf(u0), s1 = sinf(u1), c1 = cosf(u1);
+            const float x[4] = { cx + s0 * ro, cx + s1 * ro, cx + s0 * ri, cx + s1 * ri };
+            const float y[4] = { cy - c0 * ro, cy - c1 * ro, cy - c0 * ri, cy - c1 * ri };
+            quad(b, p, x, y, part ? MEDRING_TRACK_RGBA : MEDRING_RGBA);
+        }
+    }
+    char num[12];
+    StrBuf sb;
+    sb_init(&sb, num, (int)sizeof num);
+    sb_fixed(&sb, st->med_left < 0.0f ? 0.0f : st->med_left, 1);
+    text_centre(b, p, cx, cy - 7.0f, 14.0f, COL_TEXT, num);
+    const char *what = st->med == ITEM_BANDAGE ? "APPLYING BANDAGE"
+                     : (st->med == ITEM_FIRSTAID ? "USING FIRST AID KIT" : "INJECTING HEALTH SHOT");
+    const float tw = text_w(b, p, 12.0f, what);
+    rect(b, p, cx - tw * 0.5f - 6.0f, MEDRING_TEXT_Y - 4.0f, tw + 12.0f, 20.0f, 0x10141270u);
+    text_centre(b, p, cx, MEDRING_TEXT_Y, 12.0f, COL_TEXT, what);
+}
+
 /* M23: hit marker (an X round the aim point), damage arcs on a radius-90 ring. */
 static void combat_marks(Batch *b, const Px *p, const HudState *st)
 {
@@ -366,14 +513,10 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
             if (bx > bw * (100.0f - hp) / 100.0f) bx = bw * (100.0f - hp) / 100.0f;
             rect(b, &p, x0 + bw * hp / 100.0f, y0 + bh - 4.0f, bx, 4.0f, 0xF2C14EE0u);
         }
-        if (st->med) {                                    /* using a med: name + progress above the bar */
-            const char *nm = st->med == ITEM_BANDAGE ? "BANDAGE" : (st->med == ITEM_FIRSTAID ? "FIRST AID" : "HEALTH SHOT");
-            text_centre(b, &p, 427.0f, 300.0f, 13.0f, COL_TEXT, nm);
-            rect(b, &p, 367.0f, 318.0f, 120.0f, 5.0f, 0x10141290u);
-            rect(b, &p, 367.0f, 318.0f, 120.0f * (st->med_k > 1.0f ? 1.0f : st->med_k), 5.0f, 0x6CD06CFFu);
-        }
         for (int k = 1; k < 10; ++k) rect(b, &p, x0 + bw * (float)k / 10.0f - 0.75f, y0, 1.5f, bh, 0x10141280u);
     }
+    if (st->med) med_ring(b, &p, st);                     /* using a med: ring, seconds, name (CANCEL is a button) */
+    if (st->med_open) med_column(b, &p, st);              /* the med picker above MED */
 
     /* Weapon in hand (silhouette), rounds loaded / in the bag, bottom right between RELOAD and JUMP. */
     if (st->weapon && st->weapon[0]) {
