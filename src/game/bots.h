@@ -90,6 +90,7 @@ typedef struct BotCtx {
     Health    *player_health;
     Inventory *player_inv;
     int        god;              /* dev: the player takes no damage */
+    int64_t  (*clock_ns)(void);  /* M31 profiling: thread CPU clock, NULL = not timed */
 } BotCtx;
 
 typedef struct Bots {
@@ -105,6 +106,7 @@ typedef struct Bots {
     uint32_t  shot_count;        /* total; the last BOT_SHOTS are in shots[] */
     int       kills_by_player, kills_by_bots, player_killed_by;
     int       rays;              /* line-of-sight rays (stats) */
+    int64_t   perc_ns;           /* M31: perception CPU (when BotCtx.clock_ns is set), cumulative */
     /* M26 */
     float     next_hint;         /* match time of the next hint */
     int       hunt;              /* index of the last bot hunting the player, -1 none */

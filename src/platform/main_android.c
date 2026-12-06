@@ -117,6 +117,15 @@ typedef struct App {
     Bots       bots;                /* M24 */
     uint32_t   bot_shots_seen;      /* M25: bot shot events already turned into effects */
     int        god;                 /* dev: debug.sr.god 1 = bots cannot hurt the player */
+#if SR_DEV_TOOLS
+    /* M31 profiler: thread CPU per subsystem, per frame -> mean and worst frame per PERF window */
+    int64_t    pf_cur[16], pf_sum[16], pf_max[16];
+    uint32_t   pf_frames, pf_draws_max, pf_tris_max, pf_rays_max;
+    uint64_t   pf_rays_sum;
+    int        pf_rays0;
+    uint32_t   pf_tri[5], pf_tri_frame[5];   /* terrain, soldiers, loot, fx+sky+doors, HUD: this frame / the window's heaviest */
+    int64_t    pf_perc0;
+#endif
     /* M30 sound */
     Audio     *audio;               /* NULL: no sound (FEATURE_AUDIO 0, no sounds.bin or no OpenSL ES) */
     float      lis[3], lis_yaw;     /* listener: the camera, facing the view */
@@ -238,6 +247,14 @@ typedef struct App {
 } App;
 
 static App g_app;   /* reset with memset at every android_main entry */
+
+/* ---- M31 profiler ------------------------------------------------------------ */
+enum { PF_INPUT, PF_SIM, PF_BOTS, PF_PERC, PF_LOOT, PF_SCENE, PF_ACTORS, PF_LOOTDRAW, PF_HUD, PF_OVERLAY, PF_SFX, PF_SWAP, PF_TOTAL, PF_N };
+#if SR_DEV_TOOLS
+#define PF_ADD(a, id, ns) ((a)->pf_cur[id] += (ns))
+#else
+#define PF_ADD(a, id, ns) ((void)(ns))
+#endif
 
 static void app_context_rebuild(App *a, const char *why);
 static float sfx_rand(App *a);
@@ -1209,6 +1226,7 @@ static void app_update_inventory(App *a, const Controls *c)
         sb_u32(&sb, (uint32_t)inv_capacity(v));
     }
     a->inv_cpu_acc_ns += clock_thread_cpu_ns() - c0;
+    PF_ADD(a, PF_LOOT, clock_thread_cpu_ns() - c0);
 }
 
 static void app_update_input(App *a)
@@ -1315,7 +1333,11 @@ static void app_update_input(App *a)
         if (!a->paused && !a->settings_open) game_apply_look(&a->game, c->look_dx * k, c->look_dy * k);
     }
 
-    a->in_cpu_acc_ns += (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
+    {
+        const int64_t in_ns = (clock_thread_cpu_ns() - c0) + input_take_cpu_ns(&a->input);
+        a->in_cpu_acc_ns += in_ns;
+        PF_ADD(a, PF_INPUT, in_ns);
+    }
     a->in_cpu_n++;
 }
 
@@ -1355,6 +1377,23 @@ static void app_log_perf(App *a, int64_t now)
     }
 #endif
 #if SR_DEV_TOOLS
+    if (a->pf_frames) {     /* M31: mean / worst frame per subsystem (thread CPU ms) */
+        const float n = (float)a->pf_frames;
+#define PF_M(i) (ns_to_ms(a->pf_sum[i]) / n), ns_to_ms(a->pf_max[i])
+        LOGP("prof: in %.3f/%.3f sim %.3f/%.3f bots %.3f/%.3f perc %.3f/%.3f loot %.3f/%.3f scene %.3f/%.3f "
+             "act %.3f/%.3f ldraw %.3f/%.3f hud %.3f/%.3f ovl %.3f/%.3f sfx %.3f/%.3f swap %.3f/%.3f total %.3f/%.3f | "
+             "rays %.1f/%u draws max %u tris max %u (terrain %u soldiers %u loot %u fx %u hud %u) | match %d t %.0f alive %d",
+             PF_M(PF_INPUT), PF_M(PF_SIM), PF_M(PF_BOTS), PF_M(PF_PERC), PF_M(PF_LOOT), PF_M(PF_SCENE), PF_M(PF_ACTORS), PF_M(PF_LOOTDRAW),
+             PF_M(PF_HUD), PF_M(PF_OVERLAY), PF_M(PF_SFX), PF_M(PF_SWAP), PF_M(PF_TOTAL),
+             (float)a->pf_rays_sum / n, a->pf_rays_max, a->pf_draws_max, a->pf_tris_max, a->pf_tri[0], a->pf_tri[1],
+             a->pf_tri[2], a->pf_tri[3], a->pf_tri[4], (int)a->match, a->match_t,
+             bots_alive(&a->bots));
+#undef PF_M
+        memset(a->pf_sum, 0, sizeof a->pf_sum);
+        memset(a->pf_max, 0, sizeof a->pf_max);
+        a->pf_frames = a->pf_draws_max = a->pf_tris_max = a->pf_rays_max = 0;
+        a->pf_rays_sum = 0;
+    }
     if (a->gpu_n) {
         LOGP("gpu: frame work %.2f/%.2f ms (avg/max over %u frames, fence-timed)",
              ns_to_ms(a->gpu_acc_ns) / (float)a->gpu_n, ns_to_ms(a->gpu_max_ns), a->gpu_n);
@@ -1505,6 +1544,7 @@ static void app_sound_frame(App *a, const float cam[3])
     if (a->descent.chute && !a->snd_chute && a->match == MATCH_DROP) sfx(a, SND_CHUTE_OPEN, 0.9f, 1.0f);
     a->snd_chute = (uint8_t)a->descent.chute;
     a->sfx_cpu_ns += clock_thread_cpu_ns() - c0;
+    PF_ADD(a, PF_SFX, clock_thread_cpu_ns() - c0);
     a->sfx_frames++;
 }
 
@@ -1845,6 +1885,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     (void)alpha;
     const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, &a->rend.counters);
 #if SR_DEV_TOOLS
+    PF_ADD(a, PF_ACTORS, clock_thread_cpu_ns() - c0);
     a->act_cpu_acc_ns += clock_thread_cpu_ns() - c0;
     a->act_frames++;
     a->act_count = n;
@@ -2117,6 +2158,7 @@ static void app_frame(App *a)
             bc.player_health = &a->health;
             bc.player_inv = &a->inv;
             bc.god = a->god;
+            bc.clock_ns = SR_DEV_TOOLS ? clock_thread_cpu_ns : NULL;
             bots_step(&a->bots, &a->game, &a->world, a->match_t, (float)SIM_DT_NS / 1.0e9f, &bc);
             if (a->audio && a->match != MATCH_FLIGHT) {   /* M30: footsteps of the bots nearby */
                 for (int i = 0; i < a->bots.n; ++i) {
@@ -2131,6 +2173,7 @@ static void app_frame(App *a)
             }
             a->hp = a->health.hp;
             a->bot_cpu_acc_ns += clock_thread_cpu_ns() - b0;
+            PF_ADD(a, PF_BOTS, clock_thread_cpu_ns() - b0);
             a->bot_cpu_steps++;
         }
         if (a->match != MATCH_MENU && a->match != MATCH_DEAD && a->match != MATCH_OVER)
@@ -2140,6 +2183,7 @@ static void app_frame(App *a)
     }
     if (a->sim_acc_ns >= SIM_DT_NS) a->sim_acc_ns = 0;   /* spiral guard: drop backlog */
     a->sim_cpu_acc_ns += clock_thread_cpu_ns() - sim0;
+    PF_ADD(a, PF_SIM, clock_thread_cpu_ns() - sim0);
     const float alpha = (float)a->sim_acc_ns / (float)SIM_DT_NS;
 
 #if SR_DEV_TOOLS
@@ -2291,11 +2335,19 @@ static void app_frame(App *a)
         tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = far_m;
         tv.max_draws = max_draws;
+        tv.lod0_m = (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S)) ? TERRAIN_LOD0_AIR_M : 0.0f;
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
 #endif
         terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
                        a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
+#if SR_DEV_TOOLS
+        uint32_t tri_mark = a->rend.counters.tris;
+        a->pf_tri_frame[0] = tri_mark;
+#define PF_TRI(i) do { a->pf_tri_frame[i] += a->rend.counters.tris - tri_mark; tri_mark = a->rend.counters.tris; } while (0)
+#else
+#define PF_TRI(i) ((void)0)
+#endif
         /* The character is hidden when walls push the camera into it (tight rooms). */
         int draw_player = player_view;
         if (player_view) {
@@ -2305,14 +2357,19 @@ static void app_frame(App *a)
         }
         app_draw_soldiers(a, draw_player, feet, alpha, &tv,
                           scene == SCENE_PLAYER && (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)));
+        PF_TRI(1);
         doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
         {
 #if SR_DEV_TOOLS
             const int64_t l0 = clock_thread_cpu_ns();
 #endif
-            loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam, &a->rend.counters);
+            PF_TRI(3);
+            loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam, a->match == MATCH_GROUND,
+                        &a->rend.counters);
+            PF_TRI(2);
 #if SR_DEV_TOOLS
             a->loot_cpu_acc_ns += clock_thread_cpu_ns() - l0;
+            PF_ADD(a, PF_LOOTDRAW, clock_thread_cpu_ns() - l0);   /* drawing: part of the scene */
             if (++a->loot_frames >= 300) {
                 LOGI("loot markers: %d boxes in %d draws, cpu %.3f ms/frame | pickup+inventory %.3f ms/frame (300-frame means)",
                      a->rend.loot.last_drawn, a->rend.loot.last_ranges, ns_to_ms(a->loot_cpu_acc_ns) / 300.0f,
@@ -2358,8 +2415,11 @@ static void app_frame(App *a)
         fx_render(&a->rend.fx, &a->rend.terrain, &a->rend.sky, &tv.vp, tv.cam, draw_player && player_view,
                   &a->rend.counters);
         sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
+        PF_TRI(3);
+#undef PF_TRI
 #if SR_DEV_TOOLS
         a->sub_cpu_acc_ns += clock_thread_cpu_ns() - s0;
+        PF_ADD(a, PF_SCENE, clock_thread_cpu_ns() - s0);
         a->sub_cpu_n++;
 #endif
         batch_set_canvas(&a->rend.batch, (float)a->egl.width, (float)a->egl.height);
@@ -2463,6 +2523,7 @@ static void app_frame(App *a)
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
     if (a->inv_open && scene == SCENE_PLAYER) invui_draw(&a->rend.batch, a->egl.width, a->egl.height, &a->inv);
     a->hud_cpu_acc_ns += clock_thread_cpu_ns() - h0;
+    PF_ADD(a, PF_HUD, clock_thread_cpu_ns() - h0);
     a->hud_quads = a->rend.batch.quads - q0;
 #if SR_DEV_TOOLS
     if (++a->hud_frames >= 300) {
@@ -2475,8 +2536,11 @@ static void app_frame(App *a)
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
     if (a->rend.ready && !a->inv_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
-        a->match != MATCH_OVER)
-        app_draw_overlay(a);                                   /* menus and end screens stay readable */   /* panel and title stay readable */
+        a->match != MATCH_OVER) {
+        const int64_t o0 = clock_thread_cpu_ns();
+        app_draw_overlay(a);
+        PF_ADD(a, PF_OVERLAY, clock_thread_cpu_ns() - o0);
+    }                                   /* menus and end screens stay readable */   /* panel and title stay readable */
 #endif
     batch_flush(&a->rend.batch, &a->rend.counters);
     render_end_frame(&a->caps);
@@ -2493,7 +2557,9 @@ static void app_frame(App *a)
 
     const int64_t t_swap = clock_now_ns();
     const int64_t present_at = a->egl.presentation_time ? pacer_present_time(&a->pacer, t_swap) : 0;
+    const int64_t sw0 = clock_thread_cpu_ns();
     const EGLint err = egl_swap(&a->egl, present_at);
+    PF_ADD(a, PF_SWAP, clock_thread_cpu_ns() - sw0);
     const int64_t t_done = clock_now_ns();
     if (err != EGL_SUCCESS) {
         app_handle_swap_error(a, err);
@@ -2510,6 +2576,33 @@ static void app_frame(App *a)
     const int64_t cpu_ns = clock_thread_cpu_ns() - cpu_start;
     frame_stats_add(&a->stats, t_done, cpu_ns, t_swap - t_start, t_done - t_swap, miss_ns);
     a->frames_total++;
+#if SR_DEV_TOOLS
+    {   /* M31 profiler: fold this frame */
+        a->pf_cur[PF_TOTAL] = cpu_ns;
+        if (a->bots.perc_ns < a->pf_perc0 || a->bots.rays < a->pf_rays0) a->pf_perc0 = a->pf_rays0 = 0;   /* new match */
+        a->pf_cur[PF_PERC] = a->bots.perc_ns - a->pf_perc0;
+        a->pf_perc0 = a->bots.perc_ns;
+        for (int i = 0; i < PF_N; ++i) {
+            a->pf_sum[i] += a->pf_cur[i];
+            if (a->pf_cur[i] > a->pf_max[i]) a->pf_max[i] = a->pf_cur[i];
+            a->pf_cur[i] = 0;
+        }
+        const uint32_t rays = (uint32_t)(a->bots.rays - a->pf_rays0);
+        a->pf_rays0 = a->bots.rays;
+        a->pf_rays_sum += rays;
+        if (rays > a->pf_rays_max) a->pf_rays_max = rays;
+        if (a->rend.last.draws > a->pf_draws_max) a->pf_draws_max = a->rend.last.draws;
+        if (a->rend.last.tris > a->pf_tris_max) {
+            a->pf_tris_max = a->rend.last.tris;
+            uint32_t world = 0;
+            for (int i = 0; i < 4; ++i) world += a->pf_tri_frame[i];
+            a->pf_tri_frame[4] = a->rend.last.tris > world ? a->rend.last.tris - world : 0;   /* HUD batch */
+            memcpy(a->pf_tri, a->pf_tri_frame, sizeof a->pf_tri);
+        }
+        memset(a->pf_tri_frame, 0, sizeof a->pf_tri_frame);
+        a->pf_frames++;
+    }
+#endif
     a->fps_frames++;
     if (t_done - a->fps_t0 >= 1000000000LL) {                   /* M28 FPS counter: 1 s windows */
         a->fps_shown = a->fps_t0 ? (int)((int64_t)a->fps_frames * 1000000000LL / (t_done - a->fps_t0)) : 0;

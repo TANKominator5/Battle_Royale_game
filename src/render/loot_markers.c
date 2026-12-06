@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "platform/clock.h"
 #include "render/fog.h"
 #include "platform/log.h"
 #include "weapon_shapes.h"
@@ -106,7 +107,6 @@ int loot_gl_init(LootGL *g)
             o[0] = v; o[1] = (uint16_t)(v + 1); o[2] = (uint16_t)(v + 2);
             o[3] = v; o[4] = (uint16_t)(v + 2); o[5] = (uint16_t)(v + 3);
         }
-    glGenBuffers(1, &g->vbo);
     glGenBuffers(1, &g->ibo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)sizeof idx, idx, GL_STATIC_DRAW);
@@ -119,7 +119,8 @@ void loot_gl_lost(LootGL *g) { memset(g, 0, sizeof *g); }
 
 void loot_gl_shutdown(LootGL *g)
 {
-    if (g->vbo) glDeleteBuffers(1, &g->vbo);
+    for (int c = 0; c < LOOT_CELLS * LOOT_CELLS; ++c)
+        if (g->vbo[c]) glDeleteBuffers(1, &g->vbo[c]);
     if (g->ibo) glDeleteBuffers(1, &g->ibo);
     memset(g, 0, sizeof *g);
 }
@@ -191,107 +192,169 @@ static const LShape *item_shape(int item, LShape *tmp)
     return tmp;
 }
 
-/* All items that are on the ground, grouped by cell, into the static VBO. */
-static void build(LootGL *g, const LootState *l)
+/* The plain box of an item: its models' bounding box, in the colour of its largest part. */
+static void plain_box(const LShape *s, LBox *o)
 {
-    memset(g->cell_count, 0, sizeof g->cell_count);
-    memset(g->item_nbox, 0, sizeof g->item_nbox);
-    int total = 0, placed = 0;
-    for (int i = 0; i < l->n; ++i)
-        if (!(l->items[i].flags & LOOT_TAKEN)) {
-            LShape tmp;
-            const int c = cell_of(l->items[i].x, l->items[i].z);
-            if (total + item_shape(l->items[i].item, &tmp)->n > MAX_BOXES) break;     /* never overflow */
-            total += item_shape(l->items[i].item, &tmp)->n;
-            g->cell_count[c] = (uint16_t)(g->cell_count[c] + item_shape(l->items[i].item, &tmp)->n);
+    float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f }, big = -1.0f;
+    for (int k = 0; k < s->n; ++k) {
+        const LBox *b = &s->b[k];
+        const float c[3] = { b->ox, b->oy, b->oz }, e[3] = { b->hx, b->hy, b->hz };
+        for (int i = 0; i < 3; ++i) {
+            if (c[i] - e[i] < lo[i]) lo[i] = c[i] - e[i];
+            if (c[i] + e[i] > hi[i]) hi[i] = c[i] + e[i];
         }
-    uint16_t acc = 0;
-    for (int c = 0; c < LOOT_CELLS * LOOT_CELLS; ++c) { g->cell_first[c] = acc; acc = (uint16_t)(acc + g->cell_count[c]); }
-    uint16_t fill[LOOT_CELLS * LOOT_CELLS];
-    memcpy(fill, g->cell_first, sizeof fill);
-    for (int i = 0; i < l->n; ++i) {
-        const LootItem *it = &l->items[i];
-        LShape tmp;
-        const LShape *s = item_shape(it->item, &tmp);
-        if ((it->flags & LOOT_TAKEN) || !s->n) continue;
-        if (placed + s->n > total) break;                  /* same cut-off as the count pass */
-        placed += s->n;
-        const int c = cell_of(it->x, it->z);
-        g->item_box[i] = fill[c];
-        g->item_nbox[i] = (uint8_t)s->n;
-        uint8_t *v = s_vb + (size_t)fill[c] * VERTS_PER_BOX * VSTRIDE;
-        const float a = it->yaw_deg * 0.017453293f, ax = cosf(a), az = sinf(a);
-        const float o[3] = { it->x, it->y + 0.005f, it->z };
-        for (int k = 0; k < s->n; ++k) v = box(v, &s->b[k], o, ax, az);
-        fill[c] = (uint16_t)(fill[c] + s->n);
+        const float vol = b->hx * b->hy * b->hz;
+        if (vol > big) { big = vol; o->r = b->r; o->g = b->g; o->b = b->b; }
     }
-    glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)(acc ? acc : 1) * VERTS_PER_BOX * VSTRIDE), s_vb, GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    g->built = 1;
-    g->version = l->version;
-    g->take_seen = l->take_seq;
+    o->hx = (hi[0] - lo[0]) * 0.5f; o->hy = (hi[1] - lo[1]) * 0.5f; o->hz = (hi[2] - lo[2]) * 0.5f;
+    o->ox = (hi[0] + lo[0]) * 0.5f; o->oy = (hi[1] + lo[1]) * 0.5f; o->oz = (hi[2] + lo[2]) * 0.5f;
 }
 
-/* A pickup only collapses that item's boxes (no rebuild, no upload of the rest). */
+/* One cell: the full models of its items on the ground, then one plain box each. */
+static void build_cell(LootGL *g, const LootState *l, int c)
+{
+    int nd = 0, ns = 0;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < l->n; ++i) {
+            const LootItem *it = &l->items[i];
+            if ((it->flags & LOOT_TAKEN) || cell_of(it->x, it->z) != c) continue;
+            LShape tmp;
+            const LShape *sh = item_shape(it->item, &tmp);
+            if (!sh->n) continue;
+            const float a = it->yaw_deg * 0.017453293f, ax = cosf(a), az = sinf(a);
+            const float o[3] = { it->x, it->y + 0.005f, it->z };
+            if (pass == 0) {
+                if (nd + sh->n + l->n >= MAX_BOXES) { g->item_nbox[i] = 0; continue; }   /* never overflow */
+                uint8_t *v = s_vb + (size_t)nd * VERTS_PER_BOX * VSTRIDE;
+                for (int k = 0; k < sh->n; ++k) v = box(v, &sh->b[k], o, ax, az);
+                g->item_box[i] = (uint16_t)nd;
+                g->item_nbox[i] = (uint8_t)sh->n;
+                nd += sh->n;
+            } else if (g->item_nbox[i]) {
+                LBox pb;
+                plain_box(sh, &pb);
+                box(s_vb + (size_t)(nd + ns) * VERTS_PER_BOX * VSTRIDE, &pb, o, ax, az);
+                g->item_sbox[i] = (uint16_t)(nd + ns);
+                ++ns;
+            }
+        }
+    g->nd[c] = (uint16_t)nd;
+    g->ns[c] = (uint16_t)ns;
+    g->dirty[c] = 0;
+    if (!nd) return;
+    if (!g->vbo[c]) glGenBuffers(1, &g->vbo[c]);
+    glBindBuffer(GL_ARRAY_BUFFER, g->vbo[c]);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)(nd + ns) * VERTS_PER_BOX * VSTRIDE), s_vb, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+/* Which cells need building: everything for a new roll, the cells of new items (drops) otherwise. */
+static void mark_changes(LootGL *g, const LootState *l)
+{
+    if (!g->built || g->seed != l->seed || l->n < g->built_n || l->take_seq - g->take_seen > LOOT_TAKE_Q) {
+        memset(g->dirty, 1, sizeof g->dirty);
+        memset(g->item_nbox, 0, sizeof g->item_nbox);
+        g->built = 1;
+        g->seed = l->seed;
+        g->take_seen = l->take_seq;
+        g->built_n = 0;
+    }
+    for (int i = g->built_n; i < l->n; ++i) g->dirty[cell_of(l->items[i].x, l->items[i].z)] = 1;
+    g->built_n = l->n;
+    g->version = l->version;
+}
+
+/* A pickup only collapses that item's boxes (no rebuild). */
 static void hide_taken(LootGL *g, const LootState *l)
 {
     static const uint8_t zeros[BOXES_PER_ITEM * VERTS_PER_BOX * VSTRIDE];
-    glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
     for (; g->take_seen != l->take_seq; ++g->take_seen) {
         const int idx = l->take_q[g->take_seen % LOOT_TAKE_Q];
-        if (idx < 0 || idx >= GAME_MAX_LOOT || !g->item_nbox[idx]) continue;
+        if (idx < 0 || idx >= l->n || !g->item_nbox[idx]) continue;
+        const int c = cell_of(l->items[idx].x, l->items[idx].z);
+        if (g->dirty[c] || !g->vbo[c]) { g->item_nbox[idx] = 0; continue; }   /* the rebuild leaves it out */
+        glBindBuffer(GL_ARRAY_BUFFER, g->vbo[c]);
         glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)g->item_box[idx] * VERTS_PER_BOX * VSTRIDE),
                         (GLsizeiptr)((size_t)g->item_nbox[idx] * VERTS_PER_BOX * VSTRIDE), zeros);
+        glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)g->item_sbox[idx] * VERTS_PER_BOX * VSTRIDE),
+                        (GLsizeiptr)(VERTS_PER_BOX * VSTRIDE), zeros);
         g->item_nbox[idx] = 0;
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
-void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3],
+static float cell_dist2(int c, const float cam[3])
+{
+    const float cs = 1000.0f / LOOT_CELLS;
+    const float x0 = (float)(c % LOOT_CELLS) * cs, z0 = (float)(c / LOOT_CELLS) * cs;
+    const float dx = cam[0] < x0 ? x0 - cam[0] : (cam[0] > x0 + cs ? cam[0] - x0 - cs : 0.0f);
+    const float dz = cam[2] < z0 ? z0 - cam[2] : (cam[2] > z0 + cs ? cam[2] - z0 - cs : 0.0f);
+    return dx * dx + dz * dz;
+}
+
+void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3], int detail,
                  RenderCounters *rc)
 {
-    g->last_drawn = g->last_ranges = 0;
+    g->last_drawn = g->last_ranges = g->last_rebuilt = 0;
     if (!g->ready || !t->ready || !l->n) return;
-    if (!g->built || g->version != l->version || l->take_seq - g->take_seen > LOOT_TAKE_Q) build(g, l);
-    else if (g->take_seen != l->take_seq) hide_taken(g, l);
-    const float cs = 1000.0f / LOOT_CELLS, r2 = LOOT_DRAW_DIST_M * LOOT_DRAW_DIST_M;
-    int first = -1, count = 0, ranges = 0, boxes = 0;
-    int rf[LOOT_CELLS * LOOT_CELLS], rc_[LOOT_CELLS * LOOT_CELLS];
-    for (int c = 0; c < LOOT_CELLS * LOOT_CELLS; ++c) {
-        int near = 0;
-        if (g->cell_count[c]) {
-            const float x0 = (float)(c % LOOT_CELLS) * cs, z0 = (float)(c / LOOT_CELLS) * cs;
-            const float dx = cam[0] < x0 ? x0 - cam[0] : (cam[0] > x0 + cs ? cam[0] - x0 - cs : 0.0f);
-            const float dz = cam[2] < z0 ? z0 - cam[2] : (cam[2] > z0 + cs ? cam[2] - z0 - cs : 0.0f);
-            near = dx * dx + dz * dz <= r2;
-        }
-        if (near && first >= 0 && first + count == g->cell_first[c]) { count += g->cell_count[c]; continue; }
-        if (first >= 0) { rf[ranges] = first; rc_[ranges++] = count; first = -1; }
-        if (near) { first = g->cell_first[c]; count = g->cell_count[c]; }
+    if (!g->built || g->version != l->version || g->seed != l->seed) mark_changes(g, l);
+    if (g->take_seen != l->take_seq) {
+        if (l->take_seq - g->take_seen > LOOT_TAKE_Q) mark_changes(g, l);
+        else hide_taken(g, l);
     }
-    if (first >= 0) { rf[ranges] = first; rc_[ranges++] = count; }
-    if (!ranges) return;
+    const float cs = 1000.0f / LOOT_CELLS, r2 = LOOT_DRAW_DIST_M * LOOT_DRAW_DIST_M, d2 = LOOT_DETAIL_M * LOOT_DETAIL_M;
+    const int x0 = (int)((cam[0] - LOOT_DRAW_DIST_M) / cs), x1 = (int)((cam[0] + LOOT_DRAW_DIST_M) / cs);
+    const int z0 = (int)((cam[2] - LOOT_DRAW_DIST_M) / cs), z1 = (int)((cam[2] + LOOT_DRAW_DIST_M) / cs);
+    /* the changed cells in view first, nearest first, within the frame's time budget */
+    const int64_t t0 = clock_thread_cpu_ns();
+    for (;;) {
+        int best = -1;
+        float bd = r2;
+        for (int z = z0 < 0 ? 0 : z0; z <= z1 && z < LOOT_CELLS; ++z)
+            for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < LOOT_CELLS; ++x) {
+                const int c = z * LOOT_CELLS + x;
+                if (!g->dirty[c]) continue;
+                const float d = cell_dist2(c, cam);
+                if (d <= bd) { bd = d; best = c; }
+            }
+        if (best < 0) break;
+        build_cell(g, l, best);
+        g->last_rebuilt++;
+        if (clock_thread_cpu_ns() - t0 > LOOT_REBUILD_NS) break;
+    }
     const Mat4 m = mat4_translate_scale(-cam[0], -cam[1], -cam[2], 1.0f);
     const Mat4 mvp = mat4_mul(vp, &m);
-    glBindBuffer(GL_ARRAY_BUFFER, g->vbo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glUseProgram(t->prog);
-    glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
-    glUniform3f(t->u_cam, cam[0], cam[1], cam[2]);
-    glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), 1.0f, 0.0f);
-    glEnableVertexAttribArray(ATTR_POS);
-    glEnableVertexAttribArray(ATTR_COLOR);
-    glVertexAttribPointer(ATTR_POS, 3, GL_FLOAT, GL_FALSE, VSTRIDE, (const void *)0);
-    glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, VSTRIDE, (const void *)12);
-    for (int i = 0; i < ranges; ++i) {
-        glDrawElements(GL_TRIANGLES, rc_[i] * IDX_PER_BOX, GL_UNSIGNED_SHORT,
-                       (const void *)(uintptr_t)((size_t)rf[i] * IDX_PER_BOX * 2u));
-        boxes += rc_[i];
-        rc->draws++;
-    }
+    int bound = 0, boxes = 0;
+    for (int z = z0 < 0 ? 0 : z0; z <= z1 && z < LOOT_CELLS; ++z)
+        for (int x = x0 < 0 ? 0 : x0; x <= x1 && x < LOOT_CELLS; ++x) {
+            const int c = z * LOOT_CELLS + x;
+            if (g->dirty[c] || !g->nd[c] || !g->vbo[c]) continue;
+            const float d = cell_dist2(c, cam);
+            if (d > r2) continue;
+            if (!bound) {
+                bound = 1;
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo);
+                glEnable(GL_DEPTH_TEST);
+                glDepthFunc(GL_LESS);
+                glUseProgram(t->prog);
+                glUniformMatrix4fv(t->u_mvp, 1, GL_FALSE, mvp.m);
+                glUniform3f(t->u_cam, cam[0], cam[1], cam[2]);
+                glUniform4f(t->u_fog, g_fog.start, 1.0f / (g_fog.end - g_fog.start), 1.0f, 0.0f);
+                glEnableVertexAttribArray(ATTR_POS);
+                glEnableVertexAttribArray(ATTR_COLOR);
+            }
+            const int full = detail && d <= d2;
+            const int first = full ? 0 : g->nd[c], count = full ? g->nd[c] : g->ns[c];
+            glBindBuffer(GL_ARRAY_BUFFER, g->vbo[c]);
+            glVertexAttribPointer(ATTR_POS, 3, GL_FLOAT, GL_FALSE, VSTRIDE, (const void *)0);
+            glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, VSTRIDE, (const void *)12);
+            glDrawElements(GL_TRIANGLES, count * IDX_PER_BOX, GL_UNSIGNED_SHORT,
+                           (const void *)(uintptr_t)((size_t)first * IDX_PER_BOX * 2u));
+            boxes += count;
+            g->last_ranges++;
+            rc->draws++;
+        }
+    if (!bound) return;
     glDisableVertexAttribArray(ATTR_POS);
     glDisableVertexAttribArray(ATTR_COLOR);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -299,5 +362,4 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
     glDisable(GL_DEPTH_TEST);
     rc->tris += (uint32_t)(boxes * 12);
     g->last_drawn = boxes;
-    g->last_ranges = ranges;
 }

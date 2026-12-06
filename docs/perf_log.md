@@ -821,3 +821,33 @@ Soak (`scripts\soak_test.ps1 -Minutes 31`, dev autopilot `debug.sr.soak 1`: PLAY
 - Settings v2 (13 bytes) adds SOUND; v1 files still load (sound = HIGH). The settings page is now 3 × 3 (shot `M30_settings_high.png`).
 - Positional: 1/distance beyond a reference distance, panned by the bearing from the view; bot shots beyond 150 m use a distant report; a bot's bullet passing within 3 m of the player's head cracks by.
 
+## M31 — full-match profiling + tuning (2026-12-06)
+
+`scripts\match_profile.ps1`: the dev autopilot plays 3 whole matches (god mode); the `prof:` PERF line gives thread CPU per subsystem every 5 s (mean / worst frame), perception rays, draws and the triangle split (terrain / soldiers / loot / fx / HUD) of each window's heaviest frame; GPU fence timing every other minute (frame-rate figures use the other minutes).
+
+| Budget (PLAN.md 3) | Target | Run 1 (after the loot rework) | Run 2 (+ LOD by height) | Pass |
+|---|---|---|---|---|
+| Frame rate per match | 57.4 | 57.41 / 57.41 / 57.41 | 57.41 / 57.40 / 57.41 | ✅ |
+| 1% low (worst 5 s p99) | ≥ 28 FPS | ≥ 28.9 | ≥ 31.4 | ✅ |
+| Input | 0.2 | 0.077 mean, 0.135 worst 5 s | 0.073 / 0.143 | ✅ |
+| Sim without bots | 0.6 | 0.059 / 0.109 | 0.055 / 0.113 | ✅ |
+| Bot FSM + steering | 1.5 | 0.093 / 0.308 | 0.084 / 0.348 | ✅ |
+| Perception rays | 0.6 | 0.008 / 0.045 | 0.008 / 0.052 | ✅ |
+| Loot / inventory logic | 0.1 | 0.040 / 0.089 | 0.038 / 0.074 | ✅ |
+| Camera + culling + GL submit | 3.5 | 1.111 / 1.678 | 0.966 / 1.570 | ✅ |
+| Dynamic batches (loot drawing) | 0.4 | 0.059 / 0.250 | 0.064 / 0.233 | ✅ |
+| HUD | 0.5 | 0.128 / 0.140 | 0.129 / 0.140 | ✅ |
+| Swap / driver | 1.0 | 0.421 / 0.491 | 0.425 / 0.499 | ✅ |
+| Debug overlay | 0.3 | 0.237 / 0.282 | 0.238 / 0.281 | ✅ |
+| Total thread CPU | 8.7 | 2.467 / 3.200 | 2.312 / 2.903 | ✅ |
+| GPU (fence) | ≤ 8 ms | 4.70 mean, 6.26 worst 5 s | 4.57 / 7.23 | ✅ |
+| Draws (heavy cap) | ≤ 90 | 57 | 60 | ✅ |
+| Triangles (heavy cap) | ≤ 18,000 | 17,526 | **19,060** at a landing next to a town → fixed below | ✅ after fix |
+| PSS | ≤ 100 MB | 22.2 | 21.8 | ✅ |
+| Sound mixer | ≤ 0.5 ms | 0.074 / 0.172 | 0.074 / 0.189 | ✅ |
+
+Tuning:
+- **Loot** (first 3-minute run: 0.20–0.27 ms/frame, up to 3.7k triangles, a 7–23 ms hitch at every rebuild): 125 m cells pulled in items up to ~180 m away and every drop rebuilt the whole buffer. Now one VBO per 40 m cell: full models within 8 m of the cell, one plain box per item beyond; only the cells that gain items are rebuilt, nearest first, within 0.7 ms per frame; pickups still just collapse the item. Loot 3.7k → typically 0.1–0.6k triangles, loot logic 0.04 ms, worst frame 0.67 ms.
+- **Terrain LOD** used the horizontal distance only: chunk LOD now uses the height above the chunk too (0 on the ground), and the full-detail radius is 60 m (not 80) under the parachute and while the landing camera eases in; loot is plain boxes during the descent. Drops from 140 m into the five busiest spots: peak 13.8k (was 19.1k).
+- Windows that straddle a new match are left out of the analysis (the bots' counters restart); the game now resets its deltas too.
+

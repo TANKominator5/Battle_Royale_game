@@ -1,9 +1,11 @@
 /*
- * Survive Royale - loot on the ground (M16). Loot does not move, so all items
- * are built ONCE per change (match roll, pickup) into one static VBO of float
- * world positions, sorted into LOOT_CELLS x LOOT_CELLS map cells. Each frame
- * draws the cells within LOOT_DRAW_DIST_M of the camera (adjacent cells merge
- * into one range) with the terrain's world program: no per-frame vertex work.
+ * Survive Royale - loot on the ground (M16, cells M31). Loot does not move:
+ * each 40 m map cell keeps a static VBO of its items (float world positions):
+ * the full models, then one plain box per item. A cell is rebuilt only when
+ * items are added to it (a drop), within a per-frame time budget; a pickup
+ * just collapses that item's boxes. Each frame draws the cells within
+ * LOOT_DRAW_DIST_M with the terrain's world program: the full models for
+ * cells within LOOT_DETAIL_M, the plain boxes beyond (an item is a few pixels).
  * Shapes: 1-2 coloured boxes per item (long dark weapons, small ammo boxes,
  * level-coloured armour, white meds), scaled by LOOT_MARKER_SCALE.
  */
@@ -18,26 +20,34 @@
 #include "render/terrain.h"
 
 #define LOOT_DRAW_DIST_M  60.0f
-#define LOOT_CELLS        8              /* 125 m cells */
+#define LOOT_DETAIL_M     8.0f           /* M31: cells this close draw the full models; farther cells one box per item */
+#define LOOT_CELLS        25             /* 40 m cells, one VBO each (M31) */
+#define LOOT_REBUILD_NS   700000         /* M31: per-frame time for rebuilding changed cells */
 
 typedef struct LootGL {
     int      ready;
-    GLuint   vbo, ibo;
-    int      built;                      /* VBO matches loot version below */
-    uint32_t version;
-    uint16_t cell_first[LOOT_CELLS * LOOT_CELLS], cell_count[LOOT_CELLS * LOOT_CELLS];   /* in boxes */
-    uint16_t item_box[GAME_MAX_LOOT];    /* first box of each item in the VBO */
+    GLuint   ibo;
+    GLuint   vbo[LOOT_CELLS * LOOT_CELLS];          /* per cell: [detailed boxes][one box per item] */
+    uint16_t nd[LOOT_CELLS * LOOT_CELLS], ns[LOOT_CELLS * LOOT_CELLS];   /* boxes of each part */
+    uint8_t  dirty[LOOT_CELLS * LOOT_CELLS];
+    int      built;                      /* cells laid out for this loot roll (seed) */
+    uint32_t seed, version;
+    int      built_n;                    /* items already assigned to cells */
+    uint16_t item_box[GAME_MAX_LOOT];    /* each item's first detailed box and its simple box, in its cell */
+    uint16_t item_sbox[GAME_MAX_LOOT];
     uint8_t  item_nbox[GAME_MAX_LOOT];
     uint32_t take_seen;                  /* pickups already hidden */
     int      last_drawn;                 /* boxes drawn last frame */
-    int      last_ranges;
+    int      last_ranges;                /* draws */
+    int      last_rebuilt;               /* cells rebuilt last frame */
 } LootGL;
 
 int  loot_gl_init(LootGL *g);
 void loot_gl_lost(LootGL *g);
 void loot_gl_shutdown(LootGL *g);
 
-void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3],
+/* detail = 0: plain boxes only (from the air, M31). */
+void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3], int detail,
                  RenderCounters *rc);
 
 #endif /* SR_LOOT_MARKERS_H */

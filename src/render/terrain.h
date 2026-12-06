@@ -7,7 +7,7 @@
  * M7: chunk AABBs (baked min/max height incl. skirts) are frustum-culled in
  * camera-relative space and distance-culled at the far plane; the nearest
  * TERRAIN_MAX_DRAWS survivors are drawn front to back. LOD per chunk with
- * hysteresis (LOD0 below TERRAIN_LOD0_IN, LOD1 above TERRAIN_LOD0_OUT).
+ * hysteresis (LOD0 within TERRAIN_LOD0_M - TERRAIN_LOD0_HYST_M, LOD1 beyond + it; M31: a smaller radius in the air).
  * Face culling stays off for terrain so skirts close LOD seams from any side.
  */
 #ifndef SR_TERRAIN_H
@@ -26,6 +26,7 @@ typedef struct TerrainView {
     Mat4  vp;                    /* projection * rotation-only view */
     float view_dist;
     int   max_draws;
+    float lod0_m;                /* M31: full-detail radius (0 = TERRAIN_LOD0_M); smaller in the air */
 } TerrainView;
 
 typedef struct TerrainStats {

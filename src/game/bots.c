@@ -471,7 +471,9 @@ static void decide(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx 
 {
     const float *player = ctx->player;
     /* M25: who can I see, should I fight or run? */
+    const int64_t p0 = ctx->clock_ns ? ctx->clock_ns() : 0;
     perceive(bs, b, w, ctx);
+    if (ctx->clock_ns) bs->perc_ns += ctx->clock_ns() - p0;
     const int armed = has_gun(b), hunting = bs->hunt == (int)(b - bs->b);
     const int low = b->health.hp < BOT_FLEE_HP && !hunting;   /* the hunter never flees */
     if (b->sees) {

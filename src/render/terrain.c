@@ -154,9 +154,13 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
         const int c = picks[i].chunk;
         const float ox = (float)(c % MAP_CHUNK_COUNT) * MAP_CHUNK_M, oz = (float)(c / MAP_CHUNK_COUNT) * MAP_CHUNK_M;
         const float dx = ox + MAP_CHUNK_M * 0.5f - v->cam[0], dz = oz + MAP_CHUNK_M * 0.5f - v->cam[2];
-        const float centre = sqrtf(dx * dx + dz * dz);
-        if (centre < TERRAIN_LOD0_IN) t->lod_state[c] = 0;            /* hysteresis */
-        else if (centre > TERRAIN_LOD0_OUT) t->lod_state[c] = 1;
+        /* M31: height above the chunk counts too (zero on the ground: the camera is below its trees and
+         * roofs), so the parachute descent sees the ground at LOD1 until it is close. */
+        const float dy = v->cam[1] > w->chunks[c].max_y ? v->cam[1] - w->chunks[c].max_y : 0.0f;
+        const float centre = sqrtf(dx * dx + dz * dz + dy * dy);
+        const float r0 = v->lod0_m > 0.0f ? v->lod0_m : TERRAIN_LOD0_M;
+        if (centre < r0 - TERRAIN_LOD0_HYST_M) t->lod_state[c] = 0;          /* hysteresis */
+        else if (centre > r0 + TERRAIN_LOD0_HYST_M) t->lod_state[c] = 1;
         const int lod = t->lod_state[c];
         const ChunkLod *l = &w->chunks[c].lod[lod];
         const Mat4 m = mat4_translate_scale(ox - v->cam[0], -v->cam[1], oz - v->cam[2], scale);
