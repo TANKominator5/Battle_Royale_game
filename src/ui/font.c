@@ -150,6 +150,13 @@ void font_build_atlas(uint8_t *out)
     }
 }
 
+const char *font_glyph_rows(char c)
+{
+    for (size_t g = 0; g < sizeof k_glyphs / sizeof k_glyphs[0]; ++g)
+        if (k_glyphs[g].c == c) return k_glyphs[g].rows;
+    return NULL;
+}
+
 void font_shape_rect(int shape, float *x0, float *y0, float *x1, float *y1)
 {
     *x0 = (float)(shape == SHAPE_RING ? SHAPE_SIZE : 0);

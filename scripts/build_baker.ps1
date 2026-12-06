@@ -14,13 +14,16 @@ $src = Join-Path $RepoRoot 'tools\baker'
 $out = Join-Path $RepoRoot 'build\baker'
 New-Item -ItemType Directory -Force $out | Out-Null
 $files = (Get-ChildItem $src -Filter *.c | ForEach-Object { '"' + $_.FullName + '"' }) -join ' '
+# The 5x7 dev font table is shared with the game (pure data, no GL): ui.bin bakes its atlas (M18).
+$files += ' "' + (Join-Path $RepoRoot 'src\ui\font.c') + '"'
+$gamesrc = Join-Path $RepoRoot 'src'
 $shared = Join-Path $RepoRoot 'shared'
 $exe = Join-Path $out 'baker.exe'
 
 # vcvars64.bat calls vswhere.exe itself, so its folder must be on PATH.
 $env_setup = "set `"PATH=%PATH%;$(Split-Path $vswhere)`" && call `"$vcvars`" >nul"
 $cmd = "$env_setup && cl /nologo /std:c11 /O2 /fp:precise /W4 /WX /D_CRT_SECURE_NO_WARNINGS " +
-       "/I`"$shared`" /Fo`"$out\\`" /Fe`"$exe`" $files"
+       "/I`"$shared`" /I`"$gamesrc`" /Fo`"$out\\`" /Fe`"$exe`" $files"
 Write-Host '== cl (MSVC x64) baker'
 Invoke-Tool 'cmd.exe' @('/c', $cmd)
 $ver = (Get-ToolOutput 'cmd.exe' @('/c', "$env_setup && cl 2>&1") | Select-Object -First 1)

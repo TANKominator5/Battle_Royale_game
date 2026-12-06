@@ -236,15 +236,16 @@ void controls_reset(Controls *c)
 
 typedef struct Px { float kx, ky, ts; } Px;    /* reference -> pixel scale, text scale */
 
+/* Button labels in the HUD font (M18): capitals CTRL_LABEL_CAP reference units tall. */
 static void draw_label(Batch *b, const Px *px, float cx, float cy, const char *l1, const char *l2, uint32_t col)
 {
-    const float lh = FONT_LINE_H * px->ts;
+    const float cap = CTRL_LABEL_CAP * px->ky, gap = cap * 0.55f;
     const int two = l2 && l2[0];
-    float y = cy * px->ky - (two ? lh : lh * 0.5f) + px->ts;
-    batch_text(b, cx * px->kx - batch_text_width(px->ts, l1) * 0.5f, y, px->ts, col, l1);
+    float y = cy * px->ky - (two ? cap + gap * 0.5f : cap * 0.5f);
+    batch_hud_text(b, cx * px->kx - batch_hud_text_width(b, cap, l1) * 0.5f, y, cap, col, l1);
     if (two) {
-        y += lh;
-        batch_text(b, cx * px->kx - batch_text_width(px->ts, l2) * 0.5f, y, px->ts, col, l2);
+        y += cap + gap;
+        batch_hud_text(b, cx * px->kx - batch_hud_text_width(b, cap, l2) * 0.5f, y, cap, col, l2);
     }
 }
 

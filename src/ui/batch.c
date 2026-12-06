@@ -170,6 +170,44 @@ float batch_text(Batch *b, float x, float y, float scale, uint32_t rgba, const c
     return x;
 }
 
+void batch_set_texture(Batch *b, GLuint tex, int tex_w, int tex_h, float white_u, float white_v)
+{
+    b->tex = tex;
+    b->tex_w = (float)tex_w;
+    b->tex_h = (float)tex_h;
+    b->white_u = to_unorm16(white_u / (float)tex_w);
+    b->white_v = to_unorm16(white_v / (float)tex_h);
+}
+
+float batch_hud_text(Batch *b, float x, float y, float cap, uint32_t rgba, const char *text)
+{
+    if (!b->hud_ready) return batch_text(b, x, y, cap / FONT_GLYPH_H, rgba, text);
+    const float s = cap / (float)UI_FONT_CAP_PX;
+    for (const char *p = text; *p; ++p) {
+        int c = (unsigned char)*p - UI_GLYPH_FIRST;
+        if (c < 0 || c >= UI_GLYPH_COUNT) c = '?' - UI_GLYPH_FIRST;
+        const int16_t *g = b->hud[c];
+        if (g[2] > 0)
+            batch_textured(b, x + g[4] * s, y + g[5] * s, g[2] * s, g[3] * s, (float)g[0], (float)g[1],
+                           (float)(g[0] + g[2]), (float)(g[1] + g[3]), rgba);
+        x += g[6] * s;
+    }
+    return x;
+}
+
+float batch_hud_text_width(const Batch *b, float cap, const char *text)
+{
+    if (!b->hud_ready) return batch_text_width(cap / FONT_GLYPH_H, text);
+    const float s = cap / (float)UI_FONT_CAP_PX;
+    float w = 0.0f;
+    for (const char *p = text; *p; ++p) {
+        int c = (unsigned char)*p - UI_GLYPH_FIRST;
+        if (c < 0 || c >= UI_GLYPH_COUNT) c = '?' - UI_GLYPH_FIRST;
+        w += b->hud[c][6] * s;
+    }
+    return w;
+}
+
 void batch_flush(Batch *b, RenderCounters *rc)
 {
     if (!b->gl_ready || b->quads == 0) return;

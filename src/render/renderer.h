@@ -43,7 +43,8 @@ typedef struct Renderer {
     RenderCounters last;            /* previous frame (for display) */
 } Renderer;
 
-int  renderer_gl_init(Renderer *r, const GlCaps *caps);
+#include <android/asset_manager.h>
+int  renderer_gl_init(Renderer *r, const GlCaps *caps, AAssetManager *am);
 void renderer_gl_lost(Renderer *r);
 
 /* Terrain upload from the baked map; call after renderer_gl_init. */

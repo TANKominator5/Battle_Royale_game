@@ -45,6 +45,7 @@
 #include "render/frame.h"
 #include "render/renderer.h"
 #include "ui/controls.h"
+#include "ui/hud.h"
 #include "ui/debug_overlay.h"
 #include "world/collide.h"
 #include "world/map.h"
@@ -85,6 +86,10 @@ typedef struct App {
     float      slot_hold[2];        /* seconds a weapon slot has been held (hold to drop) */
     uint8_t    slot_dropped[2];
     int64_t    inv_cpu_acc_ns;      /* pickup search + inventory UI, per log window */
+    float      match_t;             /* seconds since the player spawned (HUD timer) */
+    float      hp;                  /* player health (damage arrives in M23) */
+    int64_t    hud_cpu_acc_ns;      /* HUD + controls drawing, per log window */
+    uint32_t   hud_frames, hud_quads;
     int        viz;                 /* touch debug view */
     int64_t    in_cpu_acc_ns;       /* input handlers + controls_update, per overlay window */
     int64_t    sim_cpu_acc_ns;      /* fixed-step simulation, per overlay window */
@@ -240,7 +245,7 @@ static int app_create_surface(App *a)
         gl_caps_log(&a->caps);
         a->caps_valid = 1;
     }
-    if (!a->rend.ready && !renderer_gl_init(&a->rend, &a->caps))
+    if (!a->rend.ready && !renderer_gl_init(&a->rend, &a->caps, a->android->activity->assetManager))
         LOGE("renderer GL init failed");
     if (a->rend.ready && a->world.info.ok && !a->rend.terrain.ready &&
         !renderer_terrain_init(&a->rend, &a->world, a->android->activity->assetManager, &a->caps, a->force_565))
@@ -1016,6 +1021,8 @@ static void app_frame(App *a)
         anim_init(&a->panim, a->game.yaw_deg);
         app_spawn_loot(a, (uint32_t)clock_now_ns() ^ 0x5EEDF00Du);   /* new items every match */
         inv_reset(&a->inv);
+        a->match_t = 0.0f;
+        a->hp = 100.0f;
     }
     const int64_t sim0 = clock_thread_cpu_ns();
     while (a->sim_acc_ns >= SIM_DT_NS && steps < SIM_MAX_STEPS) {
@@ -1041,6 +1048,7 @@ static void app_frame(App *a)
         dummies_step(a, (float)SIM_DT_NS / 1.0e9f);
 #endif
         a->gin.jump_pressed = 0;        /* edges are consumed by the first step */
+        if (a->game.player_spawned) a->match_t += (float)SIM_DT_NS / 1.0e9f;
         a->sim_acc_ns -= SIM_DT_NS;
         ++steps;
     }
@@ -1162,7 +1170,35 @@ static void app_frame(App *a)
         batch_rect(&a->rend.batch, cx - 6.0f, cy - 1.0f, 12.0f, 2.0f, 0xFFFFFFB0u);
         batch_rect(&a->rend.batch, cx - 1.0f, cy - 6.0f, 2.0f, 12.0f, 0xFFFFFFB0u);
     }
+    const int64_t h0 = clock_thread_cpu_ns();
+    const uint32_t q0 = a->rend.batch.quads;
+    if (scene == SCENE_PLAYER && a->game.player_spawned) {      /* HUD v1 (M18) */
+        HudState hs;
+        const Inventory *v = &a->inv;
+        const int wpn = v->active != INV_NO_SLOT ? v->weapon[v->active] : 0;
+        hs.hp = a->hp;
+        hs.yaw_deg = a->game.yaw_deg;
+        hs.alive = 1;                                       /* bots arrive in M24-M26 */
+        hs.time_s = a->match_t;
+        hs.weapon = wpn ? item_label(wpn) : NULL;
+        hs.ammo = wpn ? (int)v->count[k_items[wpn].ammo] : -1;
+        hs.helmet = inv_level(v->helmet);
+        hs.vest = inv_level(v->vest);
+        hs.pack = inv_level(v->pack);
+        if (a->gear_override) { hs.helmet = a->gear[0]; hs.vest = a->gear[1]; hs.pack = a->gear[2]; }
+        hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
+    }
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
+    a->hud_cpu_acc_ns += clock_thread_cpu_ns() - h0;
+    a->hud_quads = a->rend.batch.quads - q0;
+#if SR_DEV_TOOLS
+    if (++a->hud_frames >= 300) {
+        LOGI("hud: %u quads (%u tris), HUD + controls %.3f ms/frame (300-frame mean)", a->hud_quads, a->hud_quads * 2u,
+             ns_to_ms(a->hud_cpu_acc_ns) / 300.0f);
+        a->hud_cpu_acc_ns = 0;
+        a->hud_frames = 0;
+    }
+#endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
     if (a->rend.ready) app_draw_overlay(a);

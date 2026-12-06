@@ -48,7 +48,7 @@ int main(int argc, char **argv)
 {
     uint64_t seed = 0;
     int have_seed = 0, do_preview = 0, do_full = 0, force = 0;
-    const char *out = NULL, *preview_out = NULL, *props_out = NULL, *actors_out = NULL;
+    const char *out = NULL, *preview_out = NULL, *props_out = NULL, *actors_out = NULL, *ui_out = NULL;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seed") && i + 1 < argc) { seed = strtoull(argv[++i], NULL, 10); have_seed = 1; }
         else if (!strcmp(argv[i], "--preview")) do_preview = 1;
@@ -58,11 +58,13 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--preview-out") && i + 1 < argc) preview_out = argv[++i];
         else if (!strcmp(argv[i], "--props-out") && i + 1 < argc) props_out = argv[++i];
         else if (!strcmp(argv[i], "--actors-out") && i + 1 < argc) actors_out = argv[++i];
+        else if (!strcmp(argv[i], "--ui-out") && i + 1 < argc) ui_out = argv[++i];
         else { usage(); return 1; }
     }
     /* The soldier (M15) does not depend on the seed: --actors-out alone writes only actors.bin. */
     if (actors_out && actors_write(actors_out)) return 6;
-    if (actors_out && !have_seed && !do_preview && !do_full) return 0;
+    if (ui_out && ui_write(ui_out)) return 7;
+    if ((actors_out || ui_out) && !have_seed && !do_preview && !do_full) return 0;
     if (!have_seed || (!do_preview && !do_full) || (do_full && !out) || (do_preview && !preview_out)) {
         usage();
         return 1;

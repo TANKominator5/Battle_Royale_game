@@ -237,6 +237,7 @@ void water_colour(const Map *m, double x, double z, double rgb[3]);
 void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels);
 void mesh_player_build(Bytes *out, uint32_t *vcount);
 int  actors_write(const char *path);                  /* M15 soldier -> actors.bin; 0 = ok */
+int  ui_write(const char *path);                      /* M18 UI atlas + HUD font -> ui.bin; 0 = ok */
 /* Stage 12 (M16): loot points from the built colliders; returns the count. */
 typedef struct LootPt { double x, y, z; int tier, cat, kind; } LootPt;   /* kind 0 indoor, 1 compound, 2 outdoor */
 int  loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st);

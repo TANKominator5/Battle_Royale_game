@@ -521,3 +521,18 @@ Game: `items.c` (20 items, weights, stacks, per-tier roll tables: sniper rifles 
 
 Rules: the PICK UP button (below-left of the crosshair) names the nearest item within 1.8 m on the player's floor, favouring what lies in front ("BAG FULL" when nothing fits). Weapons: 2 slots, the first one goes in hand; both full → swap the one in hand (dropped at your feet). Helmet / vest / backpack: worn at once, the old one is dropped. Ammo and meds: as many units as the backpack allows (none 50 / L1 150 / L2 200 / L3 250; light 0.4, medium 0.5, shell 1.0, bandage 2, first aid 10, health shot 6). Slots: tap = take in hand / put away, hold 0.8 s = drop. BAG shows load/capacity. The soldier's helmet, vest, backpack and rifle follow the inventory (dev `gear` / `armed` props override; empty = inventory).
 
+## M18 — HUD v1 + baked HUD font (ui.bin) (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| HUD draws | ≤ 2 | **0 extra**: HUD, controls and overlay share the UI batch's one draw (one 256² LA88 texture) | ✅ |
+| HUD triangles | ≤ 600 | 188 quads = **376 tris** (HUD + all controls, with a weapon, gear and the pickup prompt) | ✅ |
+| HUD CPU | ≤ 0.6 ms | **0.11–0.12 ms/frame** (HUD + controls, 300-frame means) | ✅ |
+| Legible at 427×240 | user | labels, pickup prompt, weapon/ammo, gear and compass readable at 427×240 (slightly soft); crisp at 720×405 — `docs/shots/M18_hud_*.png` | ⏳ user |
+| No runtime texture generation | — | the UI texture comes from ui.bin; the old runtime atlas is only a fallback | ✅ |
+| Lifecycle, release build | pass | PASS (texture reloads after context loss), VERIFY OK | ✅ |
+
+Font (baker `ui.c`): own design — 5 × 9 cell grids (capitals, digits and punctuation reuse the game's 5×7 table, lowercase drawn with ascenders/descenders), each lit cell a 1.05 px-radius stroke joined to its orthogonal neighbours (diagonals only without an orthogonal path), 4×4 supersampled, 1.4 px dark outline from a dilation, proportional advances. 95 glyphs, cap height 14 px. ui.bin = 256² LA88 atlas (dev font + white cell + control shapes in the top-left 128², HUD glyphs in the rest) + glyph metrics, 132 KB.
+
+HUD (`ui/hud.c`, reference units): compass top centre (±60°, 15° ticks, N/NE/E… labels, heading number), "1 ALIVE" + match timer top right, health bar bottom centre (10 segments, red below 25 HP), weapon in hand + its ammo in the bag bottom right (red at 0), H/V/B gear levels bottom left (level colour bar). Button labels use the HUD font (cap 13 reference units).
+

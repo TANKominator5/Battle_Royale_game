@@ -73,14 +73,15 @@ void debug_overlay_draw(Batch *b, const OverlayInfo *in, int32_t w, int32_t h)
     if (width > (float)w - 2.0f * pad) width = (float)w - 2.0f * pad;
 
     batch_set_canvas(b, (float)w, (float)h);
-    batch_rect(b, 0.0f, 0.0f, width + 2.0f * pad, (float)lines * line_h + 2.0f * pad, COL_PANEL);
+    const float top = (float)h * 50.0f / 480.0f;          /* M18: below the HUD compass */
+    batch_rect(b, 0.0f, top, width + 2.0f * pad, (float)lines * line_h + 2.0f * pad, COL_PANEL);
 
     /* FPS line colour: on target / slightly off / bad, relative to the pacing target. */
     const float target = in->pace_half ? 500.0f / in->period_ms : 1000.0f / in->period_ms;
     const uint32_t fps_col = f->fps >= target * 0.97f ? COL_GOOD
                            : (f->fps >= target * 0.85f ? COL_WARN : COL_BAD);
     for (int i = 0; i < lines; ++i)
-        batch_text(b, pad, pad + (float)i * line_h, sc, i == 0 ? fps_col : (i == scene_line ? COL_WARN : (i >= 5 ? COL_GOOD : COL_TEXT)), s[i].buf);
+        batch_text(b, pad, top + pad + (float)i * line_h, sc, i == 0 ? fps_col : (i == scene_line ? COL_WARN : (i >= 5 ? COL_GOOD : COL_TEXT)), s[i].buf);
 
     if (in->font_test) {
         /* Every printable ASCII character, 32 per row, bottom-left. */

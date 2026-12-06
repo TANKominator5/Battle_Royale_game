@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m17"
+#define GAME_VERSION  "0.0.1-m18"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -108,6 +108,7 @@
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define LOOT_MARKER_SCALE        1.35f  /* loot drawn larger than life so it reads on a 4.5" screen */
 #define PICKUP_REACH_M           1.8f   /* PICK UP appears for the nearest item within this */
+#define CTRL_LABEL_CAP           13.0f  /* button label capital height, reference units (M18 HUD font) */
 #define INV_CAP_NONE             50.0f  /* backpack capacity (PLAN 7.2) */
 #define INV_CAP_L1               150.0f
 #define INV_CAP_L2               200.0f
@@ -159,8 +160,8 @@
 #define CTRL_JUMP                790.0f, 428.0f, 36.0f
 #define CTRL_MED                 300.0f, 420.0f, 36.0f
 /* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
-#define CTRL_SLOT1               372.0f, 404.0f, 92.0f, 64.0f
-#define CTRL_SLOT2               468.0f, 404.0f, 92.0f, 64.0f
+#define CTRL_SLOT1               372.0f, 392.0f, 92.0f, 62.0f   /* M18: up, the health bar sits below */
+#define CTRL_SLOT2               468.0f, 392.0f, 92.0f, 62.0f
 #define CTRL_PICKUP              330.0f, 300.0f, 170.0f, 64.0f   /* below-left of the crosshair (M17) */
 #define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f

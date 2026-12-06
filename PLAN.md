@@ -91,7 +91,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | Simulation | Fixed 60 Hz plus render interpolation | 30 Hz + interpolation (saves < 0.3 ms per frame, adds ~17 ms latency) |
 | Memory | One arena (mmap'd at init, 24 MB reserve) plus fixed pools. Debug builds count calls via `--wrap=malloc`. | Heap (fragmentation; zero-malloc can't be verified) |
 | Asset files | `map.bin` (locked, checksummed) + `props.bin` (meshes + textures) | Embedded arrays (no validation); one file (prop changes would break the map lock) |
-| Font | M2 (done): own 5×7 glyph table (ASCII 32–126, lowercase drawn as uppercase), expanded at GL init into a 128×64 LA88 atlas with a white cell (dev exception). M18: baked 16 px font with lowercase in props.bin. | Third-party font data (licensing); system-font rasterising (licensing) |
+| Font | M2 (done): own 5×7 glyph table (ASCII 32–126, lowercase drawn as uppercase), expanded at GL init into a 128×64 LA88 atlas with a white cell (dev exception). M18 (done): own stroke font with lowercase + the 5×7 atlas baked into **ui.bin** (kept out of props.bin so the map lock is untouched). | Third-party font data (licensing); system-font rasterising (licensing) |
 | Map residency | mmap the uncompressed asset → upload VBO/IBO → copy CPU sections (~0.8 MB) → close | Per-chunk streaming (geometry is only ~5 MB; streaming risks hitches) |
 | Colliders | AABB + vertical cylinders; buildings rotate only in 90° steps | Oriented boxes / mesh colliders |
 
@@ -677,4 +677,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M15 | **done; VC3 awaits the user** | soldier 852 / 268 / 114 tris (3 LODs, 16 rigid parts) in actors.bin; keyframed walk/run + idle, jump/fall, land, crouch, aim; 7 soldiers 57.4 FPS, 0 missed, pose+bones+draw 0.18–0.30 ms (≤ 0.8) | `M15: soldier model, 3 LODs, keyframed animation, gear (VC3)` |
 | M16 | **done** | 150 baked loot points (116 indoor / 10 compound / 24 outdoor), map v7 re-locked (user approved); 20 item types rolled per match (~190 items with ammo beside weapons); 100 items on screen 57.4 FPS, loot CPU 0.04 ms | `M16: item tables, baked loot points, per-match roll, loot on the ground` |
 | M17 | **done** | PICK UP prompt (nearest item, in front first), 2 weapon slots (tap = in hand / put away, hold = drop), armour and backpack auto-equip with swap-drop, ammo/meds by capacity (partial pickups); 9/9 inventory self-tests; pickup + inventory 0.02 ms, 0 allocations | `M17: pickup, inventory, capacity, equip/drop/swap, prompt` |
-| M18–M32 | pending | | |
+| M18 | **done** | own HUD font (stroke font, upper + lower case, baked outline) + UI atlas in new ui.bin; HUD v1: compass, alive/timer, health bar, weapon + ammo, gear levels; 188 quads / 376 tris in the shared UI draw, HUD + controls 0.11 ms | `M18: HUD v1 + baked HUD font (ui.bin)` |
+| M19–M32 | pending | | |

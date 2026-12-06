@@ -27,6 +27,7 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/ui/batch.c \
                     ../src/ui/debug_overlay.c \
                     ../src/ui/controls.c \
+                    ../src/ui/hud.c \
                     ../src/test/m4_scene.c \
                     ../src/test/m4_bench.c \
                     ../src/world/map.c \

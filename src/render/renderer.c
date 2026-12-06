@@ -7,7 +7,9 @@
 #include "platform/log.h"
 #include "propsfile.h"
 #include "render/shaders.h"
+#include "uifile.h"
 #include "ui/font.h"
+#include "world/map.h"
 
 static GLuint create_font_texture(void)
 {
@@ -30,7 +32,45 @@ static GLuint create_font_texture(void)
     return tex;
 }
 
-int renderer_gl_init(Renderer *r, const GlCaps *caps)
+/* M18: the UI atlas + HUD font baked in ui.bin (no texture generated at runtime).
+ * Returns the texture, or 0 if the asset is missing or bad. */
+static GLuint load_ui_texture(Batch *b, AAssetManager *am)
+{
+    AAsset *a = am ? AAssetManager_open(am, "ui.bin", AASSET_MODE_BUFFER) : NULL;
+    if (!a) { LOGE("ui: ui.bin not found (built-in font only)"); return 0; }
+    const uint8_t *d = (const uint8_t *)AAsset_getBuffer(a);
+    const uint32_t len = (uint32_t)AAsset_getLength(a);
+    const char *err = container_validate(d, len, UIFILE_MAGIC, UIFILE_VERSION);
+    uint32_t ao = 0, as = 0, ac = 0, ast = 0, go = 0, gs = 0, gc = 0, gst = 0;
+    if (!err && (!container_find_section(d, UISEC_ATLAS, &ao, &as, &ac, &ast) ||
+                 as != UI_ATLAS_SIZE * UI_ATLAS_SIZE * 2u)) err = "atlas section bad";
+    if (!err && (!container_find_section(d, UISEC_GLYPHS, &go, &gs, &gc, &gst) || gc != UI_GLYPH_COUNT ||
+                 gst != UI_GLYPH_SIZE || gs < UI_GLYPH_COUNT * UI_GLYPH_SIZE)) err = "glyph section bad";
+    if (err) { LOGE("ui: %s", err); AAsset_close(a); return 0; }
+    for (int i = 0; i < UI_GLYPH_COUNT; ++i) {
+        const uint8_t *g = d + go + (uint32_t)i * UI_GLYPH_SIZE;
+        b->hud[i][0] = g[UGL_X]; b->hud[i][1] = g[UGL_Y]; b->hud[i][2] = g[UGL_W]; b->hud[i][3] = g[UGL_H];
+        b->hud[i][4] = (int8_t)g[UGL_XOFF]; b->hud[i][5] = (int8_t)g[UGL_YOFF]; b->hud[i][6] = g[UGL_ADV];
+    }
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE_ALPHA, UI_ATLAS_SIZE, UI_ATLAS_SIZE, 0, GL_LUMINANCE_ALPHA,
+                 GL_UNSIGNED_BYTE, d + ao);
+    /* Linear: the HUD font is scaled; the dev font stays crisp at integer scales on texel edges. */
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    AAsset_close(a);
+    b->hud_ready = 1;
+    LOGI("ui: ui.bin atlas %ux%u + HUD font (%d glyphs)", UI_ATLAS_SIZE, UI_ATLAS_SIZE, UI_GLYPH_COUNT);
+    return tex;
+}
+
+int renderer_gl_init(Renderer *r, const GlCaps *caps, AAssetManager *am)
 {
     (void)caps;
     const int64_t t0 = clock_now_ns();
@@ -38,11 +78,13 @@ int renderer_gl_init(Renderer *r, const GlCaps *caps)
 
     r->prog_ui = gl_build_program("ui", k_ui_vs, k_ui_fs);
     if (!r->prog_ui) return 0;
-    r->tex_ui = create_font_texture();
-
     float wu, wv;
-    font_white_texel(&wu, &wv);
-    if (!batch_gl_init(&r->batch, r->prog_ui, r->tex_ui, FONT_TEX_W, FONT_TEX_H, wu, wv)) return 0;
+    font_white_texel(&wu, &wv);                       /* same texel in ui.bin's top-left 128 x 128 */
+    r->batch.hud_ready = 0;
+    r->tex_ui = load_ui_texture(&r->batch, am);
+    const int tw = r->tex_ui ? (int)UI_ATLAS_SIZE : FONT_TEX_W, th = r->tex_ui ? (int)UI_ATLAS_SIZE : FONT_TEX_H;
+    if (!r->tex_ui) r->tex_ui = create_font_texture();   /* fallback: built-in 5x7 font only */
+    if (!batch_gl_init(&r->batch, r->prog_ui, r->tex_ui, tw, th, wu, wv)) return 0;
 #if SR_DEV_TOOLS
     const int64_t t_m4 = clock_now_ns();
     if (!m4_scene_gl_init(&r->m4, caps)) LOGE("m4 scene init failed");
