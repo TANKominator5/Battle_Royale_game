@@ -52,6 +52,8 @@
 #include "render/frame.h"
 #include "render/fog.h"
 #include "render/renderer.h"
+#include "audio/audio.h"
+#include "soundsfile.h"
 #include "ui/controls.h"
 #include "ui/hud.h"
 #include "ui/inventory_ui.h"
@@ -115,6 +117,16 @@ typedef struct App {
     Bots       bots;                /* M24 */
     uint32_t   bot_shots_seen;      /* M25: bot shot events already turned into effects */
     int        god;                 /* dev: debug.sr.god 1 = bots cannot hurt the player */
+    /* M30 sound */
+    Audio     *audio;               /* NULL: no sound (FEATURE_AUDIO 0, no sounds.bin or no OpenSL ES) */
+    float      lis[3], lis_yaw;     /* listener: the camera, facing the view */
+    uint32_t   sfx_rng;
+    float      step_acc, bot_step_acc[BOT_MAX];
+    uint8_t    snd_reloading, snd_chute, snd_vault, snd_weapon;
+    int        snd_med;
+    float      snd_hp;
+    int64_t    sfx_cpu_ns;
+    uint32_t   sfx_frames;
     /* M29 lifecycle */
     int64_t    ctx_t0;              /* context rebuild started (0 = none pending its first frame) */
     int        ctx_rebuilds;
@@ -228,6 +240,8 @@ typedef struct App {
 static App g_app;   /* reset with memset at every android_main entry */
 
 static void app_context_rebuild(App *a, const char *why);
+static float sfx_rand(App *a);
+static void sfx(App *a, int snd, float gain, float rate);
 #if SR_DEV_TOOLS
 static int app_soak_pilot(App *a);
 #endif
@@ -375,6 +389,7 @@ SR_MAYBE_UNUSED static void app_set_pace(App *a, int mode)
 }
 
 static const float k_view_dist[VIEW_DIST_COUNT] = VIEW_DIST_OPTIONS;
+static const float k_sound_vol[SOUND_VOL_COUNT] = SOUND_VOL_OPTIONS;
 static const float k_look_sens[LOOK_SENS_COUNT] = LOOK_SENS_OPTIONS;
 
 /* M28: the quality level in use -> resolution, view distance, frame rate. */
@@ -395,6 +410,7 @@ static void app_apply_settings(App *a)
     a->look_sens = k_look_sens[s->sens];
     app_apply_level(a);
     quality_restart(&a->q, clock_now_ns());
+    audio_set_master(a->audio, k_sound_vol[s->sound]);
     LOGI("settings: auto quality %s, cap %s, %dx%d, %.0f m, look x%.2f, fps counter %s (%d quality levels)",
          s->auto_q ? "on" : "off", s->half ? "28" : "57", k_ladder[s->res][0], k_ladder[s->res][1],
          k_view_dist[s->dist], a->look_sens, s->show_fps ? "on" : "off", a->q.n);
@@ -419,6 +435,7 @@ static void app_settings_input(App *a)
     else if (controls_pressed(c, BTN_SET3)) s->dist = (uint8_t)((s->dist + 1) % VIEW_DIST_COUNT);
     else if (controls_pressed(c, BTN_SET4)) s->sens = (uint8_t)((s->sens + 1) % LOOK_SENS_COUNT);
     else if (controls_pressed(c, BTN_SET5)) s->show_fps ^= 1u;
+    else if (controls_pressed(c, BTN_SET6)) s->sound = (uint8_t)((s->sound + 1) % SOUND_VOL_COUNT);
     else changed = 0;
     if (changed) app_apply_settings(a);
     if (controls_pressed(c, BTN_SET_BACK)) app_close_settings(a);
@@ -446,6 +463,12 @@ static void app_settings_labels(App *a)
     sb_str(&sb, " %");
     sb_init(&sb, b[BTN_SET5].label, (int)sizeof b[BTN_SET5].label);
     sb_str(&sb, s->show_fps ? "ON" : "OFF");
+    {
+        static const char *const k_vol[SOUND_VOL_COUNT] = { "OFF", "LOW", "MEDIUM", "HIGH" };
+        sb_init(&sb, b[BTN_SET6].label, (int)sizeof b[BTN_SET6].label);
+        sb_str(&sb, k_vol[s->sound]);
+        b[BTN_SET6].active = s->sound > 0;
+    }
     b[BTN_SET0].active = s->auto_q;
     b[BTN_SET5].active = s->show_fps;
 }
@@ -557,6 +580,7 @@ static int app_can_pause(const App *a)
 static void app_start_flight(App *a)
 {
     const int64_t t0 = clock_now_ns();
+    audio_stop_all(a->audio);                              /* M30 */
     const uint32_t seed = (uint32_t)clock_now_ns() ^ 0x5EEDF00Du;
     app_new_match(a, seed);
     flight_start(&a->flight, &a->world, seed >> 3);
@@ -604,7 +628,7 @@ static void app_phase_buttons(App *a)
     a->controls.btn[BTN_RESTART].active = 1;
     a->controls.btn[BTN_SETTINGS].visible = (uint8_t)(a->match == MATCH_MENU && a->world.info.ok);
     a->controls.btn[BTN_SET_BACK].visible = 0;
-    for (int i = 0; i < 6; ++i) a->controls.btn[BTN_SET0 + i].visible = 0;
+    for (int i = 0; i < SET_COUNT; ++i) a->controls.btn[BTN_SET0 + i].visible = 0;
     a->controls.btn[BTN_HELI_JUMP].visible = (uint8_t)(a->match == MATCH_FLIGHT);
     a->controls.btn[BTN_PLAY].active = 1;                  /* gold: the one thing to press */
     a->controls.btn[BTN_HELI_JUMP].active = 1;
@@ -640,7 +664,7 @@ static void app_phase_buttons(App *a)
     if (a->settings_open) {                                /* M28: only the settings page */
         for (int i = 0; i < BTN_DEV_RES; ++i) a->controls.btn[i].visible = 0;
         a->controls.btn[BTN_SET_BACK].visible = 1;
-        for (int i = 0; i < 6; ++i) a->controls.btn[BTN_SET0 + i].visible = 1;
+        for (int i = 0; i < SET_COUNT; ++i) a->controls.btn[BTN_SET0 + i].visible = 1;
         app_settings_labels(a);
         a->controls.hide_stick = 1;
         a->inv_open = 0;
@@ -1108,6 +1132,11 @@ static void app_update_inventory(App *a, const Controls *c)
     if (controls_pressed(c, BTN_PICKUP) && li >= 0) {
         const int item = a->game.loot.items[li].item;
         const PickResult r = inv_pickup(v, &a->game.loot, li, pos, a->game.yaw_deg);
+        if (r == PICK_ALL || r == PICK_PART) {                                  /* M30 */
+            const int kind = k_items[item].kind;
+            if (kind == IK_HELMET || kind == IK_VEST || kind == IK_PACK) sfx(a, SND_GEAR, 0.6f, 1.0f);
+            else if (kind != IK_WEAPON) sfx(a, SND_PICKUP, 0.6f, 0.95f + 0.1f * sfx_rand(a));
+        }
 #if SR_DEV_TOOLS
         LOGI("pickup %s -> %s | slots %s / %s (hand %d) | helmet %d vest %d pack %d | load %.1f / %.0f", item_label(item),
              r == PICK_ALL ? "all" : (r == PICK_PART ? "part" : (r == PICK_FULL ? "bag full" : "none")),
@@ -1191,6 +1220,12 @@ static void app_update_input(App *a)
     app_dev_buttons(a);
 #endif
     const Controls *c = &a->controls;
+    {   /* M30: a soft click on menu buttons */
+        static const uint8_t k_ui[] = { BTN_PLAY, BTN_SETTINGS, BTN_SET_BACK, BTN_SET0, BTN_SET1, BTN_SET2, BTN_SET3, BTN_SET4,
+                                        BTN_SET5, BTN_SET6, BTN_RESUME, BTN_HOME, BTN_RESTART, BTN_PAUSE, BTN_BAG };
+        for (unsigned i = 0; i < sizeof k_ui; ++i)
+            if (controls_pressed(c, (ButtonId)k_ui[i])) { sfx(a, SND_UI, SFX_UI, 1.0f); break; }
+    }
     a->gin.move_x = c->stick.out_x;
     a->gin.move_y = c->stick.out_y;
     a->gin.sprint = c->stick.sprint_lock;
@@ -1245,7 +1280,10 @@ static void app_update_input(App *a)
         const Player *pl = &a->game.player;
         const int door = a->game.player_spawned && a->match == MATCH_GROUND ? door_nearest(&a->game, &a->world, pl->x, pl->y, pl->z) : -1;
         UiButton *ob = &a->controls.btn[BTN_OPEN];
-        if (controls_pressed(c, BTN_OPEN) && door >= 0) door_toggle(&a->game, &a->world, door);
+        if (controls_pressed(c, BTN_OPEN) && door >= 0) {
+            door_toggle(&a->game, &a->world, door);
+            sfx(a, SND_DOOR, 0.6f, 0.9f + 0.2f * sfx_rand(a));                  /* M30 */
+        }
         ob->visible = (uint8_t)(door >= 0);
         if (door >= 0) {
             const char *lbl = a->game.door_open[door] ? "CLOSE" : "OPEN";
@@ -1304,6 +1342,18 @@ static void app_log_perf(App *a, int64_t now)
          a->egl.width, a->egl.height, a->swap_interval, pacer_mode_str(a->pacer.mode),
          (a->pacer.mode == PACE_HALF && a->pacer.use_present_time && a->egl.presentation_time) ? "+pt" : "",
          a->load_ms, ns_to_ms(a->pacer.period_ns));
+#if SR_DEV_TOOLS && FEATURE_AUDIO
+    if (a->audio) {
+        AudioStats as;
+        audio_stats(a->audio, &as);
+        LOGP("audio: mix %.3f ms per frame (worst buffer %.3f), voices max %d, plays %u, dropped %u, callbacks %u | "
+             "game-side %.3f ms/frame",
+             as.mix_ms_per_frame, as.mix_ms_max, as.voices_max, as.plays, as.dropped, as.callbacks,
+             a->sfx_frames ? ns_to_ms(a->sfx_cpu_ns) / (float)a->sfx_frames : 0.0f);
+        a->sfx_cpu_ns = 0;
+        a->sfx_frames = 0;
+    }
+#endif
 #if SR_DEV_TOOLS
     if (a->gpu_n) {
         LOGP("gpu: frame work %.2f/%.2f ms (avg/max over %u frames, fence-timed)",
@@ -1336,6 +1386,127 @@ static float ground_below(const World *w, float x, float y, float z)
 }
 
 #define RAY_HIT_SOLDIER 9
+
+/* ---- M30 sound effects ------------------------------------------------------ */
+static float sfx_rand(App *a)                     /* 0..1 */
+{
+    a->sfx_rng = a->sfx_rng * 1664525u + 1013904223u;
+    return (float)(a->sfx_rng >> 8) * (1.0f / 16777216.0f);
+}
+
+static void sfx(App *a, int snd, float gain, float rate)
+{
+    audio_play(a->audio, snd, gain, gain, rate);
+}
+
+/* Positional: full level within ref_m, then 1/distance, fading out towards max_m; panned by the
+ * bearing from the camera's view direction. */
+static void sfx_at(App *a, int snd, const float p[3], float gain, float ref_m, float max_m, float rate)
+{
+    if (!a->audio) return;
+    const float dx = p[0] - a->lis[0], dy = p[1] - a->lis[1], dz = p[2] - a->lis[2];
+    const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (d >= max_m) return;
+    float g = gain * (d < ref_m ? 1.0f : ref_m / d);
+    const float edge = (max_m - d) / (0.25f * max_m);
+    if (edge < 1.0f) g *= edge;
+    const float yr = a->lis_yaw * 0.017453293f;
+    const float hd = sqrtf(dx * dx + dz * dz);
+    const float pan = hd > 0.5f ? 0.8f * (dx * cosf(yr) + dz * sinf(yr)) / hd : 0.0f;
+    audio_play(a->audio, snd, g * sqrtf(1.0f - pan), g * sqrtf(1.0f + pan), rate);
+}
+
+/* A gunshot heard at p: the gun's own report nearby, the distant one beyond SFX_SHOT_NEAR_M. */
+static void sfx_shot_at(App *a, int weapon, const float p[3])
+{
+    const float dx = p[0] - a->lis[0], dz = p[2] - a->lis[2];
+    const float d = sqrtf(dx * dx + dz * dz);
+    const float rate = 0.96f + 0.08f * sfx_rand(a);
+    if (d < SFX_SHOT_NEAR_M) {
+        sfx_at(a, SND_SHOT_VIPER + weapon, p, SFX_SHOT_BOT, SFX_SHOT_REF_M, SFX_SHOT_NEAR_M * 1.4f, rate);
+    } else {
+        static const uint8_t k_far[11] = { SND_FAR_LIGHT, SND_FAR_LIGHT, SND_FAR_LIGHT, SND_FAR_LIGHT, SND_FAR_MEDIUM,
+                                           SND_FAR_MEDIUM, SND_FAR_HEAVY, SND_FAR_HEAVY, SND_FAR_HEAVY, SND_FAR_HEAVY,
+                                           SND_FAR_HEAVY };
+        sfx_at(a, k_far[weapon < 11 ? weapon : 4], p, SFX_SHOT_BOT, SFX_SHOT_REF_M, SFX_SHOT_FAR_MAX_M, rate);
+    }
+}
+
+static void sfx_step_at(App *a, const float p[3], int indoors, float gain, int self)
+{
+    int snd;
+    if (indoors) snd = sfx_rand(a) < 0.5f ? SND_STEP_FLOOR1 : SND_STEP_FLOOR2;
+    else snd = SND_STEP_GRASS1 + (int)(sfx_rand(a) * 2.999f);
+    const float rate = 0.92f + 0.16f * sfx_rand(a);
+    if (self) sfx(a, snd, gain, rate);
+    else sfx_at(a, snd, p, gain, SFX_STEP_REF_M, SFX_STEP_MAX_M, rate);
+}
+
+/* Footsteps by distance walked: one step per stride (longer when running). */
+static int sfx_stride(float *acc, const Player *p, float sdt)
+{
+    if (!p->on_ground || p->vaulting) { *acc = 0.0f; return 0; }
+    const float dx = p->x - p->px, dz = p->z - p->pz;
+    const float dist = sqrtf(dx * dx + dz * dz);
+    if (dist > 2.0f) { *acc = 0.0f; return 0; }          /* teleported */
+    *acc += dist;
+    const float stride = dist / sdt > 4.6f ? SFX_STRIDE_RUN_M : SFX_STRIDE_WALK_M;
+    if (*acc < stride) return 0;
+    *acc -= stride;
+    if (*acc > stride) *acc = 0.0f;
+    return 1;
+}
+
+static int sfx_indoors(const App *a, const Player *p)
+{
+    return p->y > world_height(&a->world, p->x, p->z) + 0.25f;   /* on a floor, a roof or stairs */
+}
+
+/* Per frame: the listener, the looping channels (helicopter, wind, ambience) and weapon swaps. */
+static void app_sound_frame(App *a, const float cam[3])
+{
+    if (!a->audio) return;
+    const int64_t c0 = clock_thread_cpu_ns();
+    memcpy(a->lis, cam, sizeof a->lis);
+    a->lis_yaw = a->game.yaw_deg;
+    const int quiet = a->paused || a->settings_open;
+    float heli = 0.0f, hl = 0.0f, hr = 0.0f, wind = 0.0f, wrate = 1.0f, amb = 0.0f;
+    if (!quiet && a->match == MATCH_FLIGHT) {
+        hl = hr = heli = SFX_HELI_CABIN;
+    } else if (!quiet && (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->match_t < 90.0f))) {
+        float hp[3];                                   /* the helicopter flies on after the jump */
+        flight_pos(&a->flight, 1.0f, hp);
+        const float dx = hp[0] - cam[0], dy = hp[1] - cam[1], dz = hp[2] - cam[2];
+        const float d = sqrtf(dx * dx + dy * dy + dz * dz);
+        heli = SFX_HELI_OUT * (d < SFX_HELI_REF_M ? 1.0f : SFX_HELI_REF_M / d);
+        if (heli < 0.01f) heli = 0.0f;
+        const float yr = a->lis_yaw * 0.017453293f, hd = sqrtf(dx * dx + dz * dz);
+        const float pan = hd > 0.5f ? 0.7f * (dx * cosf(yr) + dz * sinf(yr)) / hd : 0.0f;
+        hl = heli * sqrtf(1.0f - pan);
+        hr = heli * sqrtf(1.0f + pan);
+    }
+    if (!quiet && a->match == MATCH_DROP) {
+        if (a->descent.chute) { wind = SFX_WIND_CHUTE; wrate = 0.85f; }
+        else {
+            const float v = sqrtf(a->descent.vh * a->descent.vh + a->descent.vy * a->descent.vy);
+            const float k = v / 60.0f;
+            wind = SFX_WIND_FALL * (0.45f + 0.55f * (k > 1.0f ? 1.0f : k));
+            wrate = 1.0f + 0.25f * (k > 1.0f ? 1.0f : k);
+        }
+    }
+    if (!quiet && (a->match == MATCH_GROUND || a->match == MATCH_MENU)) amb = SFX_AMBIENT;
+    audio_loop(a->audio, AUDIO_LOOP_HELI, SND_HELI_LOOP, hl, hr, 1.0f);
+    audio_loop(a->audio, AUDIO_LOOP_WIND, SND_WIND_LOOP, wind, wind, wrate);
+    audio_loop(a->audio, AUDIO_LOOP_AMBIENT, SND_WIND_LOOP, amb, amb, 0.75f);
+    /* taking a gun in hand */
+    const int held = a->inv.active == INV_NO_SLOT ? ITEM_NONE : a->inv.weapon[a->inv.active];
+    if (held != a->snd_weapon && held != ITEM_NONE && a->match == MATCH_GROUND) sfx(a, SND_EQUIP_GUN, 0.5f, 1.0f);
+    a->snd_weapon = (uint8_t)held;
+    if (a->descent.chute && !a->snd_chute && a->match == MATCH_DROP) sfx(a, SND_CHUTE_OPEN, 0.9f, 1.0f);
+    a->snd_chute = (uint8_t)a->descent.chute;
+    a->sfx_cpu_ns += clock_thread_cpu_ns() - c0;
+    a->sfx_frames++;
+}
 
 /* M23: a shot against the soldiers in front of the first wall (dev dummies now; bots from M24). */
 static void app_shot_soldiers(App *a, const float o[3], const float d[3], float max_t, float to[3], int *kind)
@@ -1394,6 +1565,7 @@ static void app_health_step(App *a, float sdt)
 {
     Player *pl = &a->game.player;
     Health *h = &a->health;
+    if (pl->impact > 4.0f) sfx(a, SND_LAND, pl->impact > 9.0f ? 0.9f : 0.45f, 1.0f);   /* M30 */
     if (pl->impact > FALL_SAFE_MPS) {                    /* fall damage: no armour, no direction */
         h->hp -= (pl->impact - FALL_SAFE_MPS) * FALL_DMG_PER_MPS;
         if (h->hp <= 0.0f) a->fell = 1;
@@ -1407,10 +1579,15 @@ static void app_health_step(App *a, float sdt)
     }
     if (h->med && (a->gin.jump_pressed || a->controls.stick.sprint_lock)) health_cancel(h);
     health_step(h, &a->inv, sdt);
+    if (h->med && !a->snd_med) sfx(a, h->med == ITEM_HEALTHSHOT ? SND_SYRINGE : SND_BANDAGE, 0.6f, 1.0f);   /* M30 */
+    a->snd_med = h->med;
+    if (h->hp < a->snd_hp - 0.5f) sfx(a, SND_HURT, 0.85f, 0.95f + 0.1f * sfx_rand(a));
+    a->snd_hp = h->hp;
     if (a->hitmark_t > 0.0f) a->hitmark_t -= sdt;
     a->hp = h->hp;
     if (h->hp <= 0.0f && a->match == MATCH_GROUND) {     /* death */
         a->match = MATCH_DEAD;
+        sfx(a, SND_DEATH, 0.8f, 1.0f);
         a->dead_t = 0.0f;
         a->place = 1 + bots_alive(&a->bots);
         {
@@ -1425,6 +1602,7 @@ static void app_health_step(App *a, float sdt)
     } else if (a->match == MATCH_GROUND && (a->match_t >= MATCH_LEN_S ||
                                             (bots_alive(&a->bots) == 0 && a->bots.n > 0))) {
         a->result = a->match_t >= MATCH_LEN_S ? 2 : 1;   /* WINNER: every bot down; SURVIVED: alive at 10:00 */
+        sfx(a, SND_WIN, 0.7f, 1.0f);
         a->place = 1;
         a->match = MATCH_OVER;
         a->dead_t = 0.0f;
@@ -1451,7 +1629,15 @@ static void app_weapon_step(App *a, float sdt)
     wi.crouched = a->crouched;
     ShotOut so;
     weapon_step(&a->wctl, &a->inv, &wi, sdt, &a->game.pitch_deg, &a->game.yaw_deg, &so);
-    if (!so.fired) return;
+    const int in_hand = a->inv.active == INV_NO_SLOT ? ITEM_NONE : a->inv.weapon[a->inv.active];
+    if (a->wctl.reloading && !a->snd_reloading) sfx(a, SND_RELOAD, 0.6f, 1.0f);              /* M30 */
+    a->snd_reloading = a->wctl.reloading;
+    if (!so.fired) {
+        if (wi.fire_pressed && wi.can_fire && in_hand != ITEM_NONE && !a->wctl.reloading && a->inv.mag[a->inv.active] == 0)
+            sfx(a, SND_DRY, 0.6f, 1.0f);                 /* empty and nothing to reload */
+        return;
+    }
+    sfx(a, SND_SHOT_VIPER + item_weapon_index(in_hand), SFX_SHOT_SELF, 0.97f + 0.06f * sfx_rand(a));
     a->controls.stick.sprint_lock = 0;                   /* firing ends the sprint */
     const float yr = a->game.yaw_deg * 0.017453293f, pr = a->game.pitch_deg * 0.017453293f;
     const float fw[3] = { sinf(yr) * cosf(pr), sinf(pr), -cosf(yr) * cosf(pr) };
@@ -1481,6 +1667,9 @@ static void app_weapon_step(App *a, float sdt)
         else for (int i = 0; i < 3; ++i) to[i] = o[i] + d[i] * SHOT_RANGE_M;
         app_shot_soldiers(a, o, d, kind != RAY_HIT_NONE ? hit.t : SHOT_RANGE_M, to, &kind);
         const float *from = have_muzzle ? muzzle : o;
+        if (k == 0 && kind != RAY_HIT_NONE && kind != RAY_HIT_SOLDIER)                     /* M30: where it lands */
+            sfx_at(a, kind == RAY_HIT_TERRAIN ? SND_IMPACT_DIRT : SND_IMPACT_HARD, to, 0.55f, 4.0f, SFX_IMPACT_MAX_M,
+                   0.9f + 0.2f * sfx_rand(a));
         if (kind == RAY_HIT_SOLDIER) { if (k < 3) fx_shot(&a->rend.fx, from, to, 0, 0); }   /* no dust on a body */
         else if (k < 3) fx_shot(&a->rend.fx, from, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
         else if (kind != RAY_HIT_NONE) {                 /* extra pellets: puff only */
@@ -1490,6 +1679,8 @@ static void app_weapon_step(App *a, float sdt)
         }
     }
     fx_flash(&a->rend.fx);
+    if (a->hitmark_t == HITMARK_S)                       /* M30: set by this shot */
+        sfx(a, a->hitmark_kill ? SND_KILL : (a->hitmark_head ? SND_HEADSHOT : SND_HITMARK), 0.7f, 1.0f);
     health_cancel(&a->health);                           /* firing interrupts healing */
     {
         const float me[3] = { pl->x, pl->y, pl->z };
@@ -1869,12 +2060,19 @@ static void app_frame(App *a)
                     a->land_pos[0] = pl->x; a->land_pos[1] = pl->y; a->land_pos[2] = pl->z;
                     a->land_yaw = a->panim.body_yaw;
                     LOGI("match: landed at %.0f %.1f %.0f after %.1f s", pl->x, pl->y, pl->z, a->match_t);
+                    sfx(a, SND_LAND, 0.7f, 1.0f);
                 }
             } else if (a->match == MATCH_DEAD || a->match == MATCH_OVER) {
                 pl->px = pl->x; pl->py = pl->y; pl->pz = pl->z;
             } else {
                 a->gin.healing = (uint8_t)(a->health.med != 0);
                 player_step(pl, &a->world, &a->gin, sdt, a->game.yaw_deg);
+                if (sfx_stride(&a->step_acc, pl, sdt)) {                       /* M30 footsteps */
+                    const float me[3] = { pl->x, pl->y, pl->z };
+                    sfx_step_at(a, me, sfx_indoors(a, pl), SFX_STEP_SELF * (a->crouched ? 0.5f : 1.0f), 1);
+                }
+                if (pl->vaulting && !a->snd_vault) sfx(a, SND_GEAR, 0.35f, 1.15f);
+                a->snd_vault = pl->vaulting;
                 app_weapon_step(a, sdt);
                 app_health_step(a, sdt);
                 if (a->land_t < LAND_BLEND_S) {          /* tilt the view up while the camera comes in */
@@ -1920,6 +2118,17 @@ static void app_frame(App *a)
             bc.player_inv = &a->inv;
             bc.god = a->god;
             bots_step(&a->bots, &a->game, &a->world, a->match_t, (float)SIM_DT_NS / 1.0e9f, &bc);
+            if (a->audio && a->match != MATCH_FLIGHT) {   /* M30: footsteps of the bots nearby */
+                for (int i = 0; i < a->bots.n; ++i) {
+                    const Bot *b = &a->bots.b[i];
+                    const float dx = b->p.x - a->lis[0], dz = b->p.z - a->lis[2];
+                    if (!bot_active(b) || dx * dx + dz * dz > SFX_STEP_MAX_M * SFX_STEP_MAX_M) { a->bot_step_acc[i] = 0.0f; continue; }
+                    if (sfx_stride(&a->bot_step_acc[i], &b->p, (float)SIM_DT_NS / 1.0e9f)) {
+                        const float p[3] = { b->p.x, b->p.y, b->p.z };
+                        sfx_step_at(a, p, sfx_indoors(a, &b->p), SFX_STEP_BOT, 0);
+                    }
+                }
+            }
             a->hp = a->health.hp;
             a->bot_cpu_acc_ns += clock_thread_cpu_ns() - b0;
             a->bot_cpu_steps++;
@@ -2114,6 +2323,7 @@ static void app_frame(App *a)
             }
 #endif
         }
+        app_sound_frame(a, tv.cam);                         /* M30 */
         {   /* M25: tracers and puffs of the bots' shots near the camera */
             const uint32_t total = a->bots.shot_count;
             uint32_t k = a->bot_shots_seen;
@@ -2122,6 +2332,25 @@ static void app_frame(App *a)
                 const BotShot *e = &a->bots.shots[k % BOT_SHOTS];
                 const float dx = e->from[0] - tv.cam[0], dz = e->from[2] - tv.cam[2];
                 if (dx * dx + dz * dz < 250.0f * 250.0f) fx_shot(&a->rend.fx, e->from, e->to, e->hit, e->surface);
+                if (e->first && a->audio) {                 /* M30: the report, the crack of a near miss, the impact */
+                    sfx_shot_at(a, e->weapon, e->from);
+                    const float sx = e->to[0] - e->from[0], sy = e->to[1] - e->from[1], sz = e->to[2] - e->from[2];
+                    const float l2 = sx * sx + sy * sy + sz * sz;
+                    const float hx = a->game.player.x - e->from[0], hy = a->game.player.y + 1.5f - e->from[1],
+                                hz = a->game.player.z - e->from[2];
+                    float t = l2 > 1e-4f ? (hx * sx + hy * sy + hz * sz) / l2 : 0.0f;
+                    if (t > 0.0f && t < 1.0f && a->match == MATCH_GROUND) {
+                        const float cx = e->from[0] + sx * t, cy = e->from[1] + sy * t, cz = e->from[2] + sz * t;
+                        const float mx = cx - a->game.player.x, my = cy - a->game.player.y - 1.5f, mz = cz - a->game.player.z;
+                        const float miss = sqrtf(mx * mx + my * my + mz * mz);
+                        if (miss < SFX_WHIZ_M && t * sqrtf(l2) > 8.0f) {
+                            const float cp[3] = { cx, cy, cz };
+                            sfx_at(a, SND_WHIZ, cp, 0.8f, 2.0f, 30.0f, 0.9f + 0.2f * sfx_rand(a));
+                        }
+                    }
+                    if (e->hit) sfx_at(a, e->surface == 1 ? SND_IMPACT_DIRT : SND_IMPACT_HARD, e->to, 0.55f, 4.0f,
+                                       SFX_IMPACT_MAX_M, 0.9f + 0.2f * sfx_rand(a));
+                }
             }
             a->bot_shots_seen = total;
         }
@@ -2463,10 +2692,12 @@ static void on_app_cmd(struct android_app *android, int32_t cmd)
         break;
     case APP_CMD_RESUME:
         a->resumed = 1;
+        audio_set_active(a->audio, 1);                     /* M30 */
         app_reset_timing(a);
         break;
     case APP_CMD_PAUSE:
         a->resumed = 0;
+        audio_set_active(a->audio, 0);                     /* M30: silent in the background */
         app_release_touches(a);
         log_self_memory("pause");
         break;
@@ -2600,6 +2831,11 @@ void android_main(struct android_app *android)
         app_apply_settings(a);
     }
 
+    a->audio = audio_init(android->activity->assetManager);   /* M30 (NULL = silent) */
+    audio_set_master(a->audio, k_sound_vol[a->set.sound]);
+    a->sfx_rng = 0x50D5EEDu;
+    a->snd_hp = 100.0f;
+
     android->userData = a;
     android->onAppCmd = on_app_cmd;
     android->onInputEvent = on_input_event;
@@ -2648,6 +2884,8 @@ void android_main(struct android_app *android)
     /* No surface is current here (TERM_WINDOW released it), so GL objects are
      * not deleted one by one: destroying the context frees them all. */
     renderer_gl_lost(&a->rend);
+    audio_shutdown(a->audio);                             /* M30 */
+    a->audio = NULL;
     world_geometry_release(&a->world);
 #if FEATURE_PERF_OVERLAY
     memstat_close(&a->mem);

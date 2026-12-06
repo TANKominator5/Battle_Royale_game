@@ -49,7 +49,8 @@ LOCAL_SRC_FILES  := ../src/platform/main_android.c \
                     ../src/render/actors.c \
                     ../src/render/loot_markers.c \
                     ../src/render/fx.c \
-                    ../src/game/camera.c
+                    ../src/game/camera.c \
+                    ../src/audio/audio_sles.c
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/../src $(LOCAL_PATH)/../shared
 
 # Cortex-A7: NEON + VFPv4 verified in /proc/cpuinfo (docs/device/).
@@ -64,6 +65,12 @@ LOCAL_LDFLAGS := -Wl,--gc-sections -u ANativeActivity_onCreate
 LOCAL_LDLIBS  := -llog -landroid -lEGL -lGLESv2
 
 LOCAL_STATIC_LIBRARIES := android_native_app_glue
+
+ifeq ($(SR_AUDIO),0)
+  LOCAL_CFLAGS  += -DFEATURE_AUDIO=0
+else
+  LOCAL_LDLIBS  += -lOpenSLES
+endif
 
 ifeq ($(SR_RELEASE),1)
   LOCAL_CFLAGS  += -DSR_RELEASE=1 -flto

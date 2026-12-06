@@ -11,8 +11,8 @@
 #include "platform/log.h"
 
 #define SETTINGS_MAGIC   0x54535253u   /* "SRST" */
-#define SETTINGS_VERSION 1u
-#define SETTINGS_BYTES   12
+#define SETTINGS_VERSION 2u            /* v2 (M30): + sound volume; v1 files (12 bytes) still load */
+#define SETTINGS_BYTES   13
 
 void settings_default(Settings *s)
 {
@@ -22,6 +22,7 @@ void settings_default(Settings *s)
     s->dist = 0;
     s->sens = LOOK_SENS_DEFAULT;
     s->show_fps = 0;
+    s->sound = SOUND_VOL_DEFAULT;
 }
 
 static int path_of(char *out, int cap, const char *dir)
@@ -51,12 +52,14 @@ int settings_load(Settings *s, const char *dir)
     uint8_t b[SETTINGS_BYTES];
     const ssize_t got = read(fd, b, sizeof b);
     close(fd);
-    if (got != SETTINGS_BYTES) return 0;
-    const uint32_t magic = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
-    if (magic != SETTINGS_MAGIC || b[4] != SETTINGS_VERSION || b[11] != sum8(b, 11)) return 0;
+    const uint32_t magic = got >= 5 ? (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24 : 0;
+    if (magic != SETTINGS_MAGIC) return 0;
+    const int n = b[4] == 1 ? 12 : (b[4] == 2 ? 13 : 0);     /* v1: no sound byte */
+    if (!n || got != n || b[n - 1] != sum8(b, n - 1)) return 0;
     if (b[5] > 1 || b[6] > 1 || b[7] < SET_RES_FIRST || b[7] >= RES_LADDER_COUNT || b[8] >= VIEW_DIST_COUNT ||
-        b[9] >= LOOK_SENS_COUNT || b[10] > 1)
+        b[9] >= LOOK_SENS_COUNT || b[10] > 1 || (n == 13 && b[11] >= SOUND_VOL_COUNT))
         return 0;
+    if (n == 13) s->sound = b[11];
     s->auto_q = b[5];
     s->half = b[6];
     s->res = b[7];
@@ -72,8 +75,8 @@ int settings_save(const Settings *s, const char *dir)
     if (!dir || !path_of(path, (int)sizeof path, dir)) return 0;
     uint8_t b[SETTINGS_BYTES] = { (uint8_t)SETTINGS_MAGIC, (uint8_t)(SETTINGS_MAGIC >> 8), (uint8_t)(SETTINGS_MAGIC >> 16),
                                   (uint8_t)(SETTINGS_MAGIC >> 24), (uint8_t)SETTINGS_VERSION, s->auto_q, s->half, s->res,
-                                  s->dist, s->sens, s->show_fps, 0 };
-    b[11] = sum8(b, 11);
+                                  s->dist, s->sens, s->show_fps, s->sound, 0 };
+    b[12] = sum8(b, 12);
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd < 0 && errno == ENOENT) {             /* the data folder may not exist yet */
         mkdir(dir, 0700);

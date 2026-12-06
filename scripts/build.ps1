@@ -5,6 +5,7 @@
 # Output: build\survive-royale.apk
 param(
     [switch]$Release,
+    [switch]$NoAudio,                                # M30: FEATURE_AUDIO 0 (no OpenSL ES)
     [switch]$Clean,
     [int]$Jobs = 4
 )
@@ -20,6 +21,7 @@ $unaligned = Join-Path $build 'unaligned.apk'
 $aligned   = Join-Path $build 'aligned.apk'
 $final     = Join-Path $build $ApkName
 $typeName  = if ($Release) { 'release' } else { 'dev' }
+if ($NoAudio) { $typeName += '-noaudio' }             # a different stamp forces the full rebuild below
 
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
 New-Item -ItemType Directory -Force $build | Out-Null
@@ -47,6 +49,7 @@ $ndkArgs = @(
     "NDK_LIBS_OUT=$(& $fwd (Join-Path $apkDir 'lib'))",
     'NDK_DEBUG=0',
     ("SR_RELEASE=" + $(if ($Release) { '1' } else { '0' })),
+    ("SR_AUDIO=" + $(if ($NoAudio) { '0' } else { '1' })),
     "-j$Jobs"
 ) + $force
 Write-Host "== ndk-build ($typeName)"

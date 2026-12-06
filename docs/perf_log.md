@@ -808,3 +808,16 @@ Soak (`scripts\soak_test.ps1 -Minutes 31`, dev autopilot `debug.sr.soak 1`: PLAY
 - The first version of the interruption test measured the clock across its own resume step and flagged every case; the pause logs now carry the match clock and the test compares against them.
 - Shots: `M29_ctx_menu.png`, `M29_ctx_before.png`, `M29_ctx_after.png`, `M29_ctx_return.png`, `M29_soak.png`.
 
+## M30 — optional OpenSL ES audio (2026-12-06)
+
+| Gate | Target | Measured | Pass |
+|---|---|---|---|
+| CPU | ≤ 0.5 ms | town fight, 6 armed bots + the player, 16 voices busy (55 sounds/s): mixer (audio thread CPU) **0.19–0.29 ms per 17.4 ms of audio**, worst buffer 0.41–0.50; game side 0.004–0.010 ms/frame; 57.4 FPS. First version 0.31–0.39 ms (worst 0.62): the voice loop now runs without a bounds test and skips interpolation at rate 1 | ✅ |
+| Memory | +≤ 3 MB | same fight, `dumpsys meminfo` TOTAL: no-audio build 18.56 MB, audio build 19.79 MB = **+1.23 MB** (.so mmap +0.95 for the system audio libraries, .apk mmap +0.47 for the sounds played, native heap ≈ 0). First version +2.74–3.04 MB: validating sounds.bin touched all its pages; they are now released after the check (clean pages of the uncompressed APK, mapped back on first play) | ✅ |
+| On/off builds | both | `scriptsuild.ps1 -NoAudio` (FEATURE_AUDIO 0, no OpenSL ES linked) and the normal build, dev and release, both run; the build type stamp forces a full rebuild when the switch changes | ✅ |
+| Lifecycle | — | interruption test 16/16, two-finger test PASS; the AudioTrack is active in the game and paused (P) after home | ✅ |
+
+- Sounds are made by the baker (`--sounds-out assets/sounds.bin --sounds-wav previews/sounds`), mono 16-bit 22050 Hz, 31.7 s in all; WAV copies in `previews/sounds/` to listen to on the PC. Loops (helicopter, wind) are folded so the seam is inaudible (seam step ≤ the signal's 99th-percentile step).
+- Settings v2 (13 bytes) adds SOUND; v1 files still load (sound = HIGH). The settings page is now 3 × 3 (shot `M30_settings_high.png`).
+- Positional: 1/distance beyond a reference distance, panned by the bearing from the view; bot shots beyond 150 m use a distant report; a bot's bullet passing within 3 m of the player's head cracks by.
+

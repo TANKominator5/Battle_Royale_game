@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-m29"
+#define GAME_VERSION  "0.0.1-m30"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -25,6 +25,9 @@
 #endif
 #ifndef FEATURE_PERF_OVERLAY
 #define FEATURE_PERF_OVERLAY SR_DEV_TOOLS   /* on-screen perf overlay */
+#endif
+#ifndef FEATURE_AUDIO
+#define FEATURE_AUDIO 1                 /* M30: OpenSL ES sound effects (scripts\build.ps1 -NoAudio builds 0) */
 #endif
 
 /* ---- Memory: dynamic GPU buffers ---------------------------------------- */
@@ -325,9 +328,11 @@
 #define END_BUTTONS_AFTER_S      1.5f   /* M27: HOME / RESTART appear this long after the end */
 #define CTRL_SETTINGS            24.0f, 400.0f, 200.0f, 64.0f    /* M28: start screen + pause menu */
 #define CTRL_SET_BACK            16.0f, 16.0f, 150.0f, 64.0f
-#define SET_COL0_X               60.0f  /* M28 settings page: 2 columns x 3 rows of value buttons */
-#define SET_COL1_X               457.0f
-#define SET_BTN_W                337.0f
+#define SET_COUNT                7      /* M28 settings page (+ SOUND, M30): 3 columns x 3 rows of value buttons */
+#define SET_COLS                 3
+#define SET_COL0_X               40.0f
+#define SET_COL_DX               265.0f
+#define SET_BTN_W                245.0f
 #define SET_BTN_H                64.0f
 #define SET_ROW0_Y               120.0f
 #define SET_ROW_DY               120.0f
@@ -367,5 +372,32 @@
 #define M1_BAR_WIDTH_FRAC        0.04f  /* bounce margin (fraction of width) */
 #define M1_BAR_WIDTH_PX          6      /* drawn width in render pixels */
 #define M1_HORIZON_FRAC          0.45f  /* from the top */
+
+/* ---- Sound (M30) -------------------------------------------------------------- */
+#define AUDIO_FRAMES             512    /* per OpenSL buffer (23 ms at 22050 Hz), 2 queued */
+#define AUDIO_VOICES             16     /* one-shots mixed at once (the quietest is replaced) */
+#define SOUND_VOL_COUNT          4
+#define SOUND_VOL_OPTIONS        { 0.0f, 0.35f, 0.65f, 1.0f }   /* OFF, LOW, MEDIUM, HIGH */
+#define SOUND_VOL_DEFAULT        3
+#define SFX_SHOT_SELF            0.80f  /* own gun */
+#define SFX_SHOT_BOT             0.95f  /* a bot's gun at SFX_SHOT_REF_M */
+#define SFX_SHOT_REF_M           10.0f  /* full level within; 1/distance beyond */
+#define SFX_SHOT_NEAR_M          150.0f /* beyond: the distant report */
+#define SFX_SHOT_FAR_MAX_M       650.0f
+#define SFX_WHIZ_M               3.0f   /* a bot's bullet passing this close cracks by */
+#define SFX_IMPACT_MAX_M         45.0f
+#define SFX_STEP_SELF            0.28f
+#define SFX_STEP_BOT             0.70f
+#define SFX_STEP_REF_M           2.5f
+#define SFX_STEP_MAX_M           35.0f
+#define SFX_STRIDE_WALK_M        0.75f
+#define SFX_STRIDE_RUN_M         1.05f
+#define SFX_HELI_CABIN           0.55f  /* in the helicopter */
+#define SFX_HELI_OUT             0.90f  /* outside, at SFX_HELI_REF_M */
+#define SFX_HELI_REF_M           25.0f
+#define SFX_WIND_FALL            0.75f  /* freefall wind at full speed */
+#define SFX_WIND_CHUTE           0.30f
+#define SFX_AMBIENT              0.08f  /* soft outdoor wind on the ground and the start screen */
+#define SFX_UI                   0.45f
 
 #endif /* SR_CONFIG_H */

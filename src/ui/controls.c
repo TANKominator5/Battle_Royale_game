@@ -56,8 +56,8 @@ void controls_init(Controls *c, int show_dev)
     RECT(&c->btn[BTN_SETTINGS], "SETTINGS", CTRL_SETTINGS);
     RECT(&c->btn[BTN_SET_BACK], "BACK",     CTRL_SET_BACK);
     c->btn[BTN_SETTINGS].visible = c->btn[BTN_SET_BACK].visible = 0;
-    for (int i = 0; i < 6; ++i) {             /* value buttons of the settings page; labels set by the app */
-        set_rect(&c->btn[BTN_SET0 + i], "", (i % 2) ? SET_COL1_X : SET_COL0_X, SET_ROW0_Y + (float)(i / 2) * SET_ROW_DY,
+    for (int i = 0; i < SET_COUNT; ++i) {     /* value buttons of the settings page; labels set by the app */
+        set_rect(&c->btn[BTN_SET0 + i], "", SET_COL0_X + (float)(i % SET_COLS) * SET_COL_DX, SET_ROW0_Y + (float)(i / SET_COLS) * SET_ROW_DY,
                  SET_BTN_W, SET_BTN_H);
         c->btn[BTN_SET0 + i].visible = 0;
     }

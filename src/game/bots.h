@@ -80,7 +80,7 @@ typedef struct Bot {
     AnimState anim;
 } Bot;
 
-typedef struct BotShot { float from[3], to[3]; uint8_t hit, surface; } BotShot;
+typedef struct BotShot { float from[3], to[3]; uint8_t hit, surface, weapon, first; } BotShot;   /* weapon: index 0..10; first: the trigger pull (M30 sound) */
 
 /* What the bots need to know about the player (and may change: damage). */
 typedef struct BotCtx {

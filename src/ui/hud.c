@@ -409,15 +409,15 @@ void hud_menu(Batch *b, int32_t w, int32_t h)
 
 void hud_settings(Batch *b, int32_t w, int32_t h, int auto_q, const char *now_line)
 {
-    static const char *const k_names[6] = { "AUTO QUALITY", "FPS CAP", "RESOLUTION", "VIEW DISTANCE", "LOOK SENSITIVITY",
-                                            "SHOW FPS" };
+    static const char *const k_names[SET_COUNT] = { "AUTO QUALITY", "FPS CAP", "RESOLUTION", "VIEW DISTANCE",
+                                                     "LOOK SENSITIVITY", "SHOW FPS", "SOUND" };
     Px p;
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
     rect(b, &p, 0.0f, 0.0f, 854.0f, 480.0f, 0x0C100ED8u);
     text(b, &p, 190.0f, 30.0f, 28.0f, COL_TEXT, "SETTINGS");        /* right of BACK, clear of the dev row */
-    for (int i = 0; i < 6; ++i) {
-        const float x = (i % 2) ? SET_COL1_X : SET_COL0_X, y = SET_ROW0_Y + (float)(i / 2) * SET_ROW_DY;
+    for (int i = 0; i < SET_COUNT; ++i) {
+        const float x = SET_COL0_X + (float)(i % SET_COLS) * SET_COL_DX, y = SET_ROW0_Y + (float)(i / SET_COLS) * SET_ROW_DY;
         text(b, &p, x, y - 24.0f, 13.0f, COL_TEXT, k_names[i]);
     }
     text_centre(b, &p, 427.0f, 436.0f, 12.0f, 0xF2C14EFFu, now_line);

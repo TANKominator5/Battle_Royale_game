@@ -21,13 +21,15 @@ if ($Seed -eq '') {
 }
 $prevDir = Join-Path $RepoRoot 'previews'
 New-Item -ItemType Directory -Force $prevDir | Out-Null
+$sndDir = Join-Path $prevDir 'sounds'               # M30: every sound as a WAV to listen to
+New-Item -ItemType Directory -Force $sndDir | Out-Null
 $preview = Join-Path $prevDir ("seed_{0}.bmp" -f $Seed)
 $map = Join-Path $RepoRoot 'assets\map.bin'
 New-Item -ItemType Directory -Force (Split-Path $map) | Out-Null
 
 $args2 = @('--seed', $Seed, '--preview-out', $preview)
 if ($PreviewOnly) { $args2 = @('--seed', $Seed, '--preview', '--preview-out', $preview) }
-else { $args2 += @('--full', '--out', $map, '--props-out', (Join-Path $RepoRoot 'assets\props.bin'), '--actors-out', (Join-Path $RepoRoot 'assets\actors.bin'), '--ui-out', (Join-Path $RepoRoot 'assets\ui.bin'), '--sights-out', (Join-Path $RepoRoot 'assets\sights.bin')) }
+else { $args2 += @('--full', '--out', $map, '--props-out', (Join-Path $RepoRoot 'assets\props.bin'), '--actors-out', (Join-Path $RepoRoot 'assets\actors.bin'), '--ui-out', (Join-Path $RepoRoot 'assets\ui.bin'), '--sights-out', (Join-Path $RepoRoot 'assets\sights.bin'), '--sounds-out', (Join-Path $RepoRoot 'assets\sounds.bin'), '--sounds-wav', $sndDir) }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Tool $exe $args2
 Write-Host ("BAKE OK seed {0} in {1:N2} s" -f $Seed, $sw.Elapsed.TotalSeconds)

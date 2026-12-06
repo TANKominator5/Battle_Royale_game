@@ -1,6 +1,6 @@
 /*
  * Survive Royale - player settings (M28), kept in the app's private data
- * folder (settings.bin, 12 bytes; no permission needed). A missing or bad
+ * folder (settings.bin, 13 bytes since M30; no permission needed). A missing or bad
  * file means the defaults.
  */
 #ifndef SR_SETTINGS_H
@@ -15,6 +15,7 @@ typedef struct Settings {
     uint8_t dist;       /* view distance index (VIEW_DIST_OPTIONS) */
     uint8_t sens;       /* look sensitivity index (LOOK_SENS_OPTIONS) */
     uint8_t show_fps;   /* small FPS counter */
+    uint8_t sound;      /* M30: sound volume index (SOUND_VOL_OPTIONS) */
 } Settings;
 
 void settings_default(Settings *s);
