@@ -21,7 +21,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 | Q6 | **The last bot must fight the player** (section 7.4). The timer starts at Play. |
 | Q7 | The map is **exactly 1000 m × 1000 m**, cut into 16×16 chunks of 62.5 m. |
 | Name | **Survive Royale**, package `com.surviveroyale.game`, log tag `SurviveRoyale`. |
-| Git | One commit per milestone (`M<n>: <title>`), pushed to `origin/main` (github.com/TANKominator5/Battle_Royale_game). |
+| Git | One commit per milestone (message style in AGENTS.md), pushed to `origin/main` (github.com/TANKominator5/Battle_Royale_game). |
 
 ---
 
@@ -663,7 +663,7 @@ A feature that breaks a budget is cut; the performance targets never are.
 | screenshots, scripted single taps/keys, lifecycle via keyevents | visual-checkpoint sign-off |
 | baker checks, audits, checksum reproducibility | seed pick, budget approvals, heat, real play |
 
-**Session protocol:** read AGENTS.md + PLAN.md → do one milestone → build, install, measure → log the gate → commit `M<n>: <title>` → push → list your phone tests.
+**Session protocol:** read AGENTS.md + PLAN.md → do one milestone → build, install, measure → log the gate → commit (style in AGENTS.md) → push → list your phone tests.
 
 ---
 

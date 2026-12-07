@@ -40,7 +40,7 @@ Record approvals in `docs/decisions.md` with the date.
 3. `scripts\build.ps1` → `scripts\install.ps1` → `scripts\run.ps1` → measure the gate (`scripts\perf.ps1`, PERF log, `scripts\shot.ps1` for visual checkpoints).
 4. Log gate numbers in `docs/perf_log.md` and update the PLAN.md status table.
 5. Bump `versionName` in `AndroidManifest.xml` and `GAME_VERSION` in `src/config.h` (`0.0.<n>-m<n>`).
-6. One commit `M<n>: <title>` (end the message with the Co-Authored-By trailer), then `git push origin main`.
+6. Commit, then `git push origin main`. Commit messages: one short subject line in the imperative mood, usually under 60 characters (e.g. "Improve pine tree shapes"). No body unless the change really needs it, then 1-2 plain sentences. No bullet lists, no "User request" logs, no milestone IDs. Never add a `Co-Authored-By: Claude` line or any other attribution trailer. Bring agent/worktree branches in by rebase + `git merge --ff-only` (or squash), never with a merge commit, and delete the branch afterwards.
 7. Tell the user exactly what to test on the phone.
 
 ## Toolchain (pinned in scripts/env.ps1)
