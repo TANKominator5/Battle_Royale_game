@@ -35,6 +35,7 @@
 #define B_(f)       { f, 1.6, 1.0, 2.4, OPEN_WINDOW }          /* window band (command centre) */
 #define GW_(f)      { f, 2.4, 1.0, 2.3, OPEN_WINDOW }          /* guard post: wide window */
 #define PS_(f)      { f, 1.6, 0.0, 2.4, OPEN_GAP }             /* passage into a joined building */
+#define R_(f)       { f, 3.6, 1.0, 2.6, OPEN_WINDOW }          /* ribbon window (HQ) */
 #define NOWALL_     { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } }
 
 const BType k_btypes[MAP_HOUSE_TYPES] = {
@@ -142,24 +143,25 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { W_(0.2), W_(0.5), W_(0.8) }, { W_(0.3), W_(0.7) }, { NONE_ }, { W_(0.3), W_(0.7) } } },
       1, 0.0, 0.0, 0.0, 13, 0.27,
       { 0xB4, 0xB0, 0xA6 }, { 0x56, 0x58, 0x58 }, 1, 1, 0, { 0, 0, 0 } },
-    /* 18 Command tower: 14 x 14 m, three storeys, helipad on the roof; joined to the hall (19) on its left wall. */
-    { "command tower", 14.0, 14.0, 3.6, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
-      { { 5, 3, 1, 2 }, { 5, 3, 1, 2 }, { 5, 3, 2, 2 } },
-      { { { B_(0.15), B_(0.32), D_(0.5), B_(0.68), B_(0.85) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
-        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
-        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { B_(0.3), B_(0.7) }, { B_(0.3), B_(0.7) } } },
-      1, 4.35, 1.2, 0.6, 14, 0.27,
-      { 0x96, 0x99, 0x95 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
-    /* 19 Command hall: 30 x 16 m, two storeys, sawtooth roof bays (props); the tower joins its right wall. */
-    { "command hall", 30.0, 16.0, 3.6, 2, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
-      { { 7, 5, 2, 1 }, { 7, 4, 2, 1 }, { 0, 0, 0, 0 } },
-      { { { B_(0.1), D_(0.22), B_(0.36), G_(0.5, 3.0, 3.0), B_(0.64), D_(0.78), B_(0.9) },
-          { B_(0.12), B_(0.31), D_(0.5), B_(0.69), B_(0.88) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
-        { { B_(0.07), B_(0.21), B_(0.36), B_(0.5), B_(0.64), B_(0.79), B_(0.93) },
-          { B_(0.15), B_(0.38), B_(0.62), B_(0.85) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
-        NOWALL_ },
-      1, -14.75, 1.2, 0.6, 14, 0.27,
-      { 0xA6, 0xA7, 0xA1 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 18 HQ tower: 16 x 16 m, five 3.5 m storeys, wide ribbon windows, stairs up to a roof with a helipad.
+     * The wings join both side walls on the two lower storeys (passages at f 0.1875 right, 0.8125 left). */
+    { "hq tower", 16.0, 16.0, 3.5, 5, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 }, { 3, 2, 2, 2 }, { 3, 2, 2, 2 }, { 3, 2, 2, 2 } },
+      { { { R_(0.18), G_(0.5, 2.6, 2.7), R_(0.82) }, { R_(0.3), R_(0.7) }, { PS_(0.8125) }, { PS_(0.1875) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { PS_(0.8125) }, { PS_(0.1875) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } } },
+      1, 3.0, 1.2, 7.0, 13, 0.28,
+      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 19 HQ wing (west, joined on its left wall) and 22 (east, joined on its right wall): 24 x 10 m, two storeys,
+     * reached from the tower on both storeys (no stairs of their own). */
+    { "hq wing W", 24.0, 10.0, 3.5, 2, ROOF_FLAT, MAT_CONCRETE, 0, 0.0,
+      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 } },
+      { { { R_(0.2), D_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { PS_(0.7) }, { R_(0.5) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { PS_(0.7) }, { R_(0.5) } } },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
     /* 20 Barracks: 22 x 8 m, one storey, long row of windows, green roof. */
     { "barracks", 22.0, 8.0, 3.2, 1, ROOF_GABLE_X, MAT_CONCRETE, 0, 0.0,
       { { 7, 6, 1, 1 }, { 0, 0, 0, 0 } },
@@ -174,6 +176,12 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { { GW_(0.5) }, { D_(0.5) }, { GW_(0.5) }, { GW_(0.5) } }, NOWALL_, NOWALL_ },
       0, 0.0, 0.0, 0.0, 0, 0.0,
       { 0xD6, 0xD2, 0xC4 }, { 0x4E, 0x50, 0x52 }, 0, 1, 0, { 0, 0, 0 } },
+    { "hq wing E", 24.0, 10.0, 3.5, 2, ROOF_FLAT, MAT_CONCRETE, 0, 0.0,
+      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 } },
+      { { { R_(0.2), D_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { R_(0.5) }, { PS_(0.3) } },
+        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { R_(0.5) }, { PS_(0.3) } } },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
@@ -1139,8 +1147,8 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
     const double *roof_c = own_roof ? bt->roof_rgb : k_roof_rgb[h->roof_style];
     const double *in_c = bt->mat == MAT_WOOD ? wall_c : inner_c;
     /* Per-storey facade colour: darker base storey, lighthouse stripes; trim bands lighter or darker than the wall. */
-    double storey_c[3][3], trim_c[3];
-    for (int s = 0; s < 3; ++s)
+    double storey_c[5][3], trim_c[3];
+    for (int s = 0; s < 5; ++s)
         for (int c = 0; c < 3; ++c) {
             double v = wall_c[c];
             if (bt->stripe && (s & 1)) v = bt->stripe_rgb[c];

@@ -59,13 +59,13 @@ static struct {
 /* Landmark prefab keywords and their argument counts (min, max). */
 enum { PF_PLINTH, PF_CYL, PF_TANK, PF_SILO, PF_CHIMNEY, PF_HELIPAD, PF_ROOFPAD, PF_SAWTOOTH, PF_LANTERN, PF_MAST,
        PF_EXCAVATOR, PF_TRUCK, PF_CRANE, PF_CONTAINER, PF_CRATES, PF_SANDBAGS, PF_DRUMS, PF_BOAT, PF_BARRIER,
-       PF_RUIN, PF_RUINTOWER, PF_GRAVEL, PF_CONVEYOR, PF_QUAY, PF_PIPES, PF_COUNT };
+       PF_RUIN, PF_RUINTOWER, PF_GRAVEL, PF_CONVEYOR, PF_QUAY, PF_PIPES, PF_CANOPY, PF_PILLAR, PF_COUNT };
 static const struct { const char *name; int lo, hi; } k_pre[PF_COUNT] = {
     { "plinth", 5, 5 }, { "cyl", 10, 11 }, { "tank", 4, 4 }, { "silo", 4, 4 }, { "chimney", 4, 4 }, { "helipad", 3, 3 },
     { "roofpad", 4, 4 }, { "sawtooth", 7, 7 }, { "lantern", 1, 1 }, { "mast", 4, 4 }, { "excavator", 3, 3 },
     { "truck", 6, 6 }, { "crane", 3, 3 }, { "container", 6, 7 }, { "crates", 3, 3 }, { "sandbags", 4, 4 },
     { "drums", 3, 3 }, { "boat", 7, 7 }, { "barrier", 4, 4 }, { "ruin", 6, 6 }, { "ruintower", 4, 4 },
-    { "gravel", 4, 4 }, { "conveyor", 5, 5 }, { "quay", 4, 4 }, { "pipes", 5, 5 },
+    { "gravel", 4, 4 }, { "conveyor", 5, 5 }, { "quay", 4, 4 }, { "pipes", 5, 5 }, { "canopy", 5, 5 }, { "pillar", 1, 1 },
 };
 
 /* ---- Parsing ------------------------------------------------------------------- */
@@ -631,14 +631,47 @@ static void landmarks(Map *m)
     for (int k = 0; k < D.npre; ++k) {
         const double *v = D.pre[k].v;
         switch (D.pre[k].kind) {
-        case PF_PLINTH: {                    /* X0 Z0 X1 Z1 HOUSE#: two concrete steps up to that building's floor */
+        case PF_PLINTH: {                    /* X0 Z0 X1 Z1 HOUSE#: a podium with steps all round up to that building's floor */
             const House *h = layout_house(m, v[4]);
             if (!h) break;
             double lo, hi;
-            ground_span(m, v[0] - 1.0, v[1] - 1.0, v[2] + 1.0, v[3] + 1.0, &lo, &hi);
-            const double y = h->y, mid = lo + 0.5 * (y - lo);
-            deco(m, v[0] - 1.0, v[1] - 1.0, v[2] + 1.0, v[3] + 1.0, lo - 0.4, mid, RGB_(0x8E8C86), FLOOR_, 0);
-            deco(m, v[0], v[1], v[2], v[3], lo - 0.4, y, RGB_(0xA4A29A), FLOOR_, 0);
+            ground_span(m, v[0] - 2.0, v[1] - 2.0, v[2] + 2.0, v[3] + 2.0, &lo, &hi);
+            const double y = h->y;
+            int n = (int)((y - lo) / 0.3 + 0.999);
+            if (n < 1) n = 1;
+            if (n > 6) n = 6;
+            for (int i = 0; i < n; ++i) {                /* outermost (lowest) step first, 0.55 m treads */
+                const double grow = 0.55 * (n - 1 - i), top = i == n - 1 ? y : lo + (y - lo) * (i + 1) / n;
+                deco(m, v[0] - grow, v[1] - grow, v[2] + grow, v[3] + grow, lo - 0.4, top, i == n - 1 ? RGB_(0xA8A69E) : RGB_(0x929088), FLOOR_, 0);
+            }
+            break;
+        }
+        case PF_CANOPY: {                    /* X0 Z0 X1 Z1 HOUSE#: entrance canopy 3 m above that building's floor, two columns */
+            const House *h = layout_house(m, v[4]);
+            if (!h) break;
+            const double y = h->y + 3.0;
+            deco(m, v[0], v[1], v[2], v[3], y, y + 0.3, RGB_(0xD8D6CE), SOLID_, 0);
+            /* columns at the corners away from the building */
+            const double cx = 0.5 * (v[0] + v[2]), cz = 0.5 * (v[1] + v[3]);
+            const int along_x = fabs(cz - h->z) > fabs(cx - h->x);
+            for (int q = 0; q < 2; ++q) {
+                double px, pz;
+                if (along_x) { px = q ? v[2] - 0.5 : v[0] + 0.5; pz = cz > h->z ? v[3] - 0.5 : v[1] + 0.5; }
+                else         { pz = q ? v[3] - 0.5 : v[1] + 0.5; px = cx > h->x ? v[2] - 0.5 : v[0] + 0.5; }
+                deco(m, px - 0.25, pz - 0.25, px + 0.25, pz + 0.25, h->y - 0.3, y, RGB_(0x5C5E60), SOLID_, 0);
+            }
+            break;
+        }
+        case PF_PILLAR: {                    /* HOUSE#: dark corner pillars from the ground to above the parapet */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double hx, hz;
+            house_half(h, 0, &hx, &hz);
+            const double y1 = h->y + house_top(h) + 1.0;
+            for (int q = 0; q < 4; ++q) {
+                const double px = h->x + ((q & 1) ? hx : -hx), pz = h->z + ((q & 2) ? hz : -hz);
+                deco(m, px - 0.45, pz - 0.45, px + 0.45, pz + 0.45, h->y - 0.4, y1, RGB_(0x6E7072), SOLID_, 0);
+            }
             break;
         }
         case PF_CYL: {                       /* X Z R0 R1 Y0 Y1 R G B SOLID [NSEG] */

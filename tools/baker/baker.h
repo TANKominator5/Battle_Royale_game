@@ -108,10 +108,10 @@ typedef struct OpenDef { double f, width, v0, v1; int kind; } OpenDef;   /* cent
 typedef struct BType {
     const char *name;
     double   w, d, h;              /* footprint (w along the front, local x), storey height */
-    int      storeys, roof, mat, stairs;          /* storeys 1..3; stairs: switchback flights up every storey */
+    int      storeys, roof, mat, stairs;          /* storeys 1..5; stairs: switchback flights up every storey */
     double   partition_x;          /* interior wall along z at this local x (0 = none) */
-    int      nopen[3][4];          /* [storey][front, back, left, right] */
-    OpenDef  open[3][4][8];        /* up to 8 doors / windows per wall (grand hotel) */
+    int      nopen[5][4];          /* [storey][front, back, left, right] */
+    OpenDef  open[5][4][8];        /* up to 8 doors / windows per wall (grand hotel) */
     int      roof_access;          /* a last flight up through a hatch onto the flat roof */
     double   stair_x, stair_w;     /* first flight's left edge (local x) and width; 0 = along the left wall, STAIR_W */
     double   stair_z;              /* flights start this far in from the front wall (0 = 0.6 m) */

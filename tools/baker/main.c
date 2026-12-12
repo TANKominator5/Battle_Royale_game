@@ -131,7 +131,7 @@ int main(int argc, char **argv)
         {   /* design maps: any military building inside the compound counts as cover (bunker, tower, hangar, command, barracks, post) */
             const int t = g_map.houses[i].type;
             st.bunkers += t == 6 || (g_map.design && g_map.sites[g_map.houses[i].site].type == MAP_SITE_COMPOUND &&
-                                     (t == 7 || t == 14 || t == 18 || t == 19 || t == 20 || t == 21));
+                                     (t == 7 || t == 14 || t == 18 || t == 19 || t == 20 || t == 21 || t == 22));
         }
         st.towers += g_map.houses[i].type == 7;
     }

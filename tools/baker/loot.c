@@ -85,9 +85,9 @@ static int pick_category(uint64_t *rs)
 }
 
 /* 13 lighthouse, 14 hangar, 15 warehouse, 16 factory hall, 17 factory office, 18 command tower,
- * 19 command hall, 20 barracks, 21 guard post (milestone 2 landmarks). */
+ * 19 / 22 HQ wings, 18 HQ tower, 20 barracks, 21 guard post (milestone 2 landmarks). */
 static const int k_house_tier[MAP_HOUSE_TYPES] = { 1, 1, 2, 2, 1, 1, 3, 3, 2, 1, 2, 2, 2,
-                                                   2, 3, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+                                                   2, 3, 2, 2, 2, 3, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 
 int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st)
 {
