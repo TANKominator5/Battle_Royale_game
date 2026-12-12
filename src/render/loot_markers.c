@@ -343,16 +343,50 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
                 glEnableVertexAttribArray(ATTR_POS);
                 glEnableVertexAttribArray(ATTR_COLOR);
             }
-            const int full = detail && d <= d2;
-            const int first = full ? 0 : g->nd[c], count = full ? g->nd[c] : g->ns[c];
             glBindBuffer(GL_ARRAY_BUFFER, g->vbo[c]);
             glVertexAttribPointer(ATTR_POS, 3, GL_FLOAT, GL_FALSE, VSTRIDE, (const void *)0);
             glVertexAttribPointer(ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, VSTRIDE, (const void *)12);
-            glDrawElements(GL_TRIANGLES, count * IDX_PER_BOX, GL_UNSIGNED_SHORT,
-                           (const void *)(uintptr_t)((size_t)first * IDX_PER_BOX * 2u));
-            boxes += count;
-            g->last_ranges++;
-            rc->draws++;
+            if (!(detail && d <= d2)) {                   /* far cell: one plain box per item, one draw */
+                glDrawElements(GL_TRIANGLES, g->ns[c] * IDX_PER_BOX, GL_UNSIGNED_SHORT,
+                               (const void *)(uintptr_t)((size_t)g->nd[c] * IDX_PER_BOX * 2u));
+                boxes += g->ns[c];
+                g->last_ranges++;
+                rc->draws++;
+                continue;
+            }
+            /* Near cell: full models only for the items within LOOT_DETAIL_M of the camera (at most
+             * LOOT_DETAIL_MAX), plain boxes for the rest in runs (a big building's floors are not all near). */
+            int run_first = -1, run_n = 0, near = 0;
+            for (int i = 0; i <= l->n; ++i) {
+                int is_near = 0, sbox = -1;
+                if (i < l->n) {
+                    const LootItem *it = &l->items[i];
+                    if (!g->item_nbox[i] || cell_of(it->x, it->z) != c) continue;
+                    const float dx = it->x - cam[0], dy = it->y - cam[1], dz = it->z - cam[2];
+                    is_near = dx * dx + dy * dy + dz * dz <= d2 && near < LOOT_DETAIL_MAX;
+                    sbox = g->item_sbox[i];
+                }
+                if (run_n && (i == l->n || is_near || sbox != run_first + run_n)) {   /* flush the plain run */
+                    glDrawElements(GL_TRIANGLES, run_n * IDX_PER_BOX, GL_UNSIGNED_SHORT,
+                                   (const void *)(uintptr_t)((size_t)run_first * IDX_PER_BOX * 2u));
+                    boxes += run_n;
+                    g->last_ranges++;
+                    rc->draws++;
+                    run_n = 0;
+                }
+                if (i == l->n) break;
+                if (is_near) {
+                    glDrawElements(GL_TRIANGLES, g->item_nbox[i] * IDX_PER_BOX, GL_UNSIGNED_SHORT,
+                                   (const void *)(uintptr_t)((size_t)g->item_box[i] * IDX_PER_BOX * 2u));
+                    boxes += g->item_nbox[i];
+                    g->last_ranges++;
+                    rc->draws++;
+                    ++near;
+                } else {
+                    if (!run_n) run_first = sbox;
+                    ++run_n;
+                }
+            }
         }
     if (!bound) return;
     glDisableVertexAttribArray(ATTR_POS);

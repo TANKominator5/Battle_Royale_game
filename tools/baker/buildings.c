@@ -69,16 +69,31 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "cabin", 5.0, 6.0, 2.8, 1, ROOF_GABLE_X, MAT_WOOD, 0, 0.0,
       { { 1, 1, 1, 1 }, { 0, 0, 0, 0 } },
       { { { D_(0.5) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } }, { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
-    { "grand hotel", 24.0, 12.0, 3.4, 2, ROOF_FLAT, MAT_PLASTER, 1, 4.0,
-      { { 5, 5, 2, 2 }, { 5, 5, 2, 2 } },
-      { { { LW_(0.1), LW_(0.27), G_(0.5, 2.4, 2.8), LW_(0.73), LW_(0.9) }, { LW_(0.1), LW_(0.3), D_(0.5), LW_(0.7), LW_(0.9) },
+    /* Grand hotel: 36 m, three storeys, flat roof reached up a central grand staircase (two 2 m flights
+     * switching back), an arched entrance, and passages on every storey into the wings at both front corners. */
+    { "grand hotel", 36.0, 12.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 1, 0.0,
+      { { 7, 7, 2, 2 }, { 7, 8, 2, 2 }, { 7, 8, 2, 2 } },
+      { { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), G_(0.5, 2.6, 3.0), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
+          { LW_(0.07), LW_(0.2), LW_(0.33), D_(0.5), LW_(0.67), LW_(0.8), LW_(0.93) },
           { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
-        { { LW_(0.1), LW_(0.3), LW_(0.5), LW_(0.7), LW_(0.9) }, { LW_(0.1), LW_(0.3), LW_(0.5), LW_(0.7), LW_(0.9) },
-          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } } },
-    { "hotel wing", 14.0, 8.0, 3.4, 2, ROOF_FLAT, MAT_PLASTER, 1, 0.0,
-      { { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
-      { { { LW_(0.12), LW_(0.31), D_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { LW_(0.5) } },
-        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { LW_(0.5) } } } },
+        { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
+          { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
+          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
+        { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
+          { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
+          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } },
+      1, -2.0, 2.0, 2.6, 14, 0.3 },
+    /* Hotel wings: three storeys, joined to the hotel by a passage on every storey (11: on the left wall, 12: right). */
+    { "hotel wing L", 14.0, 8.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
+      { { 5, 4, 1, 1 }, { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
+      { { { LW_(0.12), LW_(0.31), D_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { G_(0.5, 1.6, 2.4) }, { D_(0.5) } },
+        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { G_(0.5, 1.6, 2.4) }, { LW_(0.5) } },
+        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { G_(0.5, 1.6, 2.4) }, { LW_(0.5) } } } },
+    { "hotel wing R", 14.0, 8.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
+      { { 5, 4, 1, 1 }, { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
+      { { { LW_(0.12), LW_(0.31), D_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { D_(0.5) }, { G_(0.5, 1.6, 2.4) } },
+        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { G_(0.5, 1.6, 2.4) } },
+        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { G_(0.5, 1.6, 2.4) } } } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
@@ -100,8 +115,8 @@ typedef struct WallSpec {
     double ax, az, bx, bz, nx, nz, len, t, vb, vt;
     int    partition;              /* both faces inside */
     int    n;
-    double u0[6], u1[6], v0[6], v1[6];
-    int    kind[6];
+    double u0[8], u1[8], v0[8], v1[8];
+    int    kind[8];
 } WallSpec;
 
 static double top_of(const BType *bt) { return bt->h * bt->storeys; }
@@ -147,9 +162,9 @@ static int partition_spec(const House *h, WallSpec *w)
 }
 
 /* Solid rectangles {u0, u1, v0, v1} of a wall with openings (sorted by u). */
-static int wall_solids(const WallSpec *w, double out[24][4])
+static int wall_solids(const WallSpec *w, double out[32][4])
 {
-    int n = 0, order[6] = { 0, 1, 2, 3, 4, 5 };
+    int n = 0, order[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
     for (int i = 0; i < w->n; ++i)
         for (int j = i + 1; j < w->n; ++j)
             if (w->u0[order[j]] < w->u0[order[i]]) { const int t = order[i]; order[i] = order[j]; order[j] = t; }
@@ -173,26 +188,57 @@ static void wall_pt(const WallSpec *w, double u, double v, double depth, double 
     out[2] = w->az + tz * u - w->nz * depth;
 }
 
-/* Stairs along the left inner wall, running towards +z. */
-static void stair_box(const House *h, double *x0, double *x1, double *z0, double *len)
+/* Stair flights: flight k climbs from storey k (to storey k+1, or to the roof).
+ * Flights alternate between two side-by-side lanes: lane 0 runs towards +z
+ * from z0, lane 1 back towards -z, so each flight starts where the previous
+ * one arrived (a switchback). Slab k has a hole over the lane of flight k-1. */
+typedef struct StairGeo { double x0, w, z0, len, run; int steps; } StairGeo;
+static void stair_geo(const House *h, StairGeo *g)
 {
-    *x0 = -h->w / 2 + HOUSE_WALL_T;
-    *x1 = *x0 + STAIR_W;
-    *z0 = -h->d / 2 + HOUSE_WALL_T + 0.6;
-    *len = STAIR_STEPS * STAIR_RUN;
+    const BType *bt = &k_btypes[h->type];
+    g->w = bt->stair_w > 0.0 ? bt->stair_w : STAIR_W;
+    g->x0 = bt->stair_w > 0.0 ? bt->stair_x : -h->w / 2 + HOUSE_WALL_T;
+    g->z0 = -h->d / 2 + HOUSE_WALL_T + (bt->stair_z > 0.0 ? bt->stair_z : 0.6);
+    g->steps = bt->stair_n > 0 ? bt->stair_n : STAIR_STEPS;
+    g->run = bt->stair_run > 0.0 ? bt->stair_run : STAIR_RUN;
+    g->len = g->steps * g->run;
+}
+static int flights(const BType *bt) { return bt->stairs ? bt->storeys - 1 + (bt->roof_access ? 1 : 0) : 0; }
+static void lane_rect(const StairGeo *g, int lane, double *x0, double *x1)
+{
+    *x0 = g->x0 + lane * g->w;
+    *x1 = *x0 + g->w;
 }
 
-/* Upper slab = interior minus the stair hole: up to 3 rects {x0, x1, z0, z1}. */
-static int slab_rects(const House *h, double out[3][4])
+/* Slab k (1 = first upper floor, storeys = the roof) minus its stair hole: up to 4 rects {x0, x1, z0, z1}. */
+static int slab_rects_k(const House *h, int k, double out[4][4])
 {
+    const BType *bt = &k_btypes[h->type];
     const double T = HOUSE_WALL_T, ix0 = -h->w / 2 + T, ix1 = h->w / 2 - T, iz0 = -h->d / 2 + T, iz1 = h->d / 2 - T;
-    double sx0, sx1, sz0, sl;
-    stair_box(h, &sx0, &sx1, &sz0, &sl);
+    if (k - 1 >= flights(bt)) { out[0][0] = ix0; out[0][1] = ix1; out[0][2] = iz0; out[0][3] = iz1; return 1; }
+    StairGeo g;
+    stair_geo(h, &g);
+    double hx0, hx1;
+    lane_rect(&g, (k - 1) & 1, &hx0, &hx1);
+    const double hz0 = g.z0, hz1 = g.z0 + g.len;
     int n = 0;
-    out[n][0] = sx1; out[n][1] = ix1; out[n][2] = iz0; out[n][3] = iz1; ++n;
-    out[n][0] = ix0; out[n][1] = sx1; out[n][2] = iz0; out[n][3] = sz0; ++n;
-    out[n][0] = ix0; out[n][1] = sx1; out[n][2] = sz0 + sl; out[n][3] = iz1; ++n;
+    if (hx0 > ix0 + 0.01) { out[n][0] = ix0; out[n][1] = hx0; out[n][2] = iz0; out[n][3] = iz1; ++n; }
+    if (hx1 < ix1 - 0.01) { out[n][0] = hx1; out[n][1] = ix1; out[n][2] = iz0; out[n][3] = iz1; ++n; }
+    if (hz0 > iz0 + 0.01) { out[n][0] = hx0; out[n][1] = hx1; out[n][2] = iz0; out[n][3] = hz0; ++n; }
+    if (hz1 < iz1 - 0.01) { out[n][0] = hx0; out[n][1] = hx1; out[n][2] = hz1; out[n][3] = iz1; ++n; }
     return n;
+}
+
+/* Step i of flight k: tread rect and its top height above the house floor. */
+static void stair_step(const House *h, const StairGeo *g, int k, int i, double *x0, double *x1, double *z0, double *z1,
+                       double *ybase, double *ytop)
+{
+    const BType *bt = &k_btypes[h->type];
+    lane_rect(g, k & 1, x0, x1);
+    if (k & 1) { *z1 = g->z0 + g->len - i * g->run; *z0 = *z1 - g->run; }
+    else       { *z0 = g->z0 + i * g->run; *z1 = *z0 + g->run; }
+    *ybase = k * bt->h;
+    *ytop = k * bt->h + (i + 1) * bt->h / g->steps;
 }
 
 /* ---- Placement --------------------------------------------------------------- */
@@ -275,12 +321,12 @@ int house_add_explicit(Map *m, int type, int site, double x, double z, int rot, 
     init_house(&h, type, site, x, z, rot, y, ustyle);
     set_waypoint(&h);
     double hx, hz;
-    house_half(&h, 1, &hx, &hz);
-    for (int i = 0; i < m->nhouses; ++i) {
+    house_half(&h, 0, &hx, &hz);
+    for (int i = 0; i < m->nhouses; ++i) {                   /* walls may touch (joined buildings), never cross */
         const House *o = &m->houses[i];
         double ohx, ohz;
-        house_half(o, 1, &ohx, &ohz);
-        if (rects_overlap(h.x, h.z, hx, hz, o->x, o->z, ohx, ohz, 1.0)) return 0;
+        house_half(o, 0, &ohx, &ohz);
+        if (rects_overlap(h.x, h.z, hx, hz, o->x, o->z, ohx, ohz, -0.01)) return 0;
     }
     m->houses[m->nhouses++] = h;
     return 1;
@@ -292,7 +338,7 @@ static void init_house(House *h, int type, int site, double x, double z, int rot
     h->type = type; h->site = site; h->x = x; h->z = z; h->rot = rot; h->y = y;
     h->w = k_btypes[type].w; h->d = k_btypes[type].d;
     const int s = (int)(ustyle * 16.0);
-    h->wall_style = (type == 8 || type == 10 || type == 11) ? 1 : s & 3;   /* resort: always the light cream plaster */
+    h->wall_style = (type == 8 || (type >= 10 && type <= 12)) ? 1 : s & 3;   /* resort: always the light cream plaster */
     h->roof_style = (s >> 2) & 3;
     h->var = 0.94 + 0.12 * (ustyle * 16.0 - (double)s);
 }
@@ -848,7 +894,7 @@ static void wall_rect(HEmit *e, const WallSpec *w, double u0, double u1, double 
 
 static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const double in_c[3], uint8_t det)
 {
-    double s[24][4];
+    double s[32][4];
     const int n = wall_solids(w, s);
     const double T = w->t;
     for (int i = 0; i < n; ++i) {
@@ -881,6 +927,22 @@ static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const 
     }
 }
 
+/* Flat roof surface (outer extents) minus the hatch over the last flight. */
+static int roof_rects(const House *h, double out[4][4])
+{
+    const BType *bt = &k_btypes[h->type];
+    double r[4][4];
+    const int n = slab_rects_k(h, bt->storeys, r);
+    const double T = HOUSE_WALL_T, W = h->w, D = h->d;
+    for (int i = 0; i < n; ++i) {                     /* stretch interior edges out to the outer walls */
+        out[i][0] = r[i][0] <= -W / 2 + T + 0.01 ? -W / 2 : r[i][0];
+        out[i][1] = r[i][1] >= W / 2 - T - 0.01 ? W / 2 : r[i][1];
+        out[i][2] = r[i][2] <= -D / 2 + T + 0.01 ? -D / 2 : r[i][2];
+        out[i][3] = r[i][3] >= D / 2 - T - 0.01 ? D / 2 : r[i][3];
+    }
+    return n;
+}
+
 static void emit_roof(HEmit *e, const BType *bt, int lod, const double wall_c[3], const double roof_c[3],
                       const double wood_c[3], uint8_t det)
 {
@@ -888,7 +950,9 @@ static void emit_roof(HEmit *e, const BType *bt, int lod, const double wall_c[3]
     const double W = h->w, D = h->d, TOP = top_of(bt);
     if (bt->roof == ROOF_FLAT) {
         const double rt = TOP + 0.15, pt = TOP + HOUSE_PARAPET, in = 0.2;
-        hquad(e, -W / 2, W / 2, -D / 2, D / 2, rt, 1, roof_c, 0, 50);
+        double r[4][4];
+        const int n = roof_rects(h, r);
+        for (int i = 0; i < n; ++i) hquad(e, r[i][0], r[i][1], r[i][2], r[i][3], rt, 1, roof_c, 0, 50);
         for (int k = 0; k < 4; ++k) {                        /* parapet: outer faces (+ inner at LOD0) */
             WallSpec w;
             wall_spec(h, 0, k, &w);
@@ -968,25 +1032,40 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
         WallSpec pw;
         if (partition_spec(h, &pw)) emit_wall(&e, &pw, wall_c, in_c, det);
         hquad(&e, ix0, ix1, iz0, iz1, 0.04, 1, floor_c, 1, 60);                 /* ground floor */
-        hquad(&e, ix0, ix1, iz0, iz1, TOP, 0, in_c, 1, 30);                     /* top ceiling */
-        if (bt->stairs) {
-            double r[3][4];
-            const int n = slab_rects(h, r);
+        {
+            double r[4][4];
+            const int n = slab_rects_k(h, bt->storeys, r);                       /* top ceiling (minus a roof hatch) */
+            for (int i = 0; i < n; ++i) hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], TOP, 0, in_c, 1, 30);
+        }
+        for (int k = 1; k < bt->storeys; ++k) {                                  /* upper floors */
+            double r[4][4];
+            const int n = slab_rects_k(h, k, r);
             for (int i = 0; i < n; ++i) {
-                hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], H, 1, floor_c, 1, 60);              /* upper floor */
-                hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], H - HOUSE_SLAB_T, 0, in_c, 1, 30);   /* its underside */
+                hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H, 1, floor_c, 1, 60);
+                hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H - HOUSE_SLAB_T, 0, in_c, 1, 30);
             }
-            double sx0, sx1, sz0, sl;
-            stair_box(h, &sx0, &sx1, &sz0, &sl);
-            const double rise = H / STAIR_STEPS;
-            for (int i = 0; i < STAIR_STEPS; ++i) {
-                const double z0 = sz0 + i * STAIR_RUN, z1 = z0 + STAIR_RUN, y0 = i * rise, y1 = (i + 1) * rise;
-                hquad(&e, sx0, sx1, z0, z1, y1, 1, wood, 1, 50);
-                const double riser[4][3] = { { sx0, y0, z0 }, { sx1, y0, z0 }, { sx1, y1, z0 }, { sx0, y1, z0 } };
-                quad(&e, riser, 0, 0, -1, wood, 1, 50);
+        }
+        if (bt->stairs) {
+            StairGeo g;
+            stair_geo(h, &g);
+            for (int k = 0; k < flights(bt); ++k) {
+                const double dir = (k & 1) ? 1.0 : -1.0;                       /* riser normal: towards the approach */
+                double x0 = 0, x1 = 0, z0 = 0, z1 = 0, yb = 0, yt = 0;
+                for (int i = 0; i < g.steps; ++i) {
+                    stair_step(h, &g, k, i, &x0, &x1, &z0, &z1, &yb, &yt);
+                    hquad(&e, x0, x1, z0, z1, yt, 1, wood, 1, 50);
+                    const double zr = (k & 1) ? z1 : z0, yr = yt - H / g.steps;
+                    const double riser[4][3] = { { x0, yr, zr }, { x1, yr, zr }, { x1, yt, zr }, { x0, yt, zr } };
+                    quad(&e, riser, 0, 0, dir, wood, 1, 50);
+                }
+                double lx0, lx1;
+                lane_rect(&g, k & 1, &lx0, &lx1);
+                const double sx = (k & 1) ? lx0 : lx1, base = k * H;      /* open side panel (the other side is the wall or the other lane) */
+                const double za = g.z0, zb = g.z0 + g.len;
+                const double side[4][3] = { { sx, base, za }, { sx, base, zb }, { sx, (k & 1) ? base + H / g.steps : base + H, zb },
+                                            { sx, (k & 1) ? base + H : base + H / g.steps, za } };
+                quad(&e, side, (k & 1) ? -1 : 1, 0, 0, wood, 1, 50);
             }
-            const double side[4][3] = { { sx1, 0, sz0 }, { sx1, 0, sz0 + sl }, { sx1, H, sz0 + sl }, { sx1, rise, sz0 } };
-            quad(&e, side, 1, 0, 0, wood, 1, 50);
         }
     } else {
         for (int k = 0; k < 4; ++k) {                    /* closed box + dark openings */
@@ -1048,7 +1127,7 @@ static int dir_code(double dx, double dz)
 
 static void wall_colliders(Bytes *coll, const House *h, int hi, const WallSpec *w, DoorRec *doors, int *ndoors)
 {
-    double s[24][4];
+    double s[32][4];
     const int n = wall_solids(w, s);
     const double tx = (w->bx - w->ax) / w->len, tz = (w->bz - w->az) / w->len;
     for (int j = 0; j < n; ++j) {
@@ -1116,24 +1195,40 @@ void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors)
         WallSpec pw;
         if (partition_spec(h, &pw)) wall_colliders(coll, h, hi, &pw, doors, ndoors);
         const double H = bt->h, TOP = top_of(bt);
-        if (bt->stairs) {
-            double r[3][4];
-            const int n = slab_rects(h, r);
+        for (int k = 1; k < bt->storeys; ++k) {
+            double r[4][4];
+            const int n = slab_rects_k(h, k, r);
             for (int i = 0; i < n; ++i)
-                local_box(coll, h, r[i][0], r[i][2], r[i][1], r[i][3], H - HOUSE_SLAB_T, H,
+                local_box(coll, h, r[i][0], r[i][2], r[i][1], r[i][3], k * H - HOUSE_SLAB_T, k * H,
                           MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_FLOOR, (uint16_t)hi);
-            double sx0, sx1, sz0, sl;
-            stair_box(h, &sx0, &sx1, &sz0, &sl);
-            for (int i = 0; i < STAIR_STEPS; ++i)
-                local_box(coll, h, sx0, sz0 + i * STAIR_RUN, sx1, sz0 + (i + 1) * STAIR_RUN, 0.0, (i + 1) * H / STAIR_STEPS,
-                          MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR, (uint16_t)hi);
+        }
+        if (bt->stairs) {
+            StairGeo g;
+            stair_geo(h, &g);
+            for (int k = 0; k < flights(bt); ++k)
+                for (int i = 0; i < g.steps; ++i) {
+                    double x0, x1, z0, z1, yb, yt;
+                    stair_step(h, &g, k, i, &x0, &x1, &z0, &z1, &yb, &yt);
+                    local_box(coll, h, x0, z0, x1, z1, yb, yt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR, (uint16_t)hi);
+                }
         }
         /* Roof: flat slab, or two stacked boxes under a gable (SHOT | CAMERA: also the camera's ceiling). */
         double hx, hz;
         house_half(h, 1, &hx, &hz);
         const double W = h->w, D = h->d;
         if (bt->roof == ROOF_FLAT) {
-            local_box(coll, h, -W / 2, -D / 2, W / 2, D / 2, TOP, TOP + 0.15, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+            double r[4][4];
+            const int n = roof_rects(h, r);
+            for (int i = 0; i < n; ++i)
+                local_box(coll, h, r[i][0], r[i][2], r[i][1], r[i][3], TOP, TOP + 0.15,
+                          (uint8_t)(MAP_COLL_SHOT | MAP_COLL_CAMERA | (bt->roof_access ? MAP_COLL_MOVE | MAP_COLL_FLOOR : 0)), (uint16_t)hi);
+            if (bt->roof_access) {                                   /* parapets: you cannot walk off the roof */
+                const double t = HOUSE_WALL_T, pt = TOP + HOUSE_PARAPET + 0.25;
+                local_box(coll, h, -W / 2, -D / 2, W / 2, -D / 2 + t, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+                local_box(coll, h, -W / 2, D / 2 - t, W / 2, D / 2, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+                local_box(coll, h, -W / 2, -D / 2, -W / 2 + t, D / 2, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+                local_box(coll, h, W / 2 - t, -D / 2, W / 2, D / 2, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+            }
         } else {
             const int along_x = bt->roof == ROOF_GABLE_X;
             const double span = along_x ? D : W, rise = HOUSE_RISE * span * 0.5;

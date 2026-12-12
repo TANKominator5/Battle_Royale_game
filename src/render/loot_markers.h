@@ -20,7 +20,8 @@
 #include "render/terrain.h"
 
 #define LOOT_DRAW_DIST_M  60.0f
-#define LOOT_DETAIL_M     8.0f           /* M31: cells this close draw the full models; farther cells one box per item */
+#define LOOT_DETAIL_M     8.0f           /* M31: items this close (in cells this close) draw the full models; the rest one box each */
+#define LOOT_DETAIL_MAX   8              /* at most this many full models per near cell */
 #define LOOT_CELLS        25             /* 40 m cells, one VBO each (M31) */
 #define LOOT_REBUILD_NS   700000         /* M31: per-frame time for rebuilding changed cells */
 

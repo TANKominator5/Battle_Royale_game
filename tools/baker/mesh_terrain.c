@@ -249,6 +249,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
     /* Props (design maps). */
     if (m->ndecos) {
         const uint32_t dt = decos_emit(m, cx, cz, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        if (getenv("BAKER_DEBUG") && dt > 300) fprintf(stderr, "decos chunk %d,%d lod %d tris %u\n", cx, cz, lod, dt);
         if (lod == 0) st->house_tris_lod0 += dt; else st->house_tris_lod1 += dt;
         t += dt;
     }
@@ -269,6 +270,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
         const House *hh = &m->houses[hi];
         if ((int)(hh->x / MAP_CHUNK_M) != cx || (int)(hh->z / MAP_CHUNK_M) != cz) continue;
         const uint32_t ht = house_emit(m, hh, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        if (getenv("BAKER_DEBUG") && ht > 700) fprintf(stderr, "house %d type %d lod %d tris %u\n", hi, hh->type, lod, ht);
         if (lod == 0) st->house_tris_lod0 += ht; else st->house_tris_lod1 += ht;
         t += ht;
     }
@@ -322,6 +324,7 @@ void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s)
             s->terrain_tris_lod0 += tris0;
             s->terrain_tris_lod1 += tris1;
             if (tris0 > s->chunk_tris_lod0_max) s->chunk_tris_lod0_max = tris0;
+            if (getenv("BAKER_DEBUG") && tris0 > 2200) fprintf(stderr, "chunk %d,%d lod0 %u lod1 %u\n", cx, cz, tris0, tris1);
             if (tris1 > s->chunk_tris_lod1_max) s->chunk_tris_lod1_max = tris1;
         }
 }

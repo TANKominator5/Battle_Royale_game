@@ -71,7 +71,7 @@ void log_long(const char *prefix, const char *text) { printf("%s %s\n", prefix, 
 static World s_world;
 static GameState s_game;
 static const char *k_type[MAP_HOUSE_TYPES] = { "cottage", "family", "two-storey", "flat", "barn", "shed", "bunker", "tower",
-                                               "lodge", "cabin", "hotel", "wing", "t12", "t13", "t14", "t15" };
+                                               "lodge", "cabin", "hotel", "wingL", "wingR", "t13", "t14", "t15" };
 
 static float ground_at(const World *w, float x, float y, float z)
 {
@@ -735,6 +735,23 @@ int main(int argc, char **argv)
     s_world.door_angle = s_game.door_angle;
     if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
     if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
+    if (!strcmp(mode, "path") && argc > 6) {             /* path X Z  YAW SECS  YAW SECS ...: chained walk, end state per leg */
+        Player p;
+        memset(&p, 0, sizeof p);
+        p.x = p.px = (float)atof(argv[3]); p.z = p.pz = (float)atof(argv[4]);
+        p.y = p.py = world_height(&s_world, p.x, p.z); p.on_ground = 1;
+        for (int a = 5; a + 1 < argc; a += 2) {
+            const float yaw = (float)atof(argv[a]), secs = (float)atof(argv[a + 1]);
+            GameInput in;
+            memset(&in, 0, sizeof in);
+            in.move_y = -1.0f;
+            int blk = 0;
+            for (int f = 0; f < (int)(secs * 60.0f); ++f) { player_step(&p, &s_world, &in, 1.0f / 60.0f, yaw); blk += p.blocked; }
+            for (int f = 0; f < 30; ++f) { memset(&in, 0, sizeof in); player_step(&p, &s_world, &in, 1.0f / 60.0f, yaw); }
+            printf("leg yaw %4.0f %4.1f s -> pos %7.2f %6.2f %7.2f ground %d blocked frames %d\n", yaw, secs, p.x, p.y, p.z, p.on_ground, blk);
+        }
+        return 0;
+    }
     if (!load_actors()) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
     run_sweep(s_verbose);
     return 0;

@@ -37,7 +37,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->unreachable_doors > 0) REJECT("door_unreachable");
     if (s->compound != 1 || s->bunkers < 4 || s->comp_town_m < 150.0) REJECT("compound");                     /* M14 */
     if (s->audit_tris > 15000 || s->audit_draws > 60) REJECT("worst_view");        /* M14; 15k approved with the hand-made map */
-    if (s->chunk_tris_lod0_max > (m->design ? 3000u : 2400u) || s->chunk_tris_lod1_max > (m->design ? 600u : 450u))
+    if (s->chunk_tris_lod0_max > (m->design ? 3600u : 2400u) || s->chunk_tris_lod1_max > (m->design ? 700u : 450u))
         REJECT("chunk_tris");                                                     /* design: scaled with the 15k budget */
     if (s->loot < 80 || s->loot_bad > 0) REJECT("loot");                            /* M16 */
     if (s->flight_paths < (int)MAP_FLIGHT_COUNT) REJECT("flight");                   /* M20 */

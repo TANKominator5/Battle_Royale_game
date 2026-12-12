@@ -152,6 +152,18 @@ void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats
                 }
             }
         }
+    if (getenv("AUDIT_AT")) {              /* dev: one view "x z yaw_deg [height]" with its breakdown */
+        double ax = 0, az = 0, ay = 0, hgt = 1.8;
+        if (sscanf(getenv("AUDIT_AT"), "%lf %lf %lf %lf", &ax, &az, &ay, &hgt) >= 3) {
+            const double ground = hm_bilinear(m, ax, az), r = ay * 3.14159265358979 / 180.0;
+            Cam c = make_cam(ax, (ground > MAP_SEA_LEVEL_M ? ground : MAP_SEA_LEVEL_M) + hgt, az, cos(r), sin(r), 1.0, 0.0);
+            uint32_t tr, dr;
+            g_audit_debug = 1;
+            view_cost(t, &c, box, apron_tris, &tr, &dr);
+            g_audit_debug = 0;
+            fprintf(stderr, "  view at %.1f %.1f yaw %.0f: %u tris, %u draws\n", ax, az, ay, tr, dr);
+        }
+    }
     if (getenv("BAKER_DEBUG")) {           /* breakdown of the worst eye-height view */
         const int k = (int)(s->audit_yaw / 45.0);
         const double ground = hm_bilinear(m, s->audit_x, s->audit_z);
