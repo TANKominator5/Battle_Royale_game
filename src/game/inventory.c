@@ -57,6 +57,13 @@ static LootItem *drop_item(LootState *l, int item, int count, const float pos[3]
     it->spot = 0xFF;
     it->rounds = 0;
     it->scope = 0;
+    it->crate = l->drop_crate;
+    if (it->crate) {                                               /* into the death crate: all at its spot */
+        LootCrate *c = &l->crates[it->crate - 1];
+        it->x = c->x; it->z = c->z; it->y = c->y;
+        c->items++;
+        l->crate_seq++;
+    }
     l->version++;                                                  /* renderer rebuilds its buffer */
     return it;
 }
@@ -94,6 +101,11 @@ static void take(LootState *l, int idx)
     l->items[idx].flags |= LOOT_TAKEN;
     l->take_q[l->take_seq % LOOT_TAKE_Q] = (uint16_t)idx;         /* renderer hides just this item */
     l->take_seq++;
+    if (l->items[idx].crate) {                                     /* out of a death crate */
+        LootCrate *c = &l->crates[l->items[idx].crate - 1];
+        if (c->items) c->items--;
+        l->crate_seq++;
+    }
 }
 
 PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], float yaw_deg)
@@ -124,6 +136,11 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
         if (v->active == INV_NO_SLOT) v->active = (uint8_t)s;     /* empty hands: take it in hand */
         return PICK_ALL;
     }
+    case IK_MELEE:                                                 /* one knife: in hand whenever no gun is */
+        if (v->melee) return PICK_FULL;
+        take(l, idx);
+        v->melee = (uint8_t)item;
+        return PICK_ALL;
     case IK_SCOPE: {                                               /* onto a gun without one, else into the bag */
         const int a0 = v->active != INV_NO_SLOT ? v->active : 0;
         for (int k = 0; k < 2; ++k) {
@@ -208,7 +225,7 @@ int loot_nearest(const LootState *l, float x, float y, float z, float fx, float 
     float best_s = 1e9f;
     for (int i = 0; i < l->n; ++i) {
         const LootItem *it = &l->items[i];
-        if (it->flags & LOOT_TAKEN) continue;
+        if ((it->flags & LOOT_TAKEN) || it->crate) continue;      /* crate contents: through the crate */
         if (it->y < y - 0.6f || it->y > y + 1.2f) continue;        /* same floor */
         const float dx = it->x - x, dz = it->z - z, d2 = dx * dx + dz * dz;
         if (d2 > reach * reach) continue;

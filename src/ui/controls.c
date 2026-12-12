@@ -38,12 +38,12 @@ void controls_init(Controls *c, int show_dev)
     CIRCLE(&c->btn[BTN_ADS],    "SCOPE",    CTRL_ADS);
     CIRCLE(&c->btn[BTN_RELOAD], "R",      CTRL_RELOAD);
     CIRCLE(&c->btn[BTN_JUMP],   "JUMP",   CTRL_JUMP);
-    CIRCLE(&c->btn[BTN_MED],    "MED",    CTRL_MED);
+    RECT(&c->btn[BTN_MED],      "",       CTRL_MED);
     RECT(&c->btn[BTN_SLOT1],    "1",      CTRL_SLOT1);
     RECT(&c->btn[BTN_SLOT2],    "2",      CTRL_SLOT2);
     RECT(&c->btn[BTN_PICKUP],   "PICK UP", CTRL_PICKUP);
     RECT(&c->btn[BTN_OPEN],     "OPEN",    CTRL_OPEN);
-    RECT(&c->btn[BTN_BAG],      "BAG",    CTRL_BAG);
+    CIRCLE(&c->btn[BTN_BAG],    "BAG",    CTRL_BAG);
     RECT(&c->btn[BTN_PAUSE],    "II",     CTRL_PAUSE);
     CIRCLE(&c->btn[BTN_CROUCH], "CROUCH", CTRL_CROUCH);
     RECT(&c->btn[BTN_PLAY],     "PLAY",   CTRL_PLAY);
@@ -326,7 +326,7 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
     } else {
         const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;
         batch_rect(b, x, y, w, h, fill);
-        batch_outline(b, x, y, w, h, px->ts > 2.0f ? 2.0f : 1.0f, edge);
+        batch_outline(b, x, y, w, h, 1.0f, edge);                  /* thin borders (user) */
         if (u->icon) {
             /* Weapon slot: silhouette, name below, slot number in the corner. */
             batch_icon(b, u->icon - 1, x + w * 0.08f, y + h * 0.08f, w * 0.84f, h * 0.52f, 0xFFFFFFF0u);

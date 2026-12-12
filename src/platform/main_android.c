@@ -57,6 +57,7 @@
 #include "ui/controls.h"
 #include "ui/hud.h"
 #include "ui/inventory_ui.h"
+#include "ui/crate_ui.h"
 #include "ui/mapui.h"
 #include "ui/debug_overlay.h"
 #include "world/collide.h"
@@ -71,7 +72,7 @@
 
 enum { SCENE_PLAYER = 0, SCENE_M4 = 1, SCENE_M3 = 2, SCENE_FLY = 3 };
 
-enum { PANEL_NONE = 0, PANEL_INV, PANEL_MAP, PANEL_MED };   /* the one panel that takes taps (Controls.panel_*) */
+enum { PANEL_NONE = 0, PANEL_INV, PANEL_MAP, PANEL_MED, PANEL_CRATE };   /* the one panel that takes taps (Controls.panel_*) */
 
 typedef struct App {
     struct android_app *android;
@@ -180,6 +181,13 @@ typedef struct App {
     int        fps_frames, fps_shown;
     uint8_t    w_med;               /* latched CANCEL press (MED while a med is in use) */
     uint8_t    w_med_item;          /* med chosen in the med column, started by the next sim step */
+    uint8_t    med_sel;             /* the med on the square MED (user after milestone 3), 0 = none */
+    /* user after milestone 3: weapon switch, melee */
+    float      swap_t, swap_len;    /* switch animation time left / length */
+    uint8_t    swap_old, swap_old_scope, held_seen;   /* the gun shown until the switch's half-way point */
+    float      melee_t, melee_len;  /* punch / slash time left / length */
+    uint8_t    melee_kind, melee_hit;
+    uint8_t    crate_open;          /* death crate panel: crate + 1 (0 = closed) */
     uint8_t    med_open;            /* the med column above MED is shown (user after M31) */
     uint8_t    med_btn_cancel;      /* MED is laid out as CANCEL this frame */
     uint8_t    panel_kind;          /* PANEL_*: what controls.panel_* routed taps to this frame */
@@ -240,6 +248,9 @@ typedef struct App {
     DevProp  prop_give;           /* debug.sr.give "weapon_item [scope_item]": loaded gun in hand + ammo (M22) */
     int      force_map_error;       /* dev: show the map error screen */
     DevProp  prop_dummies, prop_gear, prop_orbit, prop_armed, prop_lootseed, prop_lootstress, prop_where;
+    DevProp  prop_posetest;          /* debug.sr.posetest "swap|reload|shells|punch|slash|drink U": freeze an action */
+    uint8_t  pt_kind;
+    float    pt_u;
     int64_t  loot_cpu_acc_ns;      /* loot marker build + submit, per log window */
     uint32_t loot_frames;
     float    cam_orbit;             /* dev: camera yaw offset around the player (look at the soldier) */
@@ -585,6 +596,9 @@ static void app_new_match(App *a, uint32_t seed)
     memset(a->slot_dropped, 0, sizeof a->slot_dropped);
     a->w_fire_pressed = a->w_reload = a->w_scope = a->w_med = a->w_med_item = 0;
     a->med_open = 0;
+    a->swap_t = a->melee_t = 0.0f;
+    a->swap_old = a->held_seen = a->med_sel = 0;
+    a->crate_open = 0;
     a->gin.jump_pressed = 0;
     a->gin.healing = 0;
     a->hitmark_kill = a->hitmark_head = 0;
@@ -688,13 +702,13 @@ static void app_phase_buttons(App *a)
             mb->shape = BTN_SHAPE_RECT;
             mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[3];
         } else {                                           /* its own place (CANCEL there while the bag is open) */
-            const float r[3] = { CTRL_MED };
-            mb->shape = BTN_SHAPE_CIRCLE;
-            mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[2];
+            const float r[4] = { CTRL_MED };
+            mb->shape = BTN_SHAPE_RECT;
+            mb->x = r[0]; mb->y = r[1]; mb->w = r[2]; mb->h = r[3];
         }
-        const char *lab = a->med_btn_cancel ? "CANCEL" : "MED";
+        const char *lab = a->med_btn_cancel ? "CANCEL" : "";   /* the square shows the med itself (hud_top) */
         memcpy(mb->label, lab, strlen(lab) + 1);
-        mb->glyph = (uint8_t)(a->med_btn_cancel ? 0 : UBI_MED + 1);   /* CANCEL stays a word */
+        mb->glyph = 0;
         mb->tint = a->med_btn_cancel ? MED_CANCEL_RGBA : 0u;
         if (a->med_btn_cancel) mb->value[0] = '\0';      /* the count comes back with MED */
         mb->active = (uint8_t)(!a->med_btn_cancel && a->med_open);
@@ -749,7 +763,7 @@ static void app_phase_buttons(App *a)
     /* A panel closed above (pause, settings, phase change) stops taking taps now, not after the next
      * inventory update (which the pause menu skips): its area would swallow the menu buttons. */
     if ((a->panel_kind == PANEL_INV && !a->inv_open) || (a->panel_kind == PANEL_MAP && !a->map_open) ||
-        (a->panel_kind == PANEL_MED && !a->med_open)) {
+        (a->panel_kind == PANEL_MED && !a->med_open) || (a->panel_kind == PANEL_CRATE && !a->crate_open)) {
         a->controls.panel_open = 0;
         a->panel_kind = PANEL_NONE;
     }
@@ -910,6 +924,16 @@ static void app_poll_devprops(App *a, int64_t now)
              bots_alive(&a->bots), a->ctx_rebuilds);
     }
     if (devprop_changed(&a->prop_armed, v)) a->armed = v[0] ? atoi(v) != 0 : 0;   /* debug.sr.armed 1 */
+    if (devprop_changed(&a->prop_posetest, v)) {
+        char k[16] = "";
+        float u = 0.5f;
+        a->pt_kind = 0;
+        if (v[0] && sscanf(v, "%15s %f", k, &u) >= 1) {
+            static const char *const names[6] = { "swap", "reload", "shells", "punch", "slash", "drink" };
+            for (int i = 0; i < 6; ++i) if (!strcmp(k, names[i])) a->pt_kind = (uint8_t)(i + 1);
+            a->pt_u = u;
+        }
+    }
     if (devprop_changed(&a->prop_lootseed, v) && v[0] && a->world.info.ok)          /* debug.sr.lootseed N: re-roll */
         app_spawn_loot(a, (uint32_t)strtoul(v, NULL, 10));
     if (devprop_changed(&a->prop_lootstress, v) && v[0] && atoi(v) && a->world.info.ok) {   /* M16 gate: 100 items */
@@ -1075,6 +1099,12 @@ static void app_poll_devprops(App *a, int64_t now)
             iv->pack = ITEM_PACK3;
             iv->count[k_items[wpn].ammo] = (uint16_t)(iv->count[k_items[wpn].ammo] + 120);
             LOGI("give -> %s scope %d", item_label(wpn), iv->scope[slot]);
+        } else if (wpn > 0 && wpn < ITEM_COUNT && k_items[wpn].kind == IK_MELEE) {   /* the knife */
+            a->inv.melee = (uint8_t)wpn;
+            LOGI("give -> %s", item_label(wpn));
+        } else if (wpn < 0) {                               /* "-1": empty hands */
+            a->inv.active = INV_NO_SLOT;
+            LOGI("give -> empty hands");
         } else if (wpn > 0 && wpn < ITEM_COUNT) {           /* "item count": meds, ammo, sights into the bag */
             a->inv.count[wpn] = (uint16_t)(a->inv.count[wpn] + (sc > 0 ? sc : 1));
             LOGI("give -> %d x %s", sc > 0 ? sc : 1, item_label(wpn));
@@ -1213,7 +1243,40 @@ static void app_update_inventory(App *a, const Controls *c)
     const float yr = a->game.yaw_deg * 0.017453293f;
     UiButton *pb = &a->controls.btn[BTN_PICKUP];
     int li = a->game.player_spawned && a->match == MATCH_GROUND ? loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M) : -1;
-    if (controls_pressed(c, BTN_PICKUP) && li >= 0) {
+    /* Death crates (user after milestone 3): PICK UP reads OPEN next to one; the panel lists what is inside. */
+    if (a->crate_open) {
+        const LootCrate *k = &a->game.loot.crates[a->crate_open - 1];
+        const float dx = k->x - pl->x, dz = k->z - pl->z;
+        if (!k->items || dx * dx + dz * dz > CRATE_CLOSE_M * CRATE_CLOSE_M || a->match != MATCH_GROUND) a->crate_open = 0;
+    }
+    const int crate = a->game.player_spawned && a->match == MATCH_GROUND && !a->crate_open
+                    ? loot_crate_nearest(&a->game.loot, pl->x, pl->y, pl->z, CRATE_REACH_M) : -1;
+    if (crate >= 0) {
+        if (controls_pressed(c, BTN_PICKUP)) {
+            a->crate_open = (uint8_t)(crate + 1);
+            a->inv_open = 0; a->med_open = 0; a->map_open = 0;
+        }
+        li = -1;                                         /* the crate comes first */
+    }
+    if (c->panel_tap && a->panel_kind == PANEL_CRATE && a->crate_open) {
+        int idx = -1;
+        const int act = crateui_hit(&a->game.loot, a->crate_open - 1, c->tap_x, c->tap_y, &idx);
+        if (act == CRATEUI_CLOSE) a->crate_open = 0;
+        else if (act == CRATEUI_TAKE || act == CRATEUI_ALL) {
+            int list[CRATEUI_MAX];
+            const int n = act == CRATEUI_ALL ? loot_crate_items(&a->game.loot, a->crate_open - 1, list, CRATEUI_MAX) : 1;
+            if (act == CRATEUI_TAKE) list[0] = idx;
+            int got = 0;
+            for (int q = 0; q < n; ++q) {
+                const int kind = k_items[a->game.loot.items[list[q]].item].kind;
+                if (act == CRATEUI_ALL && kind == IK_WEAPON && v->weapon[0] && v->weapon[1]) continue;   /* no swapping */
+                const PickResult r = inv_pickup(v, &a->game.loot, list[q], pos, a->game.yaw_deg);
+                got += r == PICK_ALL || r == PICK_PART;
+            }
+            if (got) sfx(a, SND_PICKUP, 0.6f, 1.0f);
+        }
+    }
+    if (controls_pressed(c, BTN_PICKUP) && li >= 0 && !a->crate_open) {
         const int item = a->game.loot.items[li].item;
         const PickResult r = inv_pickup(v, &a->game.loot, li, pos, a->game.yaw_deg);
         if (r == PICK_ALL || r == PICK_PART) {                                  /* M30 */
@@ -1231,15 +1294,19 @@ static void app_update_inventory(App *a, const Controls *c)
 #endif
         li = loot_nearest(&a->game.loot, pl->x, pl->y, pl->z, sinf(yr), -cosf(yr), PICKUP_REACH_M);
     }
-    pb->visible = (uint8_t)(li >= 0);
-    if (li >= 0) {
+    pb->visible = (uint8_t)((li >= 0 || crate >= 0) && !a->crate_open);
+    if (crate >= 0 && !a->crate_open) {
+        strncpy(pb->label, "OPEN", sizeof pb->label - 1);
+        strncpy(pb->value, "CRATE", sizeof pb->value - 1);
+    } else if (li >= 0) {
         const LootItem *it = &a->game.loot.items[li];
         StrBuf sb;
         sb_init(&sb, pb->value, (int)sizeof pb->value);
         sb_str(&sb, item_label(it->item));
         if (it->count > 1) { sb_char(&sb, ' '); sb_u32(&sb, it->count); }
-        const int full = inv_room_for(v, it->item, it->count) == 0;
-        strncpy(pb->label, full ? "BAG FULL" : "PICK UP", sizeof pb->label - 1);
+        const int dup = k_items[it->item].kind == IK_MELEE && v->melee;    /* one knife */
+        const int full = !dup && inv_room_for(v, it->item, it->count) == 0;
+        strncpy(pb->label, dup ? "HAVE KNIFE" : (full ? "BAG FULL" : "PICK UP"), sizeof pb->label - 1);
     }
     /* Weapon slots: release = take in hand / put away; hold SLOT_DROP_HOLD_S = drop. */
     for (int k = 0; k < 2; ++k) {
@@ -1287,21 +1354,30 @@ static void app_update_inventory(App *a, const Controls *c)
 #endif
         }
     }
-    /* Med picker (user after M31): MED opens / closes the column of the meds in the bag; a tap on a
-     * usable slot starts that med and closes it; MED is CANCEL while one is in use. */
+    /* Med picker (user after milestone 3): MED is a square holding one med - a press uses it; its arrow strip
+     * on top opens / closes the list of the meds in the bag; a tap in the list uses that med (if it can be used
+     * now) and puts it on MED. MED is CANCEL while one is in use. */
     {
         int cnt[HUD_MEDS], total = 0;
-        for (int i = 0; i < HUD_MEDS; ++i) { cnt[i] = (int)v->count[ITEM_BANDAGE + i]; total += cnt[i]; }
+        for (int i = 0; i < HUD_MEDS; ++i) { cnt[i] = (int)v->count[k_med_items[i]]; total += cnt[i]; }
+        if (!a->med_sel || !v->count[a->med_sel]) {        /* the med on MED ran out: the next one carried */
+            a->med_sel = 0;
+            for (int i = 0; i < HUD_MEDS && !a->med_sel; ++i) if (cnt[i]) a->med_sel = k_med_items[i];
+        }
         if (c->panel_tap && a->panel_kind == PANEL_MED && a->med_open) {
             const int hit = hud_medcol_hit(a->medcol_cnt, c->tap_x, c->tap_y);
 #if SR_DEV_TOOLS
             LOGI("med column: tap %.0f %.0f -> slot %d (usable %d, hp %.0f)", c->tap_x, c->tap_y, hit,
-                 hit >= 0 ? health_can_use(&a->health, v, ITEM_BANDAGE + hit) : 0, a->health.hp);
+                 hit >= 0 ? health_can_use(&a->health, v, k_med_items[hit]) : 0, a->health.hp);
 #endif
             if (hit == HUD_MEDCOL_CLOSE) {
                 a->med_open = 0;
-            } else if (hit >= 0 && health_can_use(&a->health, v, ITEM_BANDAGE + hit)) {
-                a->w_med_item = (uint8_t)(ITEM_BANDAGE + hit);
+            } else if (hit >= 0 && !health_can_use(&a->health, v, k_med_items[hit])) {
+                a->med_sel = k_med_items[hit];             /* cannot be used now: it just goes on MED */
+                a->med_open = 0;
+            } else if (hit >= 0) {
+                a->med_sel = k_med_items[hit];
+                a->w_med_item = k_med_items[hit];
                 a->med_open = 0;
                 if (a->controls.stick.sprint_lock) {       /* choosing a med stops the auto-run (it would cancel it) */
                     Joystick *js = &a->controls.stick;
@@ -1315,25 +1391,30 @@ static void app_update_inventory(App *a, const Controls *c)
             }                                              /* greyed slot or a gap: nothing */
         }
         if (controls_pressed(c, BTN_MED)) {
+            const UiButton *mbp = &a->controls.btn[BTN_MED];
+            const int on_tab = mbp->last_y < mbp->y + CTRL_MED_TAB_H + 4.0f;     /* the arrow strip */
             if (a->med_btn_cancel) a->w_med = 1;           /* CANCEL */
-            else if (a->med_open) a->med_open = 0;
-            else if (total > 0) { a->med_open = 1; a->inv_open = 0; a->map_open = 0; }
+            else if (on_tab || a->med_open) {
+                if (a->med_open) a->med_open = 0;
+                else if (total > 0) { a->med_open = 1; a->inv_open = 0; a->map_open = 0; }
+            } else if (a->med_sel && health_can_use(&a->health, v, a->med_sel)) {
+                a->w_med_item = a->med_sel;                /* the med on MED */
+            }
         }
         /* the bag or the map opening (or a med starting) closes the column */
         if (total == 0 || a->health.med || a->w_med_item || a->map_open || a->inv_open || a->match != MATCH_GROUND)
             a->med_open = 0;
         UiButton *mb = &a->controls.btn[BTN_MED];
-        if (!a->med_btn_cancel) {                          /* MED shows how many meds you carry */
-            StrBuf sb;
-            sb_init(&sb, mb->value, (int)sizeof mb->value);
-            sb_u32(&sb, (uint32_t)total);
-            mb->active = a->med_open;
+        if (!a->med_btn_cancel) {                          /* the count is drawn on the square (hud_top) */
+            mb->value[0] = '\0';
+            mb->active = 0;
         }
         memcpy(a->medcol_cnt, cnt, sizeof cnt);
         if (a->med_open || a->med_btn_cancel) pb->visible = 0;   /* PICK UP sits under the column / CANCEL */
     }
-    a->controls.panel_open = a->inv_open || a->map_open || a->med_open;
-    a->panel_kind = a->map_open ? PANEL_MAP : (a->inv_open ? PANEL_INV : (a->med_open ? PANEL_MED : PANEL_NONE));
+    if (a->inv_open || a->map_open || a->med_open) a->crate_open = 0;
+    a->controls.panel_open = a->inv_open || a->map_open || a->med_open || a->crate_open;
+    a->panel_kind = a->map_open ? PANEL_MAP : (a->inv_open ? PANEL_INV : (a->med_open ? PANEL_MED : (a->crate_open ? PANEL_CRATE : PANEL_NONE)));
     if (a->map_open) {
         a->controls.panel_x = MAPFULL_X; a->controls.panel_y = MAPFULL_Y;
         a->controls.panel_w = MAPFULL_S; a->controls.panel_h = MAPFULL_S;
@@ -1350,15 +1431,7 @@ static void app_update_inventory(App *a, const Controls *c)
     }
     a->controls.btn[BTN_BAG].active = a->inv_open;
     if (a->inv_open) { pb->visible = 0; a->controls.btn[BTN_OPEN].visible = 0; }
-    /* Backpack load on BAG: "62/150". */
-    {
-        UiButton *bb = &a->controls.btn[BTN_BAG];
-        StrBuf sb;
-        sb_init(&sb, bb->value, (int)sizeof bb->value);
-        sb_u32(&sb, (uint32_t)(inv_weight(v) + 0.5f));
-        sb_char(&sb, '/');
-        sb_u32(&sb, (uint32_t)inv_capacity(v));
-    }
+    a->controls.btn[BTN_BAG].value[0] = '\0';           /* the load is BAG's rim (hud_top) */
     a->inv_cpu_acc_ns += clock_thread_cpu_ns() - c0;
     PF_ADD(a, PF_LOOT, clock_thread_cpu_ns() - c0);
 }
@@ -1796,9 +1869,75 @@ static void app_health_step(App *a, float sdt)
 }
 
 /* M22: weapon controller + hitscan for one sim step on the ground. */
+/* The gun drawn in the hand: the old one until half-way through a switch (user after milestone 3). */
+static int app_shown_gun(const App *a, int *scope)
+{
+    const Inventory *v = &a->inv;
+    if (a->swap_t > 0.0f && a->swap_len > 0.0f && a->swap_t > a->swap_len * 0.5f) {
+        if (scope) *scope = a->swap_old_scope;
+        return a->swap_old;
+    }
+    if (scope) *scope = v->active != INV_NO_SLOT ? v->scope[v->active] : 0;
+    return v->active != INV_NO_SLOT ? v->weapon[v->active] : 0;
+}
+
+/* Melee (user after milestone 3): the blow lands MELEE_HIT_U into the swing, on the nearest bot in reach
+ * along the view from the chest. */
+static void app_melee_hit(App *a)
+{
+    const Player *pl = &a->game.player;
+    const float yr = a->game.yaw_deg * 0.017453293f;
+    float pc = a->game.pitch_deg < -30.0f ? -30.0f : (a->game.pitch_deg > 30.0f ? 30.0f : a->game.pitch_deg);
+    const float pr = pc * 0.017453293f;
+    const float o[3] = { pl->x, pl->y + 1.30f - 0.45f * a->panim.crouch, pl->z };
+    const float d[3] = { sinf(yr) * cosf(pr), sinf(pr), -cosf(yr) * cosf(pr) };
+    const int knife = a->melee_kind == ANIM_MELEE_KNIFE;
+    const float reach = knife ? MELEE_KNIFE_M : MELEE_FIST_M;
+    int best = -1, zone = 0;
+    float bt = reach;
+    for (int i = 0; i < a->bots.n; ++i) {
+        const Bot *b = &a->bots.b[i];
+        if (!bot_active(b)) continue;
+        const float feet[3] = { b->p.x, b->p.y, b->p.z };
+        float t;
+        int z;
+        if (soldier_ray(o, d, feet, 0.0f, bt, &t, &z)) { best = i; bt = t; zone = z; }
+    }
+#if SR_DEV_TOOLS
+    LOGI("melee: %s %s", knife ? "slash" : "punch", best >= 0 ? "hit" : "miss");
+#endif
+    if (best < 0) return;
+    const float base = knife ? MELEE_KNIFE_DMG : MELEE_FIST_DMG;
+    const float dmg = base * (zone == ZONE_HEAD ? 1.5f : (zone == ZONE_LEGS ? 0.8f : 1.0f));
+    const float me[3] = { pl->x, pl->y, pl->z };
+    const int killed = bots_hit(&a->bots, best, &a->game, dmg, zone, BOT_PLAYER, me);
+    a->hitmark_t = HITMARK_S;
+    a->hitmark_head = (uint8_t)(zone == ZONE_HEAD);
+    a->hitmark_kill = (uint8_t)killed;
+    sfx(a, killed ? SND_KILL : SND_HITMARK, 0.7f, 1.0f);
+    if (killed) LOGI("match: bot %d down by %s (%d left)", best, knife ? "knife" : "fists", bots_alive(&a->bots));
+}
+
 static void app_weapon_step(App *a, float sdt)
 {
     const Player *pl = &a->game.player;
+    {   /* switch animation: the held gun changed (switch, put away, picked up, dropped) */
+        const uint8_t cur = a->inv.active != INV_NO_SLOT ? a->inv.weapon[a->inv.active] : 0;
+        if (cur != a->held_seen) {
+            if (a->match == MATCH_GROUND && a->game.player_spawned) {
+                a->swap_old = a->held_seen;
+                a->swap_old_scope = a->held_seen ? a->swap_old_scope : 0;
+                const int wi2 = item_weapon_index(cur);
+                a->swap_len = wi2 >= 0 && k_weapons[wi2].draw_s > SWAP_EMPTY_S ? k_weapons[wi2].draw_s : SWAP_EMPTY_S;
+                a->swap_t = a->swap_len;
+                a->melee_t = 0.0f;
+            }
+            a->held_seen = cur;
+        }
+        if (a->swap_t <= 0.0f || a->swap_t < a->swap_len * 0.5f)   /* past half-way: remember the new gun's sight */
+            a->swap_old_scope = a->inv.active != INV_NO_SLOT ? a->inv.scope[a->inv.active] : 0;
+        if (a->swap_t > 0.0f) a->swap_t -= sdt;
+    }
     WeaponInput wi;
     memset(&wi, 0, sizeof wi);
     wi.fire_held = a->gin.fire_held;
@@ -1812,6 +1951,20 @@ static void app_weapon_step(App *a, float sdt)
     ShotOut so;
     weapon_step(&a->wctl, &a->inv, &wi, sdt, &a->game.pitch_deg, &a->game.yaw_deg, &so);
     const int in_hand = a->inv.active == INV_NO_SLOT ? ITEM_NONE : a->inv.weapon[a->inv.active];
+    if (in_hand == ITEM_NONE) {                          /* melee: fists, or the knife if carried */
+        if (a->melee_t <= 0.0f && wi.fire_pressed && wi.can_fire && a->swap_t <= 0.0f && !a->health.med) {
+            a->melee_kind = a->inv.melee ? ANIM_MELEE_KNIFE : ANIM_MELEE_FIST;
+            a->melee_len = a->inv.melee ? MELEE_KNIFE_S : MELEE_FIST_S;
+            a->melee_t = a->melee_len;
+            a->melee_hit = 0;
+            a->controls.stick.sprint_lock = 0;
+        }
+    }
+    if (a->melee_t > 0.0f) {
+        a->melee_t -= sdt;
+        if (!a->melee_hit && 1.0f - a->melee_t / a->melee_len >= MELEE_HIT_U) { a->melee_hit = 1; app_melee_hit(a); }
+        if (in_hand != ITEM_NONE) a->melee_t = 0.0f;
+    }
     if (a->wctl.reloading && !a->snd_reloading) sfx(a, SND_RELOAD, 0.6f, 1.0f);              /* M30 */
     a->snd_reloading = a->wctl.reloading;
     if (!so.fired) {
@@ -1905,20 +2058,34 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     if (!sk->ready) return;
     if (draw_player) {
         AnimPose pose;
-        const int armed = a->armed || a->inv.active != INV_NO_SLOT;
+        int shown_scope = 0;
+        const int shown = app_shown_gun(a, &shown_scope);
+        const int armed = a->armed || shown != 0;
         int gear[3] = { inv_level(a->inv.helmet), inv_level(a->inv.vest), inv_level(a->inv.pack) };
         if (a->gear_override) { gear[0] = a->gear[0]; gear[1] = a->gear[1]; gear[2] = a->gear[2]; }
         anim_pose(&a->panim, a->game.pitch_deg, ground_below(&a->world, feet[0], feet[1], feet[2]) - feet[1],
                   armed, &pose);
         for (int k = 0; k < 3; ++k)
             if (gear[k] == 0) pose.hidden |= 1u << (k == 0 ? ACT_HELMET : (k == 1 ? ACT_VEST : ACT_PACK));
+        /* no gun shown: the electrolyte can while drinking, else the knife if carried (user after milestone 3);
+         * they hang on the rifle part's bone, so it must be posed (its baked mesh is blanked below) */
+#if SR_DEV_TOOLS
+        const int pt_drink = a->pt_kind == 6;            /* debug.sr.posetest drink */
+#else
+        const int pt_drink = 0;
+#endif
+        const int prop = shown ? 0 : (a->health.med == ITEM_ELECTROLYTE || pt_drink ? ITEM_ELECTROLYTE
+                                      : (a->inv.melee && !a->health.med ? ITEM_KNIFE : 0));
+        if (prop) pose.hidden &= ~(1u << ACT_RIFLE);
         anim_bones(&pose, sk, bones[n]);
         actors_gear_tint(tint[n], gear[0], gear[1], gear[2]);
         {   /* M22: the gun in hand is its own model (fx), posed by the rifle part; the baked rifle is hidden */
-            const Inventory *iv = &a->inv;
-            const int wpn = iv->active != INV_NO_SLOT ? iv->weapon[iv->active] : 0;
+            const int wpn = shown;
             if (wpn && a->match == MATCH_GROUND) {
-                fx_set_held(&a->rend.fx, wpn, iv->scope[iv->active], bones[n] + ACT_RIFLE * 12, feet, a->panim.body_yaw);
+                fx_set_held(&a->rend.fx, wpn, shown_scope, bones[n] + ACT_RIFLE * 12, feet, a->panim.body_yaw);
+                memset(bones[n] + ACT_RIFLE * 12, 0, 12 * sizeof(float));
+            } else if (prop && a->match == MATCH_GROUND) {
+                fx_set_held(&a->rend.fx, prop, 0, bones[n] + ACT_RIFLE * 12, feet, a->panim.body_yaw);
                 memset(bones[n] + ACT_RIFLE * 12, 0, 12 * sizeof(float));
             } else {
                 fx_set_held(&a->rend.fx, 0, 0, bones[n], feet, 0.0f);
@@ -2285,7 +2452,29 @@ static void app_frame(App *a)
             ain.freefall = (uint8_t)(a->match == MATCH_DROP && !a->descent.chute);
             ain.chute = (uint8_t)(a->match == MATCH_DROP && a->descent.chute);
             ain.heal = (uint8_t)(a->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : a->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
-                                 : a->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : ANIM_HEAL_NONE);
+                                 : a->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : a->health.med == ITEM_ELECTROLYTE ? ANIM_HEAL_DRINK : ANIM_HEAL_NONE);
+            if (a->swap_t > 0.0f && a->swap_len > 0.0f) ain.swap = 1.0f - a->swap_t / a->swap_len;    /* user after milestone 3 */
+            if (a->wctl.reloading && a->inv.active != INV_NO_SLOT) {
+                const int wr = item_weapon_index(a->inv.weapon[a->inv.active]);
+                if (wr >= 0 && k_weapons[wr].reload_s > 0.0f) {
+                    ain.reload = 1.0f - a->wctl.reload_t / k_weapons[wr].reload_s;
+                    if (ain.reload <= 0.0f) ain.reload = 0.001f;
+                    const int it = a->inv.weapon[a->inv.active];
+                    ain.reload_kind = (uint8_t)(it == ITEM_SHOTGUN || it == ITEM_DOUBLE_BARREL ? ANIM_RELOAD_SHELLS : ANIM_RELOAD_MAG);
+                }
+            }
+            if (a->melee_t > 0.0f && a->melee_len > 0.0f) { ain.melee = 1.0f - a->melee_t / a->melee_len; ain.melee_kind = a->melee_kind; }
+#if SR_DEV_TOOLS
+            switch (a->pt_kind) {                  /* debug.sr.posetest: hold an action at one point */
+            case 1: ain.swap = a->pt_u; break;
+            case 2: ain.reload = a->pt_u; ain.reload_kind = ANIM_RELOAD_MAG; break;
+            case 3: ain.reload = a->pt_u; ain.reload_kind = ANIM_RELOAD_SHELLS; break;
+            case 4: ain.melee = a->pt_u; ain.melee_kind = ANIM_MELEE_FIST; break;
+            case 5: ain.melee = a->pt_u; ain.melee_kind = ANIM_MELEE_KNIFE; break;
+            case 6: ain.heal = ANIM_HEAL_DRINK; break;
+            default: break;
+            }
+#endif
             if (a->match == MATCH_DROP) {      /* the descent pose follows the stick (reference video) */
                 ain.steer_f = -a->gin.move_y;
                 ain.steer_s = a->gin.move_x;
@@ -2597,6 +2786,8 @@ static void app_frame(App *a)
         hud_settings(&a->rend.batch, a->egl.width, a->egl.height, a->set.auto_q, now);
     }
     if (scene == SCENE_PLAYER && a->match == MATCH_MENU && !a->settings_open) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
+    HudState hs_top;                                      /* hud_top: drawn after the buttons */
+    int hud_top_ok = 0;
     if (scene == SCENE_PLAYER && a->match != MATCH_MENU && !a->settings_open) {      /* HUD v1 (M18); M20 phases */
         HudState hs;
         memset(&hs, 0, sizeof hs);
@@ -2633,9 +2824,15 @@ static void app_frame(App *a)
         hs.med_left = a->health.med ? a->health.use_len - a->health.use_t : 0.0f;
         hs.med_open = a->med_open && a->controls.btn[BTN_MED].visible;
         for (int i = 0; i < HUD_MEDS; ++i) {
-            hs.med_count[i] = (int)v->count[ITEM_BANDAGE + i];
-            hs.med_usable[i] = health_can_use(&a->health, v, ITEM_BANDAGE + i);
+            hs.med_count[i] = (int)v->count[k_med_items[i]];
+            hs.med_usable[i] = health_can_use(&a->health, v, k_med_items[i]);
         }
+        hs.med_btn = a->controls.btn[BTN_MED].visible && !a->med_btn_cancel;
+        hs.med_sel = a->med_sel;
+        hs.med_sel_count = a->med_sel ? (int)v->count[a->med_sel] : 0;
+        hs.med_sel_usable = a->med_sel ? health_can_use(&a->health, v, a->med_sel) : 0;
+        hs.bag_btn = a->controls.btn[BTN_BAG].visible;
+        hs.bag_k = inv_capacity(v) > 0.0f ? inv_weight(v) / inv_capacity(v) : 0.0f;
         hs.hitmark = a->hitmark_t > 0.0f ? (a->hitmark_kill ? 3 : (a->hitmark_head ? 2 : 1)) : 0;
         for (int i = 0; i < 4; ++i) {
             hs.hurt_rel[i] = a->health.hurt_dir[i] - a->game.yaw_deg;
@@ -2684,6 +2881,8 @@ static void app_frame(App *a)
             hs.marker_bearing = atan2f(dx, -dz) * 57.29578f;
         }
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
+        hs_top = hs;
+        hud_top_ok = 1;
         if (a->controls.btn[BTN_MAP].visible && !hs.dead && !hs.result) {   /* map + minimap */
             MapMarks mk;
             memset(&mk, 0, sizeof mk);
@@ -2709,7 +2908,9 @@ static void app_frame(App *a)
     if (a->set.show_fps && !a->settings_open && scene == SCENE_PLAYER)
         hud_fps(&a->rend.batch, a->egl.width, a->egl.height, a->fps_shown, a->egl.width, a->egl.height);
     controls_draw(&a->controls, &a->rend.batch, a->egl.width, a->egl.height, a->viz, &a->input);
+    if (hud_top_ok) hud_top(&a->rend.batch, a->egl.width, a->egl.height, &hs_top);
     if (a->inv_open && scene == SCENE_PLAYER) invui_draw(&a->rend.batch, a->egl.width, a->egl.height, &a->inv);
+    if (a->crate_open && scene == SCENE_PLAYER) crateui_draw(&a->rend.batch, a->egl.width, a->egl.height, &a->game.loot, a->crate_open - 1);
     a->hud_cpu_acc_ns += clock_thread_cpu_ns() - h0;
     PF_ADD(a, PF_HUD, clock_thread_cpu_ns() - h0);
     a->hud_quads = a->rend.batch.quads - q0;
@@ -3018,6 +3219,10 @@ static int32_t on_input_event(struct android_app *android, AInputEvent *e)
             if (up) a->med_open = 0;
             return 1;
         }
+        if (key == AKEYCODE_BACK && a->crate_open && !a->paused && !a->settings_open) {   /* and a death crate */
+            if (up) a->crate_open = 0;
+            return 1;
+        }
         if ((key == AKEYCODE_BACK || key == AKEYCODE_MENU) && a->settings_open) {   /* M28 */
             if (up) app_close_settings(a);
             return 1;
@@ -3105,6 +3310,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_gear, "debug.sr.gear");
     devprop_init(&a->prop_orbit, "debug.sr.orbit");
     devprop_init(&a->prop_armed, "debug.sr.armed");
+    devprop_init(&a->prop_posetest, "debug.sr.posetest");
     devprop_init(&a->prop_lootseed, "debug.sr.lootseed");
     devprop_init(&a->prop_lootstress, "debug.sr.lootstress");
     devprop_init(&a->prop_where, "debug.sr.where");

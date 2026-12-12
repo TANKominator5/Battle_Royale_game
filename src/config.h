@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3"
+#define GAME_VERSION  "0.0.1-hm3b"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -205,6 +205,21 @@
 #define MED_SHOT_HP              40.0f
 #define MED_SHOT_OVER_S          20.0f
 #define MED_MOVE_FACTOR          0.45f  /* walking speed while using a med */
+#define MED_DRINK_S              3.0f   /* electrolyte drink (user): 3 s to drink ... */
+#define MED_DRINK_HP             25.0f  /* ... then +25 HP over ... */
+#define MED_DRINK_OVER_S         15.0f  /* ... 15 s (up to 100) */
+#define LOOT_KNIFE_PCT           6      /* weapon spots that hold a knife instead */
+/* Melee (user after milestone 3): fists with nothing in hand, the knife once picked up. */
+#define MELEE_FIST_S             0.45f  /* one punch */
+#define MELEE_KNIFE_S            0.55f  /* one slash */
+#define MELEE_HIT_U              0.30f  /* the blow lands at this share of the swing */
+#define MELEE_FIST_DMG           15.0f  /* torso; head x1.5, legs x0.8 */
+#define MELEE_KNIFE_DMG          45.0f
+#define MELEE_FIST_M             1.4f   /* reach from the chest */
+#define MELEE_KNIFE_M            1.8f
+#define SWAP_EMPTY_S             0.4f   /* putting the gun away (taking one up uses its draw time) */
+#define CRATE_REACH_M            2.2f   /* death crate: PICK UP reads OPEN this close (user after milestone 3) */
+#define CRATE_CLOSE_M            3.5f   /* ... and its panel closes past this */
 #define FALL_SAFE_MPS            9.5f   /* landing faster than this hurts (about a 4.6 m drop) */
 #define FALL_DMG_PER_MPS         9.0f
 #define HITMARK_S                0.22f
@@ -353,12 +368,13 @@
 #define CTRL_ADS                 640.0f, 250.0f, 36.0f
 #define CTRL_RELOAD              652.0f, 410.0f, 36.0f
 #define CTRL_JUMP                790.0f, 428.0f, 36.0f
-#define CTRL_MED                 300.0f, 420.0f, 36.0f
+#define CTRL_MED                 228.0f, 370.0f, 64.0f, 86.0f   /* user: a square holding a med, its list arrow on top */
+#define CTRL_MED_TAB_H           22.0f  /* the arrow strip at the top of MED: opens / closes the list */
 /* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
 #define CTRL_SLOT1               372.0f, 392.0f, 92.0f, 64.0f   /* M18: up, the health bar sits below; M19: 64 tall */
 #define CTRL_SLOT2               468.0f, 392.0f, 92.0f, 64.0f
 #define CTRL_PICKUP              330.0f, 300.0f, 170.0f, 64.0f   /* below-left of the crosshair (M17) */
-#define CTRL_BAG                 20.0f, 96.0f, 72.0f, 64.0f
+#define CTRL_BAG                 44.0f, 436.0f, 30.0f           /* user: round, bottom-left corner; its rim fills with the load */
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
 #define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
 #define CTRL_CROUCH              812.0f, 236.0f, 36.0f           /* M19: right edge above FIRE (tap = toggle) */
@@ -463,8 +479,8 @@
  * bottom, then first-aid kit, then health shot), with a collapse arrow on top.
  * While a med is in use: a progress ring with the seconds left, its name and
  * MED turned into CANCEL under it. Reference units (854x480). */
-#define MEDCOL_X                 272.0f /* column left edge: over MED, just clear of the joystick grab circle */
-#define MEDCOL_BOTTOM            376.0f /* bottom of the lowest slot (MED's top is 384) */
+#define MEDCOL_X                 228.0f /* column left edge: over MED */
+#define MEDCOL_BOTTOM            366.0f /* bottom of the lowest slot (MED's arrow strip starts at 370) */
 #define MEDCOL_SLOT              64.0f  /* square slots: each one touch target */
 #define MEDCOL_GAP               6.0f
 #define MEDCOL_HEAD_H            26.0f  /* the collapse arrow above the slots (tap = close) */

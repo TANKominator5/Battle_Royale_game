@@ -21,7 +21,8 @@ typedef struct Inventory {
     uint8_t  weapon[2];          /* ITEM_* or ITEM_NONE */
     uint8_t  mag[2];             /* M22: rounds loaded in each weapon */
     uint8_t  scope[2];           /* M22: fitted sight (ITEM_SCOPE_*) or 0 = iron sights */
-    uint8_t  active;             /* 0 / 1, or INV_NO_SLOT = empty hands */
+    uint8_t  active;             /* 0 / 1, or INV_NO_SLOT = empty hands (the knife if carried, else fists) */
+    uint8_t  melee;              /* ITEM_KNIFE carried, or ITEM_NONE (user: melee) */
     uint8_t  helmet, vest, pack; /* worn ITEM_* or ITEM_NONE */
     uint16_t helmet_dur, vest_dur;   /* M23: armour durability left */
     uint16_t count[ITEM_COUNT];  /* stacked ammo and meds */

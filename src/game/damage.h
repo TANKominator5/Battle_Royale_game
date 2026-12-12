@@ -6,7 +6,7 @@
  *   armour: helmet protects the head, vest the torso; durability drops by the
  *   damage before reduction and the item breaks (is removed) at 0.
  *   meds: bandage 4 s +10 (cap 75), first-aid kit 6 s -> 75, health shot 4 s
- *   then +40 over 20 s (cap 100). Using one slows you; firing, jumping or the
+ *   then +40 over 20 s (cap 100), electrolyte 3 s then +25 over 15 s (cap 100). Using one slows you; firing, jumping or the
  *   sprint lock cancels it.
  * The same code serves the player and (M24+) the bots. No allocation.
  */
@@ -23,7 +23,8 @@ typedef struct Health {
     float hp;                    /* 0..100 */
     int   med;                   /* item being used, 0 = none */
     float use_t, use_len;        /* progress of the current use */
-    float boost;                 /* health-shot HP still to come */
+    float boost;                 /* health-shot / electrolyte HP still to come */
+    float boost_rate;            /* ... per second */
     float hurt_dir[4];           /* bearings (deg, world) of recent damage */
     float hurt_t[4];             /* seconds left on screen */
     int   hurt_next;

@@ -181,6 +181,30 @@ static uint8_t *held_box(uint8_t *v, const HeldXf *h, float x0, float x1, float 
 
 static int build_held(FxGL *f, const float cam[3], uint8_t **pv)
 {
+    if (f->held_item == ITEM_KNIFE || f->held_item == ITEM_ELECTROLYTE) {   /* user after milestone 3: in the fist */
+        HeldXf h;
+        const Mat4 t = mat4_translate_scale(f->held_pos[0] - cam[0], f->held_pos[1] - cam[1], f->held_pos[2] - cam[2],
+                                            1.0f / ACTORS_MESH_UNITS);
+        const Mat4 r = mat4_rotate_y(-f->held_yaw);
+        h.model = mat4_mul(&t, &r);
+        h.b = f->held_bone;
+        h.gx = 0.0f; h.gy = 0.0f;
+        uint8_t *v = *pv;
+        int boxes;
+        if (f->held_item == ITEM_KNIFE) {                  /* +x runs down the hand: blade out of the bottom of the fist */
+            v = held_box(v, &h, -0.05f, 0.05f, -0.016f, 0.016f, 0.026f, 0x2E, 0x26, 0x20);      /* handle */
+            v = held_box(v, &h, 0.05f, 0.065f, -0.03f, 0.03f, 0.034f, 0x3C, 0x3E, 0x40);       /* guard */
+            v = held_box(v, &h, 0.065f, 0.24f, -0.004f, 0.026f, 0.006f, 0xD0, 0xD4, 0xD8);     /* blade */
+            boxes = 3;
+        } else {
+            v = held_box(v, &h, -0.065f, 0.065f, -0.033f, 0.033f, 0.066f, 0x2E, 0x6C, 0xC8);   /* the can */
+            v = held_box(v, &h, -0.02f, 0.02f, -0.034f, 0.034f, 0.068f, 0xF2, 0xF4, 0xF6);     /* white band */
+            boxes = 2;
+        }
+        f->muzzle_ok = 0;
+        *pv = v;
+        return boxes * 6;
+    }
     const int w = item_weapon_index(f->held_item);
     if (w < 0) { f->muzzle_ok = 0; return 0; }
     const WeaponShape *ws = &k_weapon_shapes[w];

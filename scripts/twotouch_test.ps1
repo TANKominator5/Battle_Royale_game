@@ -89,7 +89,9 @@ $s0 = Get-State
 Two @(560, 200, 680, 200, 752, 318, 752, 318) 1200 200 1000
 $s1 = Get-State
 $moved = [math]::Sqrt(($s1.X - $s0.X) * ($s1.X - $s0.X) + ($s1.Z - $s0.Z) * ($s1.Z - $s0.Z))
-Check (($s0.Sprint -eq 1) -and ($moved -gt 3.0) -and ([math]::Abs($s1.Yaw - $s0.Yaw) -gt 10)) 'sprint lock + look + fire' ("sprint {0}, moved {1:N1} m, yaw {2:N0} -> {3:N0}" -f $s0.Sprint, $moved, $s0.Yaw, $s1.Yaw)
+# FIRE with empty hands throws a punch (user after milestone 3), which ends the sprint lock like firing a gun does:
+# both fingers registered = the view turned and the lock ended.
+Check (($s0.Sprint -eq 1) -and ($s1.Sprint -eq 0) -and ([math]::Abs($s1.Yaw - $s0.Yaw) -gt 10)) 'sprint lock + look + fire' ("sprint {0} -> {1}, moved {2:N1} m, yaw {3:N0} -> {4:N0}" -f $s0.Sprint, $s1.Sprint, $moved, $s0.Yaw, $s1.Yaw)
 Two @(150, 370, 150, 370, 150, 370, 150, 370) 150 0 0        # touch the stick: unlock
 
 # 5. move + CROUCH tap, then CROUCH again
@@ -102,11 +104,11 @@ Check (($s1.Crouch -eq 1) -and ($s2.Crouch -eq 0)) 'move + crouch toggle' ("crou
 
 # 6. move while the inventory is open (BAG tap, then stick)
 Reset-Spot; $s0 = Get-State
-Two @(150, 370, 150, 315, 56, 128, 56, 128) 1200 100 200
+Two @(150, 370, 150, 315, 44, 436, 44, 436) 1200 100 200
 $s1 = Get-State
 $moved = [math]::Sqrt(($s1.X - $s0.X) * ($s1.X - $s0.X) + ($s1.Z - $s0.Z) * ($s1.Z - $s0.Z))
 Check (($s1.Inv -eq 1) -and ($moved -gt 1.5)) 'move + open inventory' ("inv {0}, moved {1:N1} m" -f $s1.Inv, $moved)
-Two @(56, 128, 56, 128, 56, 128, 56, 128) 120 0 0            # close it again
+Two @(44, 436, 44, 436, 44, 436, 44, 436) 120 0 0            # close it again (BAG: bottom-left corner since the user moved it)
 
 Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp ''") | Out-Null
 if ($fail) { Write-Host "TWO-TOUCH TEST FAIL ($fail)"; exit 1 }

@@ -59,3 +59,38 @@ void loot_spawn(LootState *l, const World *w, uint32_t match_seed)
         }
     }
 }
+
+int loot_crate_new(LootState *l, const float pos[3], float yaw_deg)
+{
+    int c = -1;
+    for (int i = 0; i < l->ncrates; ++i) if (!l->crates[i].items) { c = i; break; }     /* an emptied one */
+    if (c < 0) {
+        if (l->ncrates >= LOOT_MAX_CRATES) return -1;
+        c = l->ncrates++;
+    }
+    LootCrate *k = &l->crates[c];
+    k->x = pos[0]; k->y = pos[1]; k->z = pos[2]; k->yaw_deg = yaw_deg;
+    k->items = 0;
+    return c;
+}
+
+int loot_crate_nearest(const LootState *l, float x, float y, float z, float reach)
+{
+    int best = -1;
+    float bd = reach * reach;
+    for (int i = 0; i < l->ncrates; ++i) {
+        const LootCrate *k = &l->crates[i];
+        if (!k->items || k->y < y - 0.6f || k->y > y + 1.2f) continue;
+        const float dx = k->x - x, dz = k->z - z, d2 = dx * dx + dz * dz;
+        if (d2 < bd) { bd = d2; best = i; }
+    }
+    return best;
+}
+
+int loot_crate_items(const LootState *l, int c, int *out, int cap)
+{
+    int n = 0;
+    for (int i = 0; i < l->n && n < cap; ++i)
+        if (l->items[i].crate == c + 1 && !(l->items[i].flags & LOOT_TAKEN)) out[n++] = i;
+    return n;
+}

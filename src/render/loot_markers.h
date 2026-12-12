@@ -38,6 +38,7 @@ typedef struct LootGL {
     uint16_t item_sbox[GAME_MAX_LOOT];
     uint8_t  item_nbox[GAME_MAX_LOOT];
     uint32_t take_seen;                  /* pickups already hidden */
+    uint32_t crate_seen;                 /* LootState.crate_seq drawn (user after milestone 3) */
     int      last_drawn;                 /* boxes drawn last frame */
     int      last_ranges;                /* draws */
     int      last_rebuilt;               /* cells rebuilt last frame */

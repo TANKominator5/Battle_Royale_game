@@ -192,6 +192,11 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     if (in->vault <= 0.0f && s->vw > 0.99f && s->vu > 0.99f && in->on_ground) s->land = 0.6f;
     if (in->vault > 0.0f) { s->vu = in->vault; s->vh[0] = in->vault_hand[0]; s->vh[1] = in->vault_hand[1]; }
     s->vw = approach(s->vw, in->vault > 0.0f ? 1.0f : 0.0f, in->vault > 0.0f ? 16.0f : 6.0f, dt);
+    s->swap = in->swap;                          /* user after milestone 3: keyed directly on the action's progress */
+    s->reload = in->reload;
+    s->reload_kind = in->reload_kind;
+    s->melee = in->melee;
+    s->melee_kind = in->melee_kind;
     drop_step(s, in, wrap180(s->body_yaw - yaw0), dt);
 }
 
@@ -237,6 +242,15 @@ static void heal_pose(const AnimState *s, float (*r)[3], AnimPose *o)
         r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -10.0f * stab - 4.0f, a);
         r[ACT_CHEST][0] += 10.0f * stab * a;                   /* turns a little to the thigh */
         r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -32.0f * stab - 6.0f, a);
+    } else if (s->heal_kind == ANIM_HEAL_DRINK) {
+        /* user: the electrolyte drink. 0..0.4 s: the can comes up to the mouth; then sips with the head tipped back. */
+        const float up = clamp01(t / 0.4f), sip = t > 0.4f ? 4.0f * sinf((t - 0.4f) * 6.2831853f * 0.9f) : 0.0f;
+        SET(ACT_UARM_R, lerpf(-6.0f, -22.0f, up), lerpf(5.0f, 62.0f, up), lerpf(-4.0f, 6.0f, up));
+        SET(ACT_FARM_R, lerpf(20.0f, 60.0f, up), lerpf(20.0f, 128.0f + sip, up), 0.0f);
+        SET(ACT_UARM_L, 0.0f, 8.0f, -4.0f);                    /* the free hand by the hip */
+        SET(ACT_FARM_L, -20.0f, 30.0f, 0.0f);
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], 16.0f * up + 0.5f * sip, a);   /* tipped back */
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], 4.0f * up, a);
     }
 #undef SET
     for (int p = 0; p < ACT_PART_COUNT; ++p)
@@ -333,6 +347,74 @@ static void vault_pose(const AnimState *s, int armed, float (*r)[3], AnimPose *o
     o->root_y = lerpf(o->root_y, up, w);
 }
 
+/* User after milestone 3. Reload: the gun tips onto its side; magazine guns - the left hand drops to the
+ * magazine, pulls it down to the vest, brings a new one up and slaps it home, then goes back to the fore-end;
+ * shotguns - the left hand goes from the vest to the loading port shell after shell. */
+static void reload_pose(const AnimState *s, float (*r)[3])
+{
+    const float u = s->reload;
+    const float in = smooth01(u / 0.12f), out = smooth01((1.0f - u) / 0.12f), k = in < out ? in : out;   /* in and out */
+    r[ACT_FARM_R][2] = lerpf(r[ACT_FARM_R][2], -28.0f, k);           /* tip the gun (it follows the right hand) */
+    r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], r[ACT_FARM_R][1] + 12.0f, k);
+    r[ACT_CHEST][1] -= 6.0f * k;
+    r[ACT_HEAD][1] -= 14.0f * k;                                       /* eyes on the gun */
+    float ua, fa, fy;                                                  /* left upper arm pitch, elbow, forearm yaw */
+    if (s->reload_kind == ANIM_RELOAD_SHELLS) {
+        const float c = 0.5f - 0.5f * cosf(u * 6.2831853f * 4.0f);   /* four trips vest -> port */
+        ua = lerpf(18.0f, 42.0f, c); fa = lerpf(70.0f, 40.0f, c); fy = lerpf(-20.0f, -48.0f, c);
+    } else {
+        /* key times: 0.12 at the magazine, 0.35 at the vest, 0.6 back under the gun, 0.72 slap, 0.88 fore-end */
+        static const float kt[6] = { 0.0f, 0.12f, 0.35f, 0.6f, 0.72f, 0.88f };
+        static const float kua[6] = { 40.0f, 30.0f, 8.0f, 30.0f, 38.0f, 40.0f }, kfa[6] = { 4.0f, 48.0f, 96.0f, 52.0f, 34.0f, 4.0f };
+        static const float kfy[6] = { -45.0f, -30.0f, -10.0f, -30.0f, -38.0f, -45.0f };
+        int i = 0;
+        while (i < 4 && u > kt[i + 1]) ++i;
+        const float f = smooth01((u - kt[i]) / (kt[i + 1] - kt[i]));
+        if (u >= kt[5]) { ua = kua[5]; fa = kfa[5]; fy = kfy[5]; }
+        else { ua = lerpf(kua[i], kua[i + 1], f); fa = lerpf(kfa[i], kfa[i + 1], f); fy = lerpf(kfy[i], kfy[i + 1], f); }
+    }
+    r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], ua, k);
+    r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], fa, k);
+    r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], fy, k);
+}
+
+/* Weapon switch: the arms drop the gun to the hip and bring the next one up (the gun changes at the bottom). */
+static void swap_pose(const AnimState *s, float (*r)[3])
+{
+    const float k = sinf(s->swap * 3.14159265f);                       /* 0 -> 1 at the switch -> 0 */
+    r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], -12.0f, k);
+    r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], 18.0f, k);
+    r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], 10.0f, k);
+    r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], 4.0f, k);              /* the left hand lets go */
+    r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], 12.0f, k);
+    r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, k);
+    r[ACT_CHEST][0] += 10.0f * k;                                      /* a turn of the shoulders */
+    r[ACT_HEAD][1] -= 6.0f * k;
+}
+
+/* Melee: a straight right jab (fists) or a backhand slash (knife), the left hand up in guard. */
+static void melee_pose(const AnimState *s, float (*r)[3])
+{
+    const float u = s->melee;
+    const float strike = u < 0.3f ? smooth01(u / 0.3f) : 1.0f - smooth01((u - 0.3f) / 0.7f);
+    const float guard = smooth01(u / 0.15f) * (1.0f - smooth01((u - 0.75f) / 0.25f));
+    r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], 40.0f, guard);
+    r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], 115.0f, guard);
+    r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], -30.0f, guard);
+    if (s->melee_kind == ANIM_MELEE_KNIFE) {
+        const float sweep = smooth01(u / 0.45f);                        /* from out right to across the body */
+        r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], 72.0f, guard);
+        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], lerpf(-50.0f, 45.0f, sweep), guard);
+        r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], 38.0f, guard);
+        r[ACT_CHEST][0] += lerpf(-18.0f, 22.0f, sweep) * guard;
+    } else {
+        r[ACT_UARM_R][1] = lerpf(lerpf(r[ACT_UARM_R][1], 45.0f, guard), 84.0f, strike);
+        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 8.0f, strike);
+        r[ACT_FARM_R][1] = lerpf(lerpf(r[ACT_FARM_R][1], 110.0f, guard), 8.0f, strike);
+        r[ACT_CHEST][0] += 18.0f * strike;                              /* shoulder into the punch */
+    }
+}
+
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
 {
     memset(o, 0, sizeof *o);
@@ -409,6 +491,9 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
         r[ACT_CHEST][0] += 6.0f * a;
     }
     r[ACT_HEAD][1] = aim_pitch * 0.5f * s->aim - r[ACT_CHEST][1] * 0.5f;
+    if (armed && s->reload > 0.0f) reload_pose(s, r);
+    if (s->swap > 0.0f) swap_pose(s, r);
+    if (!armed && s->melee > 0.0f) melee_pose(s, r);
     if (s->hl > 0.0f) heal_pose(s, r, o);
     if (s->vw > 0.0f) vault_pose(s, armed, r, o);
     /* M21 freefall: belly down (the renderer tilts the body), arms and legs spread, head up. */

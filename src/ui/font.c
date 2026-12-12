@@ -132,7 +132,7 @@ void font_build_atlas(uint8_t *out)
         for (int x = wx; x < wx + FONT_CELL; ++x) out[(y * FONT_TEX_W + x) * 2 + 1] = 255;
 
     /* Control shapes: anti-aliased disc and ring (1 px soft edge, 2 px margin). */
-    const float c = SHAPE_SIZE * 0.5f, r_out = c - 2.0f, ring_w = SHAPE_SIZE * 0.085f;
+    const float c = SHAPE_SIZE * 0.5f, r_out = c - 2.0f, ring_w = SHAPE_SIZE * 0.045f;   /* thinner button borders (user) */
     for (int y = 0; y < SHAPE_SIZE; ++y) {
         for (int x = 0; x < SHAPE_SIZE; ++x) {
             const float dx = (float)x + 0.5f - c, dy = (float)y + 0.5f - c;

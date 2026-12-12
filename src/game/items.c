@@ -36,7 +36,11 @@ const ItemDef k_items[ITEM_COUNT] = {
     [ITEM_SCOPE_RD]    = { "Red dot sight",  IK_SCOPE,  1, 0,                 5,   1,  1,  1.0f },
     [ITEM_SCOPE_2X]    = { "2x scope",       IK_SCOPE,  2, 0,                 5,   1,  1,  1.0f },
     [ITEM_SCOPE_4X]    = { "4x scope",       IK_SCOPE,  3, 0,                 5,   1,  1,  1.0f },
+    [ITEM_ELECTROLYTE] = { "Electrolyte drink", IK_MED, 0, 0,                 10,  1,  2,  4.0f },
+    [ITEM_KNIFE]       = { "Knife",          IK_MELEE,  0, 0,                 1,   1,  1,  0.0f },
 };
+
+const uint8_t k_med_items[MED_KINDS] = { ITEM_BANDAGE, ITEM_FIRSTAID, ITEM_ELECTROLYTE, ITEM_HEALTHSHOT };
 
 const char *item_label(int item)
 {
@@ -46,7 +50,7 @@ const char *item_label(int item)
         "HELMET L1", "HELMET L2", "HELMET L3", "VEST L1", "VEST L2", "VEST L3",
         "BACKPACK L1", "BACKPACK L2", "BACKPACK L3",
         "BANDAGE", "FIRST AID", "HEALTH SHOT",
-        "RED DOT", "2X SCOPE", "4X SCOPE",
+        "RED DOT", "2X SCOPE", "4X SCOPE", "ELECTROLYTE", "KNIFE",
     };
     return item > 0 && item < ITEM_COUNT ? k_label[item] : "";
 }
@@ -88,6 +92,7 @@ int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count)
             {  0,  0,  5,  5, 20, 15, 15, 10,  5,  0, 25 },     /* tier 3: marksman, machine gun, sniper */
         };
         item = ITEM_WEAPON_FIRST + pick(rng, w[t], ITEM_WEAPON_COUNT);
+        if ((int)(next(rng) % 100u) < LOOT_KNIFE_PCT) { item = ITEM_KNIFE; break; }   /* user: melee */
         if ((int)(next(rng) % 100u) < LOOT_SCOPE_PCT) {   /* M22: some weapon spots hold a sight instead */
             static const uint8_t ws[3][3] = { { 75, 25, 0 }, { 45, 40, 15 }, { 25, 40, 35 } };   /* red dot, 2x, 4x */
             item = ITEM_SCOPE_RD + pick(rng, ws[t], 3);
@@ -100,9 +105,10 @@ int item_roll(uint32_t *rng, int tier, int cat, uint8_t *count)
         item = (kind == 0 ? ITEM_HELMET1 : (kind == 1 ? ITEM_VEST1 : ITEM_PACK1)) + lv;
         break;
     }
-    case MAP_LOOT_CAT_MED: {                              /* bandage, first-aid kit, health shot */
-        static const uint8_t w[3][3] = { { 60, 30, 10 }, { 50, 35, 15 }, { 30, 45, 25 } };
-        item = ITEM_BANDAGE + pick(rng, w[t], 3);
+    case MAP_LOOT_CAT_MED: {                              /* bandage, first-aid kit, health shot, electrolyte */
+        static const uint8_t w[3][4] = { { 50, 25, 5, 20 }, { 40, 30, 10, 20 }, { 25, 35, 20, 20 } };
+        static const uint8_t m[4] = { ITEM_BANDAGE, ITEM_FIRSTAID, ITEM_HEALTHSHOT, ITEM_ELECTROLYTE };
+        item = m[pick(rng, w[t], 4)];
         break;
     }
     default: {                                            /* ammo: light, medium, shells */

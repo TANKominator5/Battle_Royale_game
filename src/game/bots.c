@@ -107,7 +107,7 @@ static float loot_want(const Bot *b, int item)
     case IK_HELMET: return item > v->helmet ? 2.5f : 0.0f;
     case IK_VEST:   return item > v->vest ? 2.5f : 0.0f;
     case IK_PACK:   return item > v->pack ? 1.5f : 0.0f;
-    case IK_MED:    return v->count[ITEM_BANDAGE] + v->count[ITEM_FIRSTAID] + v->count[ITEM_HEALTHSHOT] < 4 ? 1.2f : 0.0f;
+    case IK_MED:    return v->count[ITEM_BANDAGE] + v->count[ITEM_FIRSTAID] + v->count[ITEM_HEALTHSHOT] + v->count[ITEM_ELECTROLYTE] < 4 ? 1.2f : 0.0f;
     default:        return 0.0f;                         /* sights: not yet */
     }
 }
@@ -856,7 +856,7 @@ void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, 
         ai.view_yaw = b->yaw;
         ai.aim = (uint8_t)(b->state == BS_ATTACK);
         ai.heal = (uint8_t)(b->health.med == ITEM_BANDAGE ? ANIM_HEAL_BANDAGE : b->health.med == ITEM_FIRSTAID ? ANIM_HEAL_FIRSTAID
-                            : b->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : ANIM_HEAL_NONE);   /* user after M31 */
+                            : b->health.med == ITEM_HEALTHSHOT ? ANIM_HEAL_SHOT : b->health.med == ITEM_ELECTROLYTE ? ANIM_HEAL_DRINK : ANIM_HEAL_NONE);
         ai.face_view = (uint8_t)(b->state == BS_ATTACK || b->scanning);
         anim_step(&b->anim, &ai, dt);
     }
@@ -892,11 +892,14 @@ int bots_hit(Bots *bs, int i, GameState *g, float dmg, int zone, int attacker, c
     else bs->kills_by_bots++;
     /* Death: everything it carried drops where it fell. */
     const float pos[3] = { b->p.x, b->p.y, b->p.z };
+    const int crate = loot_crate_new(&g->loot, pos, b->yaw);       /* user after milestone 3: a death crate */
+    g->loot.drop_crate = (uint8_t)(crate + 1);
     for (int s = 0; s < 2; ++s) inv_drop_weapon(&b->inv, &g->loot, s, pos, b->yaw + 60.0f * (float)s);
     inv_drop_gear(&b->inv, &g->loot, IK_HELMET, pos, b->yaw);
     inv_drop_gear(&b->inv, &g->loot, IK_VEST, pos, b->yaw + 120.0f);
     for (int it = 1; it < ITEM_COUNT; ++it) if (b->inv.count[it]) inv_drop_stack(&b->inv, &g->loot, it, pos, b->yaw + 30.0f * (float)it);
     inv_drop_gear(&b->inv, &g->loot, IK_PACK, pos, b->yaw + 200.0f);
+    g->loot.drop_crate = 0;
     release_claim(bs, b);
     b->state = BS_DEAD;
     b->dead_t = 0.0f;

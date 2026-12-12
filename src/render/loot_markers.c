@@ -90,7 +90,25 @@ static const LShape k_shapes[ITEM_COUNT] = {
         { 0.022f, 0.030f, 0.030f, -0.115f, 0.036f, 0.0f, 0x26, 0x28, 0x26 },
         { 0.012f, 0.014f, 0.014f, 0.0f, 0.070f, 0.0f, 0x3C, 0x3E, 0x40 },
         { 0.060f, 0.008f, 0.020f, 0.0f, 0.008f, 0.0f, 0x3C, 0x3E, 0x40 } } },
+    [ITEM_ELECTROLYTE] = { 4, {                                                /* blue can standing up */
+        { 0.034f, 0.062f, 0.034f, 0.0f, 0.062f, 0.0f, 0x2E, 0x6C, 0xC8 },
+        { 0.035f, 0.016f, 0.035f, 0.0f, 0.070f, 0.0f, 0xF2, 0xF4, 0xF6 },      /* white band */
+        { 0.030f, 0.006f, 0.030f, 0.0f, 0.128f, 0.0f, 0xC8, 0xCC, 0xD0 },      /* lid */
+        { 0.024f, 0.006f, 0.024f, 0.0f, 0.004f, 0.0f, 0xA8, 0xAC, 0xB0 } } },  /* base */
+    [ITEM_KNIFE]       = { 3, {                                                /* blade, guard, handle */
+        { 0.090f, 0.004f, 0.016f, 0.060f, 0.006f, 0.0f, 0xC8, 0xCC, 0xD0 },
+        { 0.008f, 0.010f, 0.030f, -0.034f, 0.010f, 0.0f, 0x3C, 0x3E, 0x40 },
+        { 0.055f, 0.012f, 0.014f, -0.095f, 0.012f, 0.0f, 0x2E, 0x26, 0x20 } } },
 };
+
+/* Death crate (user after milestone 3): an olive ammunition chest with a lid, two straps and a latch
+ * (sizes before LOOT_MARKER_SCALE: about 0.9 x 0.55 x 0.5 m as drawn). */
+static const LShape k_crate = { 5, {
+    { 0.333f, 0.185f, 0.200f, 0.0f, 0.185f, 0.0f, 0x56, 0x5E, 0x44 },
+    { 0.340f, 0.022f, 0.207f, 0.0f, 0.372f, 0.0f, 0x46, 0x4C, 0x38 },
+    { 0.022f, 0.190f, 0.205f, -0.20f, 0.186f, 0.0f, 0x2E, 0x30, 0x2A },
+    { 0.022f, 0.190f, 0.205f, 0.20f, 0.186f, 0.0f, 0x2E, 0x30, 0x2A },
+    { 0.040f, 0.040f, 0.008f, 0.0f, 0.300f, -0.205f, 0xB8, 0x9A, 0x40 } } };
 
 #define VSTRIDE    16                                       /* float x, y, z + u8 rgba */
 #define MAX_BOXES  2600                                     /* 62,400 vertices: 16-bit indices */
@@ -214,14 +232,21 @@ static void plain_box(const LShape *s, LBox *o)
 static void build_cell(LootGL *g, const LootState *l, int c)
 {
     int nd = 0, ns = 0;
+    /* a crate is drawn once, as its first item still in it; the rest of its items are not drawn */
+    int rep[LOOT_MAX_CRATES];
+    for (int k = 0; k < LOOT_MAX_CRATES; ++k) rep[k] = -1;
+    for (int i = 0; i < l->n; ++i)
+        if (l->items[i].crate && !(l->items[i].flags & LOOT_TAKEN) && rep[l->items[i].crate - 1] < 0) rep[l->items[i].crate - 1] = i;
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < l->n; ++i) {
             const LootItem *it = &l->items[i];
             if ((it->flags & LOOT_TAKEN) || cell_of(it->x, it->z) != c) continue;
+            if (it->crate && rep[it->crate - 1] != i) { g->item_nbox[i] = 0; continue; }
             LShape tmp;
-            const LShape *sh = item_shape(it->item, &tmp);
+            const LShape *sh = it->crate ? &k_crate : item_shape(it->item, &tmp);
             if (!sh->n) continue;
-            const float a = it->yaw_deg * 0.017453293f, ax = cosf(a), az = sinf(a);
+            const float yd = it->crate ? l->crates[it->crate - 1].yaw_deg : it->yaw_deg;
+            const float a = yd * 0.017453293f, ax = cosf(a), az = sinf(a);
             const float o[3] = { it->x, it->y + 0.005f, it->z };
             if (pass == 0) {
                 if (nd + sh->n + l->n >= MAX_BOXES) { g->item_nbox[i] = 0; continue; }   /* never overflow */
@@ -298,6 +323,10 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
     g->last_drawn = g->last_ranges = g->last_rebuilt = 0;
     if (!g->ready || !t->ready || !l->n) return;
     if (!g->built || g->version != l->version || g->seed != l->seed) mark_changes(g, l);
+    if (g->crate_seen != l->crate_seq) {                 /* a crate changed: redraw the cells with crates */
+        g->crate_seen = l->crate_seq;
+        for (int k = 0; k < l->ncrates; ++k) g->dirty[cell_of(l->crates[k].x, l->crates[k].z)] = 1;
+    }
     if (g->take_seen != l->take_seq) {
         if (l->take_seq - g->take_seen > LOOT_TAKE_Q) mark_changes(g, l);
         else hide_taken(g, l);

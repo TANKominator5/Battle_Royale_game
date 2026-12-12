@@ -42,6 +42,10 @@ typedef struct AnimState {
     float   ff_t, ch_t;     /* seconds in freefall / under the canopy */
     float   vu, vw;         /* window vault: progress 0..1 (kept while blending out) and pose weight */
     float   vh[2];          /* window vault: hand hold on the sill (forward, up from the feet), m */
+    /* user after milestone 3: weapon switch, reload, melee (progress 0..1, 0 = not doing it) */
+    float   swap, reload, melee;
+    uint8_t reload_kind;    /* ANIM_RELOAD_* */
+    uint8_t melee_kind;     /* ANIM_MELEE_* */
 } AnimState;
 
 typedef struct AnimInput {
@@ -59,9 +63,17 @@ typedef struct AnimInput {
     float   drop_h;         /* height above the ground in the descent, m */
     float   vault;          /* window vault progress 0..1 (0 = not vaulting); view_yaw = the climb direction */
     float   vault_hand[2];  /* the sill edge to plant the hands on: forward, up from the feet, m */
+    float   swap;           /* weapon switch progress 0..1: the old one goes down, the new one comes up (0 = none) */
+    float   reload;         /* reload progress 0..1 (0 = not reloading) */
+    uint8_t reload_kind;    /* ANIM_RELOAD_MAG / ANIM_RELOAD_SHELLS */
+    float   melee;          /* punch / knife swing progress 0..1 (0 = none) */
+    uint8_t melee_kind;     /* ANIM_MELEE_FIST / ANIM_MELEE_KNIFE */
 } AnimInput;
 
-enum { ANIM_HEAL_NONE = 0, ANIM_HEAL_BANDAGE, ANIM_HEAL_FIRSTAID, ANIM_HEAL_SHOT };
+enum { ANIM_RELOAD_MAG = 0, ANIM_RELOAD_SHELLS = 1 };
+enum { ANIM_MELEE_FIST = 0, ANIM_MELEE_KNIFE = 1 };
+
+enum { ANIM_HEAL_NONE = 0, ANIM_HEAL_BANDAGE, ANIM_HEAL_FIRSTAID, ANIM_HEAL_SHOT, ANIM_HEAL_DRINK };
 
 /* Per part: yaw, pitch, roll (degrees, about the part's pivot) + root offsets. */
 typedef struct AnimPose {

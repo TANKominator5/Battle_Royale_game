@@ -100,7 +100,7 @@ static void med_start(Health *h, int m)
 {
     h->med = m;
     h->use_t = 0.0f;
-    h->use_len = m == ITEM_FIRSTAID ? MED_FIRSTAID_S : (m == ITEM_BANDAGE ? MED_BANDAGE_S : MED_SHOT_S);
+    h->use_len = m == ITEM_FIRSTAID ? MED_FIRSTAID_S : (m == ITEM_BANDAGE ? MED_BANDAGE_S : (m == ITEM_ELECTROLYTE ? MED_DRINK_S : MED_SHOT_S));
 }
 
 int health_use(Health *h, const Inventory *v)
@@ -112,6 +112,8 @@ int health_use(Health *h, const Inventory *v)
         else if (v->count[ITEM_BANDAGE]) m = ITEM_BANDAGE;
         else if (v->count[ITEM_FIRSTAID]) m = ITEM_FIRSTAID;
     }
+    if (!m && v->count[ITEM_HEALTHSHOT] && h->boost <= 0.0f && h->hp < 70.0f) m = ITEM_HEALTHSHOT;
+    if (!m && v->count[ITEM_ELECTROLYTE] && h->boost <= 0.0f) m = ITEM_ELECTROLYTE;
     if (!m && v->count[ITEM_HEALTHSHOT] && h->boost <= 0.0f) m = ITEM_HEALTHSHOT;
     if (!m) return 0;
     med_start(h, m);
@@ -121,9 +123,9 @@ int health_use(Health *h, const Inventory *v)
 int health_can_use(const Health *h, const Inventory *v, int item)
 {
     if (h->med || h->hp <= 0.0f) return 0;
-    if (item != ITEM_BANDAGE && item != ITEM_FIRSTAID && item != ITEM_HEALTHSHOT) return 0;
+    if (item != ITEM_BANDAGE && item != ITEM_FIRSTAID && item != ITEM_HEALTHSHOT && item != ITEM_ELECTROLYTE) return 0;
     if (!v->count[item]) return 0;
-    if (item == ITEM_HEALTHSHOT) return h->hp < 100.0f && h->boost <= 0.0f;
+    if (item == ITEM_HEALTHSHOT || item == ITEM_ELECTROLYTE) return h->hp < 100.0f && h->boost <= 0.0f;
     return h->hp < MED_CAP_SMALL;                          /* bandage, first-aid kit */
 }
 
@@ -140,8 +142,8 @@ void health_step(Health *h, Inventory *v, float dt)
 {
     for (int i = 0; i < 4; ++i) if (h->hurt_t[i] > 0.0f) h->hurt_t[i] -= dt;
     if (h->hp <= 0.0f) { h->med = 0; h->boost = 0.0f; return; }
-    if (h->boost > 0.0f) {                                 /* health shot: +40 over 20 s */
-        float add = MED_SHOT_HP / MED_SHOT_OVER_S * dt;
+    if (h->boost > 0.0f) {                                 /* health shot: +40 over 20 s; electrolyte +25 over 15 s */
+        float add = (h->boost_rate > 0.0f ? h->boost_rate : MED_SHOT_HP / MED_SHOT_OVER_S) * dt;
         if (add > h->boost) add = h->boost;
         h->boost -= add;
         h->hp += add;
@@ -156,8 +158,12 @@ void health_step(Health *h, Inventory *v, float dt)
         if (h->hp < MED_CAP_SMALL) h->hp = h->hp + MED_BANDAGE_HP > MED_CAP_SMALL ? MED_CAP_SMALL : h->hp + MED_BANDAGE_HP;
     } else if (h->med == ITEM_FIRSTAID) {
         if (h->hp < MED_CAP_SMALL) h->hp = MED_CAP_SMALL;
+    } else if (h->med == ITEM_ELECTROLYTE) {
+        h->boost = MED_DRINK_HP;
+        h->boost_rate = MED_DRINK_HP / MED_DRINK_OVER_S;
     } else {
         h->boost = MED_SHOT_HP;
+        h->boost_rate = MED_SHOT_HP / MED_SHOT_OVER_S;
     }
     health_cancel(h);
 }
