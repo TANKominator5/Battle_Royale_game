@@ -18,7 +18,7 @@
 #define INVUI_H  300.0f
 #define INVUI_MAX_ENTRIES 12
 
-enum { INVE_WEAPON = 0, INVE_GEAR, INVE_STACK };
+enum { INVE_WEAPON = 0, INVE_GEAR, INVE_STACK, INVE_SCOPE };   /* SCOPE: fitted on the gun in slot index */
 
 typedef struct InvEntry {
     int kind;                 /* INVE_* */
@@ -27,7 +27,7 @@ typedef struct InvEntry {
     int can_drop;
 } InvEntry;
 
-enum { INVUI_NONE = 0, INVUI_DROP, INVUI_CLOSE, INVUI_INSIDE, INVUI_FIT };
+enum { INVUI_NONE = 0, INVUI_DROP, INVUI_CLOSE, INVUI_INSIDE, INVUI_FIT, INVUI_DETACH };
 
 void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v);
 

@@ -41,6 +41,7 @@ typedef struct UiButton {
     uint8_t  dev;                  /* dev tool (different tint) */
     uint8_t  ghost;                /* touch area only: drawn by someone else (the minimap) */
     uint8_t  glyph;                /* button icon UBI_* + 1 (0 = the text label); the value line stays under it */
+    uint8_t  big_glyph;            /* the icon fills more of a round button (BAG) */
     float    x, y, w, h;           /* rect: x,y,w,h. circle: centre x,y and radius w */
     char     label[16];
     char     value[16];            /* optional second line */

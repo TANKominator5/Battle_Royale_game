@@ -1343,7 +1343,9 @@ static void app_update_inventory(App *a, const Controls *c)
         InvEntry e;
         const int act = invui_hit(v, c->tap_x, c->tap_y, &e);
         if (act == INVUI_CLOSE) a->inv_open = 0;
-        else if (act == INVUI_FIT) {
+        else if (act == INVUI_DETACH) {
+            inv_detach_scope(v, &a->game.loot, e.index, pos, a->game.yaw_deg);   /* user: the sight off the gun */
+        } else if (act == INVUI_FIT) {
             inv_fit_scope(v, e.item);                      /* M22: sight from the bag onto the gun in hand */
         } else if (act == INVUI_DROP) {
             if (e.kind == INVE_WEAPON) inv_drop_weapon(v, &a->game.loot, e.index, pos, a->game.yaw_deg);
@@ -2079,6 +2081,8 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         if (prop) pose.hidden &= ~(1u << ACT_RIFLE);
         anim_bones(&pose, sk, bones[n]);
         actors_gear_tint(tint[n], gear[0], gear[1], gear[2]);
+        fx_set_reload(&a->rend.fx, shown ? a->panim.reload : 0.0f, a->panim.reload_kind == ANIM_RELOAD_SHELLS,
+                      bones[n] + ACT_FARM_L * 12);
         {   /* M22: the gun in hand is its own model (fx), posed by the rifle part; the baked rifle is hidden */
             const int wpn = shown;
             if (wpn && a->match == MATCH_GROUND) {

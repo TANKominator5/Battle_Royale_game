@@ -410,6 +410,17 @@ static Deco *lbox(Map *m, double cx, double cz, double rot, double lx0, double l
     return d;
 }
 
+/* Tilted beam in the same local frame as lbox: (lx, y, lz) to (lx, y, lz), half width hw, half height hh. */
+static Deco *lbeam(Map *m, double cx, double cz, double rot, double lx0, double y0, double lz0, double lx1, double y1,
+                   double lz1, double hw, double hh, double r, double g, double b, int small)
+{
+    const double a = rot * 3.14159265358979 / 180.0, c = cos(a), s = sin(a);
+    Deco *d = deco(m, cx + lx0 * c - lz0 * s, cz + lx0 * s + lz0 * c, cx + lx1 * c - lz1 * s, cz + lx1 * s + lz1 * c,
+                   y0, y1, r, g, b, 0, small);
+    if (d) { d->shape = DECO_BEAM; d->r0 = hw; d->r1 = hh; }
+    return d;
+}
+
 /* Deterministic hash in 0..1 for procedural props (ruins). */
 static double hash01(double x, double z, int k)
 {
@@ -825,19 +836,43 @@ static void landmarks(Map *m)
             deco(m, x - 0.05, z - 0.05, x + 0.05, z + 0.05, y + H + 0.5, y + H + 2.5, RGB_(0x2E3032), 0, 1);
             break;
         }
-        case PF_EXCAVATOR: {                 /* X Z ROT */
+        case PF_EXCAVATOR: {                 /* X Z ROT: tracked excavator, boom up, stick and bucket down (user: no more bricks) */
             const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
-            lbox(m, x, z, a, -2.3, -1.6, 2.3, -0.9, g - 0.1, g + 0.9, RGB_(0x2E3030), SOLID_, 0);
-            lbox(m, x, z, a, -2.3, 0.9, 2.3, 1.6, g - 0.1, g + 0.9, RGB_(0x2E3030), SOLID_, 0);
-            lbox(m, x, z, a, -1.6, -1.4, 1.4, 1.4, g + 0.9, g + 2.2, RGB_(0xE0B028), SOLID_, 0);
-            lbox(m, x, z, a, 0.2, -1.4, 1.5, -0.1, g + 2.2, g + 3.5, RGB_(0xE0B028), SOLID_, 0);
-            lbox(m, x, z, a, 0.25, -1.45, 1.45, -0.15, g + 2.6, g + 3.3, RGB_(0x303A44), 0, 1);
-            lbox(m, x, z, a, -2.0, -1.2, -1.6, 1.2, g + 1.0, g + 2.1, RGB_(0xB08A20), SOLID_, 1);
-            lbox(m, x, z, a, 1.4, -0.25, 2.6, 0.25, g + 2.2, g + 3.0, RGB_(0xE0B028), 0, 0);
-            lbox(m, x, z, a, 2.4, -0.25, 3.6, 0.25, g + 3.0, g + 3.8, RGB_(0xE0B028), 0, 0);
-            lbox(m, x, z, a, 3.4, -0.25, 4.6, 0.25, g + 3.8, g + 4.6, RGB_(0xE0B028), 0, 0);
-            lbox(m, x, z, a, 4.4, -0.2, 4.9, 0.2, g + 1.0, g + 4.6, RGB_(0xE0B028), 0, 1);
-            lbox(m, x, z, a, 4.2, -0.6, 5.3, 0.6, g + 0.1, g + 1.1, RGB_(0x3A3C3C), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+            const unsigned yel = 0xE0B028, yel_d = 0xB08A20, trk = 0x2E3030, steel = 0xC8CCD0;
+            for (int sd = -1; sd <= 1; sd += 2) {                      /* tracks with sloped ends */
+                const double lz = sd * 1.25;
+                lbox(m, x, z, a, -2.05, lz - 0.36, 2.05, lz + 0.36, g - 0.1, g + 0.45, RGB_(trk), SOLID_, 0);   /* long lower run */
+                lbox(m, x, z, a, -1.65, lz - 0.36, 1.65, lz + 0.36, g + 0.45, g + 0.85, RGB_(trk), SOLID_, 0);  /* shorter top */
+                lbeam(m, x, z, a, 1.52, g + 0.72, lz, 1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);       /* bevels */
+                lbeam(m, x, z, a, -1.52, g + 0.72, lz, -1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);
+                lbox(m, x, z, a, -1.62, lz - 0.37, 1.62, lz + 0.37, g + 0.82, g + 0.87, RGB_(0x46484A), 0, 1);   /* track plates */
+            }
+            {   /* slew ring between the tracks and the house */
+                const double c0 = cos(a * 3.14159265358979 / 180.0), s0 = sin(a * 3.14159265358979 / 180.0);
+                (void)c0; (void)s0;
+                cyl(m, x, z, 0.95, 0.95, g + 0.85, g + 1.05, RGB_(0x3A3C3C), 0, 1, 8);
+            }
+            lbox(m, x, z, a, -1.45, -1.30, 1.20, 1.30, g + 1.05, g + 2.05, RGB_(yel), SOLID_, 0);       /* house */
+            lbox(m, x, z, a, -2.00, -1.22, -1.45, 1.22, g + 1.10, g + 1.95, RGB_(yel_d), SOLID_, 0);    /* counterweight */
+            lbeam(m, x, z, a, -2.00, g + 1.95, 0.0, -1.30, g + 2.12, 0.0, 1.22, 0.06, RGB_(yel_d), 1); /* its bevelled top */
+            lbox(m, x, z, a, 0.10, -1.30, 1.22, -0.12, g + 2.05, g + 3.30, RGB_(yel), SOLID_, 0);       /* cab */
+            lbox(m, x, z, a, 1.20, -1.24, 1.26, -0.18, g + 2.30, g + 3.18, RGB_(0x2C3A48), 0, 1);       /* windscreen */
+            lbox(m, x, z, a, 0.18, -1.33, 1.14, -1.27, g + 2.40, g + 3.18, RGB_(0x2C3A48), 0, 1);       /* side window */
+            lbox(m, x, z, a, 0.05, -1.35, 1.27, -0.07, g + 3.30, g + 3.38, RGB_(yel_d), 0, 1);          /* roof lip */
+            cyl(m, x + (-1.0) * cos(a * 0.0174532925) - 0.75 * sin(a * 0.0174532925),
+                z + (-1.0) * sin(a * 0.0174532925) + 0.75 * cos(a * 0.0174532925), 0.07, 0.06, g + 2.05, g + 2.75,
+                RGB_(0x2A2A2A), 0, 1, 4);                                                          /* exhaust stack */
+            /* boom (two pieces with the knuckle), its ram, the stick, its ram, the bucket and its teeth */
+            lbeam(m, x, z, a, 0.95, g + 1.85, 0.30, 2.95, g + 4.45, 0.30, 0.20, 0.27, RGB_(yel), 0);
+            lbeam(m, x, z, a, 2.85, g + 4.40, 0.30, 3.95, g + 4.62, 0.30, 0.19, 0.25, RGB_(yel), 0);
+            lbeam(m, x, z, a, 0.90, g + 1.35, 0.30, 1.75, g + 2.70, 0.30, 0.10, 0.10, RGB_(0x3A3C3C), 1);
+            lbeam(m, x, z, a, 1.70, g + 2.62, 0.30, 2.35, g + 3.62, 0.30, 0.06, 0.06, RGB_(steel), 1);
+            lbeam(m, x, z, a, 3.90, g + 4.62, 0.30, 4.55, g + 1.55, 0.30, 0.17, 0.21, RGB_(yel), 0);
+            lbeam(m, x, z, a, 2.60, g + 4.70, 0.30, 3.35, g + 5.05, 0.30, 0.09, 0.09, RGB_(0x3A3C3C), 1);
+            lbeam(m, x, z, a, 3.30, g + 5.02, 0.30, 3.95, g + 4.98, 0.30, 0.05, 0.05, RGB_(steel), 1);
+            lbeam(m, x, z, a, 4.55, g + 1.55, 0.30, 4.15, g + 0.55, 0.30, 0.55, 0.26, RGB_(0x3A3C3C), 0);   /* bucket */
+            lbeam(m, x, z, a, 4.25, g + 0.40, 0.30, 4.70, g + 0.48, 0.30, 0.55, 0.05, RGB_(0x8A8C8E), 1);   /* teeth */
+            lbox(m, x, z, a, 3.85, -0.30, 4.85, 0.90, g - 0.05, g + 1.20, 0, 0, 0, MAP_COLL_MOVE | MAP_COLL_SHOT, 1)->shape = DECO_HIDDEN;
             break;
         }
         case PF_TRUCK: {                     /* X Z ROT R G B */

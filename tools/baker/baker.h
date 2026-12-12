@@ -49,7 +49,8 @@ typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot, pier; } Brid
 
 /* Design maps: props built from axis-aligned boxes (pool, loungers, tanks, ...). */
 #define MAX_DECOS       4096
-enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3, DECO_STAIR = 4, DECO_HIDDEN = 5 };   /* hidden: collider only */
+enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3, DECO_STAIR = 4, DECO_HIDDEN = 5, DECO_BEAM = 6 };   /* hidden: collider only;
+                                                     * BEAM: a box along the 3D segment (x0,y0,z0)-(x1,y1,z1), half width r0, half height r1 */
 typedef struct Deco {
     double   x0, z0, x1, z1, y0, y1;  /* BOX / WEDGE: AABB; OBOX: segment (x0,z0)-(x1,z1); CYL: centre in x0,z0 */
     double   rgb[3];                /* albedo 0..255 */
@@ -85,6 +86,10 @@ static inline void deco_aabb(const Deco *d, double out[4])
     } else if (d->shape == DECO_OBOX) {
         out[0] = (d->x0 < d->x1 ? d->x0 : d->x1) - d->r0; out[2] = (d->x0 < d->x1 ? d->x1 : d->x0) + d->r0;
         out[1] = (d->z0 < d->z1 ? d->z0 : d->z1) - d->r0; out[3] = (d->z0 < d->z1 ? d->z1 : d->z0) + d->r0;
+    } else if (d->shape == DECO_BEAM) {
+        const double r = d->r0 > d->r1 ? d->r0 : d->r1;
+        out[0] = (d->x0 < d->x1 ? d->x0 : d->x1) - r; out[2] = (d->x0 < d->x1 ? d->x1 : d->x0) + r;
+        out[1] = (d->z0 < d->z1 ? d->z0 : d->z1) - r; out[3] = (d->z0 < d->z1 ? d->z1 : d->z0) + r;
     } else { out[0] = d->x0; out[1] = d->z0; out[2] = d->x1; out[3] = d->z1; }
 }
 

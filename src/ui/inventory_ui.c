@@ -15,10 +15,14 @@ static int entries(const Inventory *v, InvEntry *out)
     int n = 0;
     for (int s = 0; s < 2; ++s)
         if (v->weapon[s]) out[n++] = (InvEntry){ INVE_WEAPON, s, v->weapon[s], 1, 1 };
+    for (int s = 0; s < 2; ++s)                              /* user: sights come off the guns (DETACH) */
+        if (v->weapon[s] && v->scope[s]) out[n++] = (InvEntry){ INVE_SCOPE, s, v->scope[s], 1, 1 };
     const int gear[3] = { v->helmet, v->vest, v->pack }, kinds[3] = { IK_HELMET, IK_VEST, IK_PACK };
     for (int g = 0; g < 3; ++g)
-        if (gear[g]) {
-            const int ok = kinds[g] != IK_PACK || inv_weight(v) <= INV_CAP_NONE + 1e-3f;
+        if (gear[g] && n < INVUI_MAX_ENTRIES) {
+            const float w = inv_weight(v) - 1e-3f;
+            const int ok = kinds[g] == IK_PACK ? w <= INV_CAP_NONE + inv_vest_room(v->vest)
+                         : kinds[g] == IK_VEST ? w <= inv_capacity(v) - inv_vest_room(v->vest) : 1;
             out[n++] = (InvEntry){ INVE_GEAR, kinds[g], gear[g], 1, ok };
         }
     for (int i = 1; i < ITEM_COUNT && n < INVUI_MAX_ENTRIES; ++i)
@@ -99,7 +103,10 @@ void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v)
             const float tw = text_w(b, &p, cap, item_label(e[k].item));
             if (tw > iw - 6.0f) cap *= (iw - 6.0f) / tw;
             text(b, &p, x + 6.0f, y + 12.0f, cap, 0xF4F4F0FFu, item_label(e[k].item));
-            if (e[k].kind == INVE_STACK) {
+            if (e[k].kind == INVE_SCOPE) {
+                text(b, &p, x + 6.0f, y + 36.0f, 10.0f, 0xF2C14EFFu, "ON");
+                text(b, &p, x + 24.0f, y + 36.0f, 10.0f, 0xF4F4F0C0u, item_label(v->weapon[e[k].index]));
+            } else if (e[k].kind == INVE_STACK) {
                 char c[12];
                 StrBuf cs;
                 sb_init(&cs, c, (int)sizeof c);
@@ -111,11 +118,12 @@ void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v)
             }
         }
         /* DROP (or FIT for a sight that fits the gun in hand): 64 x 60 on the right of the cell. */
-        const int fit = can_fit(v, &e[k]);
-        const char *bt = fit ? "FIT" : "DROP";
+        const int fit = can_fit(v, &e[k]), det = e[k].kind == INVE_SCOPE;
+        const char *bt = det ? "DETACH" : (fit ? "FIT" : "DROP");
         rect(b, &p, x + CELL_W - DROP_W, y + 2.0f, DROP_W, CELL_H - 4.0f,
-             fit ? 0x6E5A2AE0u : (e[k].can_drop ? 0x8A3A2CE0u : 0x3A3A3AA0u));
-        text(b, &p, x + CELL_W - DROP_W + (DROP_W - text_w(b, &p, 11.0f, bt)) * 0.5f, y + 26.0f, 11.0f,
+             (fit || det) ? 0x6E5A2AE0u : (e[k].can_drop ? 0x8A3A2CE0u : 0x3A3A3AA0u));
+        const float bc = det ? 9.0f : 11.0f;                 /* DETACH is a long word for the 64-unit button */
+        text(b, &p, x + CELL_W - DROP_W + (DROP_W - text_w(b, &p, bc, bt)) * 0.5f, y + 27.0f, bc,
              e[k].can_drop ? 0xF4F4F0FFu : 0xF4F4F060u, bt);
     }
 }
@@ -132,6 +140,7 @@ int invui_hit(const Inventory *v, float x, float y, InvEntry *e)
         if (x >= cx + CELL_W - DROP_W && x <= cx + CELL_W && y >= cy && y <= cy + CELL_H) {
             if (!list[k].can_drop) return INVUI_INSIDE;
             *e = list[k];
+            if (list[k].kind == INVE_SCOPE) return INVUI_DETACH;
             return can_fit(v, &list[k]) ? INVUI_FIT : INVUI_DROP;
         }
     }

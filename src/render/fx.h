@@ -39,6 +39,9 @@ typedef struct FxGL {
     int      held_item, held_scope;
     float    held_bone[12];       /* rifle part: rest pose -> posed, model units */
     float    held_pos[3], held_yaw;
+    float    reload_u;            /* user after milestone 3: reload progress (0 = none) ... */
+    int      reload_shells;       /* ... shell by shell (shotguns) */
+    float    lhand_bone[12];      /* ... the left forearm part: the magazine / shell in the left hand */
     float    muzzle[3], muzzle_dir[3];   /* world, from the last frame the gun was drawn */
     int      muzzle_ok;
     int      last_draws, last_tris;
@@ -54,6 +57,8 @@ void fx_shot(FxGL *f, const float from[3], const float to[3], int hit, int surfa
 void fx_flash(FxGL *f);
 /* The gun to draw in the hand this frame (weapon_item 0 = none). */
 void fx_set_held(FxGL *f, int weapon_item, int scope_item, const float bone[12], const float pos[3], float yaw_deg);
+/* Reload progress 0..1 (0 = none) and the left forearm bone: the magazine leaves the gun for the left hand. */
+void fx_set_reload(FxGL *f, float u, int shells, const float lbone[12]);
 void fx_update(FxGL *f, float dt);
 /* M27: a new match: no tracers, puffs or flash left over. */
 void fx_clear(FxGL *f);

@@ -597,13 +597,14 @@ void hud_top(Batch *b, int32_t w, int32_t h, const HudState *st)
     if (st->bag_btn) {                                    /* BAG: load on its rim, backpack level bottom right */
         const float c[3] = { CTRL_BAG };
         const float k = st->bag_k < 0.0f ? 0.0f : (st->bag_k > 1.0f ? 1.0f : st->bag_k);
-        arc(b, &p, c[0], c[1], c[2] + 4.0f, 3.0f, 1.0f, 0x10141270u);
-        arc(b, &p, c[0], c[1], c[2] + 4.0f, 3.0f, k, k > 0.95f ? 0xE8782CFFu : 0xF4F4F0F0u);
-        if (st->pack) {
-            static const uint32_t k_lv[4] = { 0, 0xD8D8D0FFu, 0x5AA8E8FFu, 0xB070E0FFu };
+        arc(b, &p, c[0], c[1], c[2] + 3.0f, 3.0f, 1.0f, 0xF4F4F040u);                    /* the empty rim */
+        arc(b, &p, c[0], c[1], c[2] + 3.0f, 3.0f, k, k > 0.95f ? 0xE8782CFFu : (k > 0.8f ? 0xF2C14EFFu : 0xF4F4F0F0u));
+        if (st->pack) {                                   /* the level, small, in the bottom-right corner of the icon */
+            static const uint32_t k_lv[4] = { 0, 0xE8E8E0FFu, 0x6AB8F0FFu, 0xC080F0FFu };
             char t[2] = { (char)('0' + st->pack), 0 };
-            disc(b, &p, c[0] + c[2] * 0.62f, c[1] + c[2] * 0.55f, 8.0f, 0x101412D0u);
-            text_centre(b, &p, c[0] + c[2] * 0.62f, c[1] + c[2] * 0.55f - 5.0f, 10.0f, k_lv[st->pack & 3], t);
+            const float tx = c[0] + c[2] * 0.42f, ty = c[1] + c[2] * 0.20f;
+            text(b, &p, tx + 1.0f, ty + 1.0f, 11.0f, 0x000000C0u, t);                    /* shadow */
+            text(b, &p, tx, ty, 11.0f, k_lv[st->pack & 3], t);
         }
     }
 }

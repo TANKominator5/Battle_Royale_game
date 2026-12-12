@@ -33,6 +33,10 @@ typedef enum PickResult { PICK_NONE = 0, PICK_ALL, PICK_PART, PICK_FULL } PickRe
 void  inv_reset(Inventory *v);
 float inv_weight(const Inventory *v);
 float inv_capacity(const Inventory *v);
+/* Extra room a worn vest gives (user after milestone 3). */
+float inv_vest_room(int vest_item);
+/* Takes the sight off the gun in slot s into the bag (onto the ground if there is no room). 1 if detached. */
+int   inv_detach_scope(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg);
 
 /* How many units of loot item i would fit (0 = backpack full). */
 int   inv_room_for(const Inventory *v, int item, int count);
@@ -40,7 +44,7 @@ int   inv_room_for(const Inventory *v, int item, int count);
 /* Picks up loot item idx; anything it replaces is dropped at pos. */
 PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], float yaw_deg);
 
-/* Drops the weapon in slot s at pos (no-op if empty). */
+/* Drops the weapon in slot s at pos (no-op if empty); its loaded rounds and sight go into the bag first. */
 void  inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg);
 
 /* Drops the worn helmet / vest / backpack (kind = IK_*); a backpack only if the

@@ -109,7 +109,8 @@ typedef struct Bots {
     int64_t   perc_ns;           /* M31: perception CPU (when BotCtx.clock_ns is set), cumulative */
     /* M26 */
     float     next_hint;         /* match time of the next hint */
-    int       hunt;              /* index of the last bot hunting the player, -1 none */
+    int       hunt;              /* index of the bot hunting the player (one at a time, user after milestone 3), -1 none */
+    float     next_hunt;         /* match time the next hunter may be sent */
     float     hunt_t, hunt_loot_t;
     int       hints_sent, duels_done, hunt_guns;
 } Bots;

@@ -94,6 +94,13 @@ void fx_set_held(FxGL *f, int weapon_item, int scope_item, const float bone[12],
     f->held_yaw = yaw_deg;
 }
 
+void fx_set_reload(FxGL *f, float u, int shells, const float lbone[12])
+{
+    f->reload_u = u;
+    f->reload_shells = shells;
+    if (u > 0.0f) memcpy(f->lhand_bone, lbone, sizeof f->lhand_bone);
+}
+
 void fx_clear(FxGL *f)
 {
     memset(f->tracer, 0, sizeof f->tracer);
@@ -164,6 +171,31 @@ static uint8_t *quad_lit(uint8_t *v, const float c[4][3], uint8_t r, uint8_t g, 
     return v;
 }
 
+/* Box around a rest-pose point of the left forearm part (metres; rest: arm hanging, -y down the hand). */
+static uint8_t *lhand_box(uint8_t *v, const FxGL *f, const Mat4 *model, const float c[3], const float hs[3],
+                          uint8_t r, uint8_t g, uint8_t b)
+{
+    float q[8][3];
+    const float *B = f->lhand_bone, *m = model->m, U = ACTORS_MESH_UNITS;
+    for (int k = 0; k < 8; ++k) {
+        const float p[3] = { (c[0] + ((k & 1) ? hs[0] : -hs[0])) * U, (c[1] + ((k & 2) ? hs[1] : -hs[1])) * U,
+                             (c[2] + ((k & 4) ? hs[2] : -hs[2])) * U };
+        const float t0 = B[0] * p[0] + B[1] * p[1] + B[2] * p[2] + B[3];
+        const float t1 = B[4] * p[0] + B[5] * p[1] + B[6] * p[2] + B[7];
+        const float t2 = B[8] * p[0] + B[9] * p[1] + B[10] * p[2] + B[11];
+        q[k][0] = m[0] * t0 + m[4] * t1 + m[8] * t2 + m[12];
+        q[k][1] = m[1] * t0 + m[5] * t1 + m[9] * t2 + m[13];
+        q[k][2] = m[2] * t0 + m[6] * t1 + m[10] * t2 + m[14];
+    }
+    static const uint8_t fc[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+    for (int i = 0; i < 6; ++i) {
+        const float qq[4][3] = { { q[fc[i][0]][0], q[fc[i][0]][1], q[fc[i][0]][2] }, { q[fc[i][1]][0], q[fc[i][1]][1], q[fc[i][1]][2] },
+                                 { q[fc[i][2]][0], q[fc[i][2]][1], q[fc[i][2]][2] }, { q[fc[i][3]][0], q[fc[i][3]][1], q[fc[i][3]][2] } };
+        v = quad_lit(v, qq, r, g, b);
+    }
+    return v;
+}
+
 static uint8_t *held_box(uint8_t *v, const HeldXf *h, float x0, float x1, float y0, float y1, float t,
                          uint8_t r, uint8_t g, uint8_t b)
 {
@@ -220,8 +252,15 @@ static int build_held(FxGL *f, const float cam[3], uint8_t **pv)
     uint8_t *v = *pv;
     int boxes = 0;
     float mx = -1.0f, my = 0.0f, top = 0.06f;
+    /* reload (user after milestone 3): the magazine is out of the gun while the left hand changes it */
+    static const int8_t k_mag[WEAPON_SHAPE_COUNT][2] = { { -1, -1 }, { -1, -1 }, { 2, -1 }, { 2, -1 }, { 5, 6 }, { 2, -1 },
+                                                         { 5, -1 }, { 3, -1 }, { -1, -1 }, { -1, -1 }, { 7, -1 } };
+    const float ru = f->reload_u;
+    const int has_mag = w != 1 && w != 8 && w != 9;                      /* not the revolver or the shotguns */
+    const int mag_out = has_mag && !f->reload_shells && ru > 0.13f && ru < 0.62f;
     for (int i = 0; i < ws->n; ++i) {
         const WBox *b = &ws->b[i];
+        if (mag_out && (i == k_mag[w][0] || i == k_mag[w][1])) continue;
         v = held_box(v, &h, b->x0, b->x1, b->y0, b->y1, b->t, b->r, b->g, b->b);
         ++boxes;
         if (b->x1 > mx) { mx = b->x1; my = (b->y0 + b->y1) * 0.5f; }
@@ -237,6 +276,21 @@ static int build_held(FxGL *f, const float cam[3], uint8_t **pv)
         v = held_box(v, &h, -hl, hl, top + 0.010f, top + 0.054f, 0.044f, 0x2C, 0x30, 0x2E);
         v = held_box(v, &h, -0.03f, 0.03f, top, top + 0.012f, 0.026f, 0x3C, 0x3E, 0x40);
         boxes += 2;
+    }
+    if (mag_out) {                                     /* in the left hand: hanging from the palm */
+        float len = 0.11f, wid = 0.045f, th = 0.028f;
+        if (k_mag[w][0] >= 0) {
+            const WBox *mb = &ws->b[k_mag[w][0]];
+            len = mb->y1 - mb->y0; wid = mb->x1 - mb->x0; th = mb->t;
+            if (k_mag[w][1] >= 0) len += ws->b[k_mag[w][1]].y1 - ws->b[k_mag[w][1]].y0;
+        }
+        const float c[3] = { -0.227f, 0.845f - len * 0.5f, -0.012f }, hs[3] = { th * 0.5f, len * 0.5f, wid * 0.5f };
+        v = lhand_box(v, f, &h.model, c, hs, 0x2E, 0x30, 0x32);
+        ++boxes;
+    } else if (f->reload_shells && ru > 0.0f && w >= 8) {   /* a shell in the fingers */
+        const float c[3] = { -0.227f, 0.825f, -0.020f }, hs[3] = { 0.010f, 0.022f, 0.010f };
+        v = lhand_box(v, f, &h.model, c, hs, 0xB8, 0x30, 0x28);
+        ++boxes;
     }
     held_point(&h, mx + 0.02f, my, 0.0f, f->muzzle);
     float back[3];

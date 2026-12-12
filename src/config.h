@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3b"
+#define GAME_VERSION  "0.0.1-hm3c"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -169,6 +169,9 @@
 #define INV_CAP_L1               150.0f
 #define INV_CAP_L2               200.0f
 #define INV_CAP_L3               250.0f
+#define INV_VEST_L1              30.0f  /* vests add room too (user after milestone 3) */
+#define INV_VEST_L2              40.0f
+#define INV_VEST_L3              50.0f
 #define SLOT_DROP_HOLD_S         0.8f   /* hold a weapon slot this long to drop the weapon */
 #define PLAYER_JUMP_V            4.2f   /* m/s */
 #define GRAVITY                  9.8f
@@ -285,6 +288,9 @@
 #define BOT_HUNT_LOOT_S          30.0f  /* unarmed last bot: loot this long, then it finds a gun */
 #define BOT_HUNT_HEAL_HP         60.0f  /* the hunter heals below this when out of sight */
 #define BOT_HUNT_CLOSE_M         30.0f  /* the hunter closes in to this range */
+#define BOT_HUNT_START_S         75.0f  /* user after milestone 3: from now on one bot at a time comes for the player ... */
+#define BOT_HUNT_GAP_S           40.0f  /* ... the next one this long after the last hunter dies ... */
+#define BOT_HUNT_GAP_MIN_S       15.0f  /* ... shrinking to this by the end of the match */
 #define BOT_RELOOT_S             20.0f  /* roaming under-equipped: look for loot again after this */
 /* Weapons (M22; per-gun stats and recoil live in game/weapons.c). */
 #define SCOPE_IN_S               0.14f  /* raising / lowering the sight */

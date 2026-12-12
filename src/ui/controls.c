@@ -63,6 +63,7 @@ void controls_init(Controls *c, int show_dev)
     c->btn[BTN_JUMP].glyph = UBI_JUMP + 1;
     c->btn[BTN_MED].glyph = UBI_MED + 1;
     c->btn[BTN_BAG].glyph = UBI_BAG + 1;
+    c->btn[BTN_BAG].big_glyph = 1;
     c->btn[BTN_PAUSE].glyph = UBI_PAUSE + 1;
     c->btn[BTN_CROUCH].glyph = UBI_CROUCH + 1;
     c->btn[BTN_OPEN].glyph = UBI_DOOR_OPEN + 1;
@@ -321,7 +322,7 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
         const float r = u->w * px->kx;
         batch_shape(b, SHAPE_DISC, u->x * px->kx, u->y * px->ky, r, fill);
         batch_shape(b, SHAPE_RING, u->x * px->kx, u->y * px->ky, r, edge);
-        if (u->glyph && b->hud_ready) draw_glyph_value(b, px, u, u->x, u->y, u->w * 1.2f);
+        if (u->glyph && b->hud_ready) draw_glyph_value(b, px, u, u->x, u->y, u->w * (u->big_glyph ? 1.42f : 1.2f));
         else draw_label(b, px, u->x, u->y, u->label, u->value, COL_TEXT);
     } else {
         const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;

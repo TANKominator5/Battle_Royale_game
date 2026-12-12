@@ -97,6 +97,8 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
             }
         } else if (d->shape == DECO_WEDGE) {
             put_collider(coll, d->x0, d->y0, d->z0, d->x1, 0.5 * (d->y0 + d->y1), d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else if (d->shape == DECO_BEAM) {
+            continue;                                              /* booms and rams: no collider */
         } else if (d->shape == DECO_STAIR) {
             int ax;
             double t0, sg, L, u0, u1;

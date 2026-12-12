@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "platform/log.h"
 #include "game/weapons.h"
 #include "world/collide.h"
 
@@ -22,6 +23,7 @@ void bots_new_match(Bots *bs, const World *w, uint32_t seed)
     bs->rng = seed ^ 0xB07B07u;
     bs->player_killed_by = -1;
     bs->hunt = -1;
+    bs->next_hunt = BOT_HUNT_START_S;
     bs->next_hint = BOT_HINT_FIRST_S;
     nav_build(&bs->nav, w);
     int order[MAP_LANDING_COUNT];
@@ -729,10 +731,37 @@ static void director(Bots *bs, GameState *g, const World *w, float match_t, cons
         else if (bs->b[i].state == BS_WAIT) ++waiting;
     }
     if (!ctx->player_alive) return;
-    /* HUNT: exactly one bot left (none still to land) */
-    if (alive == 1 && !waiting) {
-        Bot *b = &bs->b[last];
-        if (bs->hunt != last) { bs->hunt = last; bs->hunt_t = 0.0f; bs->hunt_loot_t = 0.0f; }
+    /* HUNT: the last bot; before that (user after milestone 3) one armed bot at a time from BOT_HUNT_START_S,
+     * the nearest to the player; the next is sent a while after the hunter dies, sooner as the match goes on. */
+    const int final_one = alive == 1 && !waiting;
+    int h = -1;
+    if (final_one) h = last;
+    else {
+        if (bs->hunt >= 0 && !bot_active(&bs->b[bs->hunt])) {
+            float gap = BOT_HUNT_GAP_S - (match_t - BOT_HUNT_START_S) * ((BOT_HUNT_GAP_S - BOT_HUNT_GAP_MIN_S) / 480.0f);
+            if (gap < BOT_HUNT_GAP_MIN_S) gap = BOT_HUNT_GAP_MIN_S;
+            bs->next_hunt = match_t + gap;
+            bs->hunt = -1;
+        }
+        if (bs->hunt < 0 && match_t >= bs->next_hunt) {
+            float bd = 1e30f;
+            for (int i = 0; i < bs->n; ++i) {
+                const Bot *c = &bs->b[i];
+                if (!bot_active(c) || !has_gun(c)) continue;
+                const float dx = c->p.x - ctx->player[0], dz = c->p.z - ctx->player[2], d2 = dx * dx + dz * dz;
+                if (d2 < bd) { bd = d2; h = i; }
+            }
+            if (h < 0) bs->next_hunt = match_t + 5.0f;            /* nobody armed yet: look again soon */
+        } else {
+            h = bs->hunt;
+        }
+    }
+    if (h >= 0) {
+        Bot *b = &bs->b[h];
+        if (bs->hunt != h) {
+            bs->hunt = h; bs->hunt_t = 0.0f; bs->hunt_loot_t = 0.0f; b->duel_with = -1;
+            LOGI("bots: bot %d hunts the player (t %.0f s, %d alive)", h, match_t, alive);
+        }
         bs->hunt_t -= dt;
         if (!has_gun(b)) {                                   /* arm up first; a fallback gun after 30 s */
             bs->hunt_loot_t += dt;
@@ -747,7 +776,7 @@ static void director(Bots *bs, GameState *g, const World *w, float match_t, cons
             } else if (b->state != BS_LOOT) {
                 enter(bs, b, BS_LOOT, g, w);
             }
-            return;
+            if (final_one) return;
         }
         if (bs->hunt_t <= 0.0f && b->state != BS_ATTACK) {    /* the exact position, every 3 s */
             bs->hunt_t = BOT_HUNT_PERIOD_S;
@@ -769,9 +798,8 @@ static void director(Bots *bs, GameState *g, const World *w, float match_t, cons
                 b->stuck_t = st;
             }
         }
-        return;
+        if (final_one) return;
     }
-    bs->hunt = -1;
     /* hints */
     if (match_t < bs->next_hint) return;
     const int k = 2 + (int)(match_t / 120.0f);

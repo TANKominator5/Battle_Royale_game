@@ -363,15 +363,18 @@ static void reload_pose(const AnimState *s, float (*r)[3])
         const float c = 0.5f - 0.5f * cosf(u * 6.2831853f * 4.0f);   /* four trips vest -> port */
         ua = lerpf(18.0f, 42.0f, c); fa = lerpf(70.0f, 40.0f, c); fy = lerpf(-20.0f, -48.0f, c);
     } else {
-        /* key times: 0.12 at the magazine, 0.35 at the vest, 0.6 back under the gun, 0.72 slap, 0.88 fore-end */
-        static const float kt[6] = { 0.0f, 0.12f, 0.35f, 0.6f, 0.72f, 0.88f };
-        static const float kua[6] = { 40.0f, 30.0f, 8.0f, 30.0f, 38.0f, 40.0f }, kfa[6] = { 4.0f, 48.0f, 96.0f, 52.0f, 34.0f, 4.0f };
-        static const float kfy[6] = { -45.0f, -30.0f, -10.0f, -30.0f, -38.0f, -45.0f };
+        /* key times: 0.12 at the magazine, 0.35 down at the vest (old one away, new one out), 0.6 back under the gun,
+         * 0.70 slap it home, 0.78 up to the charging handle, 0.86 pulled back, 0.95 on the fore-end again */
+        static const float kt[8] = { 0.0f, 0.12f, 0.35f, 0.60f, 0.70f, 0.78f, 0.86f, 0.95f };
+        static const float kua[8] = { 40.0f, 30.0f, 6.0f, 30.0f, 40.0f, 52.0f, 46.0f, 40.0f };
+        static const float kfa[8] = { 4.0f, 48.0f, 100.0f, 52.0f, 30.0f, 36.0f, 58.0f, 4.0f };
+        static const float kfy[8] = { -45.0f, -30.0f, -8.0f, -30.0f, -40.0f, -62.0f, -72.0f, -45.0f };
         int i = 0;
-        while (i < 4 && u > kt[i + 1]) ++i;
+        while (i < 6 && u > kt[i + 1]) ++i;
         const float f = smooth01((u - kt[i]) / (kt[i + 1] - kt[i]));
-        if (u >= kt[5]) { ua = kua[5]; fa = kfa[5]; fy = kfy[5]; }
+        if (u >= kt[7]) { ua = kua[7]; fa = kfa[7]; fy = kfy[7]; }
         else { ua = lerpf(kua[i], kua[i + 1], f); fa = lerpf(kfa[i], kfa[i + 1], f); fy = lerpf(kfy[i], kfy[i + 1], f); }
+        if (u > 0.68f && u < 0.74f) r[ACT_FARM_R][1] += 6.0f * sinf((u - 0.68f) / 0.06f * 3.14159265f);   /* the slap jolts the gun */
     }
     r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], ua, k);
     r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], fa, k);

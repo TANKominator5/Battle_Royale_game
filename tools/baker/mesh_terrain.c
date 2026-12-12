@@ -678,6 +678,40 @@ static uint32_t ostair(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, 
     return tris;
 }
 
+/* Beam: a box along a 3D segment (tilted excavator booms, rams). */
+static uint32_t obeam(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d, const float *light,
+                      double *ymin, double *ymax)
+{
+    double ax[3] = { d->x1 - d->x0, d->y1 - d->y0, d->z1 - d->z0 };
+    const double l = sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+    if (l < 1e-6) return 0;
+    for (int k = 0; k < 3; ++k) ax[k] /= l;
+    double sd[3] = { -ax[2], 0.0, ax[0] };                       /* sideways: horizontal, across the beam */
+    double sl = sqrt(sd[0] * sd[0] + sd[2] * sd[2]);
+    if (sl < 1e-6) { sd[0] = 1.0; sd[2] = 0.0; sl = 1.0; }
+    sd[0] /= sl; sd[2] /= sl;
+    const double up[3] = { sd[1] * ax[2] - sd[2] * ax[1], sd[2] * ax[0] - sd[0] * ax[2], sd[0] * ax[1] - sd[1] * ax[0] };
+    const double a[3] = { d->x0, d->y0, d->z0 }, w = d->r0, h = d->r1;
+    double c[8][3];
+    for (int k = 0; k < 8; ++k) {
+        const double t = (k & 1) ? l : 0.0, s = (k & 2) ? w : -w, u = (k & 4) ? h : -h;
+        for (int i = 0; i < 3; ++i) c[k][i] = a[i] + ax[i] * t + sd[i] * s + up[i] * u;
+    }
+    static const int f[6][4] = { { 4, 5, 6, 7 }, { 0, 2, 1, 3 }, { 2, 3, 6, 7 }, { 0, 4, 1, 5 }, { 0, 2, 4, 6 }, { 1, 5, 3, 7 } };
+    const double nrm[6][3] = { { up[0], up[1], up[2] }, { -up[0], -up[1], -up[2] }, { sd[0], sd[1], sd[2] },
+                               { -sd[0], -sd[1], -sd[2] }, { -ax[0], -ax[1], -ax[2] }, { ax[0], ax[1], ax[2] } };
+    uint32_t tris = 0;
+    for (int fi = 0; fi < 6; ++fi) {
+        const double sh = 0.62 + 0.24 * nrm[fi][1] + 0.10 * (nrm[fi][0] * 0.6 - nrm[fi][2] * 0.8);
+        double rgb[3];
+        for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * sh;
+        double P[4][3];
+        for (int q = 0; q < 4; ++q) for (int i = 0; i < 3; ++i) P[q][i] = c[f[fi][q]][i];
+        tris += oquad(vb, ib, v0, ox, oz, P, nrm[fi], rgb, ymin, ymax);
+    }
+    return tris;
+}
+
 /* Deco chunk key: its centre. */
 static void deco_centre(const Deco *d, double *mx, double *mz)
 {
@@ -713,6 +747,9 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
             tris += ostair(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
             break;
         case DECO_HIDDEN:
+            break;
+        case DECO_BEAM:
+            tris += obeam(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
             break;
         case DECO_OBOX:
             tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);

@@ -15,6 +15,8 @@ void inv_reset(Inventory *v)
 
 int inv_level(int item) { return item ? k_items[item].level : 0; }
 
+static LootItem *drop_item(LootState *l, int item, int count, const float pos[3], float yaw_deg, int k);
+
 float inv_weight(const Inventory *v)
 {
     float w = 0.0f;
@@ -25,7 +27,39 @@ float inv_weight(const Inventory *v)
 float inv_capacity(const Inventory *v)
 {
     static const float k_cap[4] = { INV_CAP_NONE, INV_CAP_L1, INV_CAP_L2, INV_CAP_L3 };
-    return k_cap[inv_level(v->pack)];
+    return k_cap[inv_level(v->pack)] + inv_vest_room(v->vest);
+}
+
+float inv_vest_room(int vest_item)
+{
+    static const float k_room[4] = { 0.0f, INV_VEST_L1, INV_VEST_L2, INV_VEST_L3 };
+    return k_room[inv_level(vest_item) & 3];
+}
+
+/* A gun leaving the hands (dropped, swapped): its loaded rounds and its sight go back into the bag as far as they
+ * fit (user after milestone 3); what does not fit stays with the gun. */
+static void unload_into_bag(Inventory *v, int s)
+{
+    if (!v->weapon[s]) return;
+    const int ammo = k_items[v->weapon[s]].ammo;
+    if (ammo && v->mag[s]) {
+        const int n = inv_room_for(v, ammo, v->mag[s]);
+        v->count[ammo] = (uint16_t)(v->count[ammo] + n);
+        v->mag[s] = (uint8_t)(v->mag[s] - n);
+    }
+    if (v->scope[s] && inv_room_for(v, v->scope[s], 1) >= 1) {
+        v->count[v->scope[s]]++;
+        v->scope[s] = 0;
+    }
+}
+
+int inv_detach_scope(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg)
+{
+    if (s < 0 || s > 1 || !v->weapon[s] || !v->scope[s]) return 0;
+    if (inv_room_for(v, v->scope[s], 1) >= 1) v->count[v->scope[s]]++;
+    else drop_item(l, v->scope[s], 1, pos, yaw_deg, 1);             /* no room: it goes on the ground */
+    v->scope[s] = 0;
+    return 1;
 }
 
 int inv_room_for(const Inventory *v, int item, int count)
@@ -120,6 +154,7 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
         const uint8_t rounds = it->rounds, scope = it->scope;
         if (s < 0) {                                               /* both full: swap the one in hand */
             s = v->active != INV_NO_SLOT ? v->active : 0;
+            unload_into_bag(v, s);
             take(l, idx);
             LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
             if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }   /* the gun keeps its magazine and sight */
@@ -185,6 +220,7 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
 void inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], float yaw_deg)
 {
     if (s < 0 || s > 1 || v->weapon[s] == ITEM_NONE) return;
+    unload_into_bag(v, s);
     LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
     if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }       /* the gun keeps its magazine and sight */
     v->weapon[s] = ITEM_NONE;
@@ -197,7 +233,8 @@ int inv_drop_gear(Inventory *v, LootState *l, int kind, const float pos[3], floa
 {
     uint8_t *worn = kind == IK_HELMET ? &v->helmet : (kind == IK_VEST ? &v->vest : (kind == IK_PACK ? &v->pack : NULL));
     if (!worn || !*worn) return 0;
-    if (kind == IK_PACK && inv_weight(v) > INV_CAP_NONE + 1e-3f) return 0;   /* the load would not fit */
+    if (kind == IK_PACK && inv_weight(v) > INV_CAP_NONE + inv_vest_room(v->vest) + 1e-3f) return 0;   /* load would not fit */
+    if (kind == IK_VEST && inv_weight(v) > inv_capacity(v) - inv_vest_room(v->vest) + 1e-3f) return 0;
     LootItem *o = drop_item(l, *worn, 1, pos, yaw_deg, 2);
     if (o && kind != IK_PACK) {
         const uint16_t d = kind == IK_HELMET ? v->helmet_dur : v->vest_dur;

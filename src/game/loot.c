@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "game/weapons.h"
 #include "world/collide.h"
 
 void loot_spawn(LootState *l, const World *w, uint32_t match_seed)
@@ -41,7 +42,7 @@ void loot_spawn(LootState *l, const World *w, uint32_t match_seed)
             it->count = count;
             it->spot = (uint8_t)i;
             it->flags = 0;
-            it->rounds = 0;                              /* guns are found empty (M22) */
+            it->rounds = item_weapon_index(item) >= 0 ? k_weapons[item_weapon_index(item)].mag : 0;   /* found loaded (user) */
             it->scope = 0;
             l->per_kind[k_items[item].kind]++;
             /* A weapon comes with one stack of its ammo lying next to it. */
