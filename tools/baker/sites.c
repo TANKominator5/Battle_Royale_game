@@ -110,6 +110,7 @@ void pads_apply(Map *m)
 {
     for (int s = 0; s < m->nsites; ++s) {
         const Site *st = &m->sites[s];
+        if (m->design && !st->pad) continue;                 /* hills, quarry, ruins keep their shape */
         const int comp = st->type == MAP_SITE_COMPOUND;
         const double blend = comp ? COMP_BLEND_M : TOWN_BLEND_M, reach = st->r + blend;
         const int i0 = (int)((st->x - reach) / HM_STEP_M) - 1, i1 = (int)((st->x + reach) / HM_STEP_M) + 1;
@@ -124,7 +125,7 @@ void pads_apply(Map *m)
                 } else {
                     d = sqrt(dx * dx + dz * dz);
                 }
-                if (d >= reach) continue;
+                if (d >= reach || (m->design && m->wclass[zi * HM_N + xi])) continue;   /* never fill water */
                 const double w = d <= st->r ? 1.0 : smooth01((reach - d) / blend);
                 double *h = &m->h[zi * HM_N + xi];
                 *h += (st->y - *h) * w;

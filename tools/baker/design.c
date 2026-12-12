@@ -1,0 +1,405 @@
+/* Survive Royale baker - design maps: the island built from a hand-made layout
+ * (design/map_layout.txt, traced from the user's picture design/map_reference.png)
+ * instead of the seed generator's stages 1-6. Never compiled into the APK.
+ *
+ * Water comes from a 513 x 513 class mask (sea, lake, river, pond) plus river
+ * channels drawn as polylines (across the bridge gaps of the picture). Land
+ * height grows with the distance to the nearest water, plus gentle noise, the
+ * listed hills / ridges / plateaus, steep cliffs on listed coasts and a terraced
+ * quarry pit. Water depth grows with the distance to the shore: rivers and
+ * ponds stay wadeable (< 1 m), the lake and the sea do not. Sites, roads
+ * (bridges found over water), fields and hand-placed buildings follow the file.
+ * Exactly-rounded ops only (sqrt, floor, + - * /), strtod for the file. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "baker.h"
+
+#define D_PTS     320
+#define D_HILLS   64
+
+typedef struct DPoly { int n, asphalt; double w; double x[D_PTS], z[D_PTS]; } DPoly;
+typedef struct DHill { double x0, z0, x1, z1, r, h; int rock, plateau; } DHill;
+
+static struct {
+    uint64_t seed;
+    char     water[260], forest[260];
+    int      nsite;
+    struct { char name[24]; int type, pad, tier; double x, z, r; } site[MAP_MAX_SITES];
+    int      nriver;
+    DPoly    river[8];
+    int      nhill;
+    DHill    hill[D_HILLS];
+    int      ncliff;
+    double   cliff[32][3];
+    int      nquarry;
+    double   quarry[4][4];
+    int      nfield;
+    double   field[64][5];
+    int      nroad;
+    DPoly    road[MAX_ROADS];
+    int      nfoot;
+    double   foot[8][4];
+    int      nhouse;
+    struct { int site, type, rot; double x, z; } house[160];
+} D;
+
+/* ---- Parsing ------------------------------------------------------------------- */
+
+static int nums(char **tok, int ntok, int from, double *out, int cap)
+{
+    int n = 0;
+    for (int i = from; i < ntok && n < cap; ++i) {
+        char *end;
+        out[n] = strtod(tok[i], &end);
+        if (end == tok[i]) return -1;
+        ++n;
+    }
+    return n;
+}
+
+static int read_pgm(const char *path, uint8_t *dst)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { fprintf(stderr, "design: cannot open %s\n", path); return 1; }
+    int w = 0, h = 0, mx = 0;
+    if (fscanf(f, "P5 %d %d %d", &w, &h, &mx) != 3 || w != (int)HM_N || h != (int)HM_N || mx != 255) {
+        fprintf(stderr, "design: %s must be a %ux%u 8-bit PGM\n", path, HM_N, HM_N);
+        fclose(f);
+        return 1;
+    }
+    fgetc(f);                                         /* the single whitespace after the header */
+    const size_t got = fread(dst, 1, HM_N * HM_N, f);
+    fclose(f);
+    if (got != HM_N * HM_N) { fprintf(stderr, "design: %s is short\n", path); return 1; }
+    return 0;
+}
+
+int design_load(const char *path)
+{
+    memset(&D, 0, sizeof D);
+    D.seed = 48;
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "design: cannot open %s\n", path); return 1; }
+    char line[4096];
+    int ln = 0;
+    while (fgets(line, sizeof line, f)) {
+        ++ln;
+        char *hash = strchr(line, '#');
+        if (hash) *hash = 0;
+        char *tok[700];
+        int nt = 0;
+        for (char *t = strtok(line, " \t\r\n"); t && nt < 700; t = strtok(NULL, " \t\r\n")) tok[nt++] = t;
+        if (!nt) continue;
+        double v[640];
+        const char *k = tok[0];
+        int bad = 0;
+        if (!strcmp(k, "seed") && nt == 2) D.seed = (uint64_t)strtoull(tok[1], NULL, 10);
+        else if (!strcmp(k, "water") && nt == 2) snprintf(D.water, sizeof D.water, "%s", tok[1]);
+        else if (!strcmp(k, "forest") && nt == 2) snprintf(D.forest, sizeof D.forest, "%s", tok[1]);
+        else if (!strcmp(k, "site") && nt == 8 && D.nsite < (int)MAP_MAX_SITES) {
+            if (nums(tok, nt, 3, v, 5) != 5) bad = 1;
+            else {
+                const char *ty = tok[2];
+                const int type = !strcmp(ty, "compound") ? (int)MAP_SITE_COMPOUND : !strcmp(ty, "farm") ? (int)MAP_SITE_FARM : (int)MAP_SITE_TOWN;
+                D.site[D.nsite].type = type;
+                D.site[D.nsite].pad = (int)v[3];
+                D.site[D.nsite].tier = (int)v[4];
+                D.site[D.nsite].x = v[0]; D.site[D.nsite].z = v[1]; D.site[D.nsite].r = v[2];
+                snprintf(D.site[D.nsite].name, sizeof D.site[0].name, "%s", tok[1]);
+                if (!strcmp(ty, "special")) D.site[D.nsite].type = -(int)MAP_SITE_TOWN;   /* no automatic houses */
+                ++D.nsite;
+            }
+        } else if (!strcmp(k, "river") && nt >= 6 && D.nriver < 8) {
+            const int n = nums(tok, nt, 1, v, 1 + 2 * D_PTS);
+            if (n < 5 || !(n & 1)) bad = 1;
+            else {
+                DPoly *p = &D.river[D.nriver++];
+                p->w = v[0];
+                p->n = (n - 1) / 2;
+                for (int i = 0; i < p->n; ++i) { p->x[i] = v[1 + 2 * i]; p->z[i] = v[2 + 2 * i]; }
+            }
+        } else if ((!strcmp(k, "hill") && nt == 6) || (!strcmp(k, "ridge") && nt == 8) || (!strcmp(k, "plateau") && nt == 5)) {
+            const int n = nums(tok, nt, 1, v, 7);
+            if (n < 4 || D.nhill >= D_HILLS) bad = 1;
+            else {
+                DHill *h = &D.hill[D.nhill++];
+                if (k[0] == 'r') { h->x0 = v[0]; h->z0 = v[1]; h->x1 = v[2]; h->z1 = v[3]; h->r = v[4]; h->h = v[5]; h->rock = (int)v[6]; }
+                else { h->x0 = h->x1 = v[0]; h->z0 = h->z1 = v[1]; h->r = v[2]; h->h = v[3]; h->rock = k[0] == 'h' ? (int)v[4] : 0; }
+                h->plateau = k[0] == 'p';
+            }
+        } else if (!strcmp(k, "cliff") && nt == 4 && D.ncliff < 32) {
+            if (nums(tok, nt, 1, D.cliff[D.ncliff], 3) != 3) bad = 1; else ++D.ncliff;
+        } else if (!strcmp(k, "quarry") && nt == 5 && D.nquarry < 4) {
+            if (nums(tok, nt, 1, D.quarry[D.nquarry], 4) != 4) bad = 1; else ++D.nquarry;
+        } else if (!strcmp(k, "field") && nt == 6 && D.nfield < 64) {
+            if (nums(tok, nt, 1, D.field[D.nfield], 5) != 5) bad = 1; else ++D.nfield;
+        } else if (!strcmp(k, "road") && nt >= 6 && D.nroad < MAX_ROADS) {
+            const int n = nums(tok, nt, 2, v, 2 * D_PTS);
+            if (n < 4 || (n & 1)) bad = 1;
+            else {
+                DPoly *p = &D.road[D.nroad++];
+                p->asphalt = !strcmp(tok[1], "asphalt");
+                p->n = n / 2;
+                for (int i = 0; i < p->n; ++i) { p->x[i] = v[2 * i]; p->z[i] = v[2 * i + 1]; }
+            }
+        } else if (!strcmp(k, "footbridge") && nt == 5 && D.nfoot < 8) {
+            if (nums(tok, nt, 1, D.foot[D.nfoot], 4) != 4) bad = 1; else ++D.nfoot;
+        } else if (!strcmp(k, "house") && nt == 6 && D.nhouse < 160) {
+            if (nums(tok, nt, 1, v, 5) != 5) bad = 1;
+            else {
+                D.house[D.nhouse].site = (int)v[0]; D.house[D.nhouse].type = (int)v[1];
+                D.house[D.nhouse].x = v[2]; D.house[D.nhouse].z = v[3]; D.house[D.nhouse].rot = (int)v[4] & 3;
+                ++D.nhouse;
+            }
+        } else bad = 1;
+        if (bad) { fprintf(stderr, "design: %s line %d: cannot read '%s'\n", path, ln, k); fclose(f); return 1; }
+    }
+    fclose(f);
+    if (!D.water[0] || !D.forest[0] || D.nsite < 2) { fprintf(stderr, "design: needs water, forest and sites\n"); return 1; }
+    return 0;
+}
+
+/* ---- Helpers ---------------------------------------------------------------------- */
+
+static double seg_dist(double px, double pz, double ax, double az, double bx, double bz)
+{
+    const double sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz;
+    const double t = l2 > 0.0 ? clampd(((px - ax) * sx + (pz - az) * sz) / l2, 0.0, 1.0) : 0.0;
+    const double dx = px - ax - sx * t, dz = pz - az - sz * t;
+    return sqrt(dx * dx + dz * dz);
+}
+
+/* Chamfer distance (metres) from every sample to the nearest sample where src != 0. */
+static void distance_to(const uint8_t *src, double *out)
+{
+    const double a = HM_STEP_M, b = HM_STEP_M * sqrt(2.0);
+    for (int i = 0; i < HM_N * HM_N; ++i) out[i] = src[i] ? 0.0 : 1e9;
+    for (int z = 0; z < HM_N; ++z)
+        for (int x = 0; x < HM_N; ++x) {
+            double *d = &out[z * HM_N + x];
+            if (x > 0 && d[-1] + a < *d) *d = d[-1] + a;
+            if (z > 0) {
+                const double *u = d - HM_N;
+                if (u[0] + a < *d) *d = u[0] + a;
+                if (x > 0 && u[-1] + b < *d) *d = u[-1] + b;
+                if (x + 1 < HM_N && u[1] + b < *d) *d = u[1] + b;
+            }
+        }
+    for (int z = HM_N - 1; z >= 0; --z)
+        for (int x = HM_N - 1; x >= 0; --x) {
+            double *d = &out[z * HM_N + x];
+            if (x + 1 < HM_N && d[1] + a < *d) *d = d[1] + a;
+            if (z + 1 < HM_N) {
+                const double *u = d + HM_N;
+                if (u[0] + a < *d) *d = u[0] + a;
+                if (x + 1 < HM_N && u[1] + b < *d) *d = u[1] + b;
+                if (x > 0 && u[-1] + b < *d) *d = u[-1] + b;
+            }
+        }
+}
+
+static double bump(double t) { if (t >= 1.0) return 0.0; const double u = 1.0 - t * t; return u * u; }
+
+/* Fractal value noise in [0,1] (noise2 is unit-lattice value noise). */
+static double fbm(double x, double z, double wl, int oct, uint32_t salt)
+{
+    double s = 0.0, amp = 1.0, norm = 0.0, f = 1.0 / wl;
+    for (int o = 0; o < oct; ++o) {
+        s += noise2(x * f, z * f, salt + (uint32_t)o * 0x9E37u) * amp;
+        norm += amp; amp *= 0.5; f *= 2.0;
+    }
+    return s / norm;
+}
+
+/* ---- Terrain ----------------------------------------------------------------------- */
+
+static void terrain(Map *m)
+{
+    static uint8_t wet[HM_N * HM_N], dry[HM_N * HM_N];
+    static double dl[HM_N * HM_N], dw[HM_N * HM_N], dli[HM_N * HM_N];
+    /* Rivers drawn as channels join the traced pieces across the bridges. */
+    for (int r = 0; r < D.nriver; ++r) {
+        const DPoly *p = &D.river[r];
+        for (int i = 0; i + 1 < p->n; ++i) {
+            const double hw = p->w * 0.5, ex = hw + 2.0;
+            const double x0 = (p->x[i] < p->x[i + 1] ? p->x[i] : p->x[i + 1]) - ex, x1 = (p->x[i] > p->x[i + 1] ? p->x[i] : p->x[i + 1]) + ex;
+            const double z0 = (p->z[i] < p->z[i + 1] ? p->z[i] : p->z[i + 1]) - ex, z1 = (p->z[i] > p->z[i + 1] ? p->z[i] : p->z[i + 1]) + ex;
+            for (int zi = (int)(z0 / HM_STEP_M); zi <= (int)(z1 / HM_STEP_M) + 1; ++zi)
+                for (int xi = (int)(x0 / HM_STEP_M); xi <= (int)(x1 / HM_STEP_M) + 1; ++xi) {
+                    if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N) continue;
+                    uint8_t *c = &m->wclass[zi * HM_N + xi];
+                    if (*c == 0 && seg_dist(xi * HM_STEP_M, zi * HM_STEP_M, p->x[i], p->z[i], p->x[i + 1], p->z[i + 1]) < hw) *c = 3;
+                }
+        }
+    }
+    for (int i = 0; i < HM_N * HM_N; ++i) { wet[i] = m->wclass[i] != 0; dry[i] = !wet[i]; }
+    distance_to(wet, dl);                             /* land: metres to the nearest water */
+    distance_to(dry, dw);                             /* water: metres to the shore */
+    for (int i = 0; i < HM_N * HM_N; ++i) wet[i] = m->wclass[i] >= 2;
+    distance_to(wet, dli);                            /* land: metres to the nearest inland water */
+    const uint32_t salt = (uint32_t)baker_stream_seed(m->seed, FEAT_TERRAIN);
+    for (int zi = 0; zi < HM_N; ++zi)
+        for (int xi = 0; xi < HM_N; ++xi) {
+            const int i = zi * HM_N + xi;
+            const double x = xi * HM_STEP_M, z = zi * HM_STEP_M;
+            const int c = m->wclass[i];
+            double h;
+            if (c) {
+                const double d = dw[i];
+                switch (c) {
+                case 1:  h = MAP_SEA_LEVEL_M - (0.4 + 6.1 * smooth01(d / 34.0)); break;
+                case 2:  h = MAP_SEA_LEVEL_M - (0.4 + 3.4 * smooth01(d / 18.0)); break;
+                case 3:  h = MAP_SEA_LEVEL_M - (0.35 + 0.55 * smooth01(d / 3.0)); break;
+                default: h = MAP_SEA_LEVEL_M - (0.3 + 0.55 * smooth01(d / 4.0)); break;
+                }
+                m->h[i] = h;
+                continue;
+            }
+            const double d = dl[i];
+            h = MAP_SEA_LEVEL_M + 0.45 + 5.0 * smooth01(d / 70.0) + 3.0 * smooth01(d / 220.0);
+            h += 1.1 * smooth01(dli[i] / 7.0);               /* inland banks: no sand strip along rivers and the lake */
+            h += (fbm(x, z, 170.0, 3, salt) - 0.5) * 5.0 * smooth01(d / 45.0);
+            h += (fbm(x, z, 40.0, 2, salt + 77u) - 0.5) * 1.2 * smooth01(d / 18.0);
+            /* Cliffs: a steep wall up from the sea inside the listed circles. */
+            double cw = 0.0;
+            for (int k = 0; k < D.ncliff; ++k) {
+                const double dx = x - D.cliff[k][0], dz = z - D.cliff[k][1], dd = sqrt(dx * dx + dz * dz);
+                const double w = smooth01((D.cliff[k][2] - dd) / 30.0);
+                if (w > cw) cw = w;
+            }
+            if (cw > 0.0) h += cw * (9.0 + 4.0 * fbm(x, z, 60.0, 2, salt + 5u)) * (smooth01(d / 16.0) - smooth01((d - 30.0) / 130.0));
+            /* Hills, ridges, plateaus. */
+            double rk = 0.0;
+            for (int k = 0; k < D.nhill; ++k) {
+                const DHill *hl = &D.hill[k];
+                const double dd = seg_dist(x, z, hl->x0, hl->z0, hl->x1, hl->z1);
+                if (dd >= hl->r * 1.2) continue;
+                if (hl->plateau) {
+                    h += hl->h * smooth01((hl->r * 1.2 - dd) / (hl->r * 0.9)) * (0.94 + 0.12 * fbm(x, z, 30.0, 2, salt + 9u));
+                } else {
+                    const double n = hl->rock ? 0.75 + 0.5 * fbm(x, z, 22.0, 3, salt + 13u) : 1.0;
+                    const double bh = hl->h * bump(dd / hl->r) * n;
+                    h += bh;
+                    if (hl->rock) {
+                        const double top = clampd((bump(dd / hl->r) - 0.35) / 0.4, 0.0, 1.0);
+                        if (top > rk) rk = top;
+                    }
+                }
+            }
+            /* Quarry: terraced pit, 4 benches down to a floor 3 m above the sea; raised rim. */
+            for (int k = 0; k < D.nquarry; ++k) {
+                const double dx = (x - D.quarry[k][0]) / D.quarry[k][2], dz = (z - D.quarry[k][1]) / D.quarry[k][3];
+                const double e = sqrt(dx * dx + dz * dz);
+                if (e < 1.25) h += 3.0 * bump((e - 1.05) / 0.2 < 0.0 ? -(e - 1.05) / 0.2 : (e - 1.05) / 0.2);
+                if (e < 1.0) {
+                    const double floor_y = MAP_SEA_LEVEL_M + 3.0;
+                    double prof = 0.0;
+                    if (e > 0.5) {
+                        const double t = (e - 0.5) / 0.5 * 4.0;
+                        const int step = (int)t;
+                        prof = (step + smooth01((t - step - 0.62) / 0.38)) / 4.0;
+                    }
+                    h = floor_y + (h - floor_y) * prof;
+                    rk = 0.0;
+                }
+            }
+            m->h[i] = h;
+            m->rocky[i] = (uint8_t)(rk * 255.0 + 0.5);
+        }
+    /* Shores: land right at the water never dips below it. */
+    for (int i = 0; i < HM_N * HM_N; ++i)
+        if (!m->wclass[i] && m->h[i] < MAP_SEA_LEVEL_M + 0.3) m->h[i] = MAP_SEA_LEVEL_M + 0.3;
+}
+
+/* ---- Stages ------------------------------------------------------------------------ */
+
+static double disc_mean(const Map *m, double cx, double cz, double r, double *slope)
+{
+    double s = 0.0, gs = 0.0;
+    int n = 0;
+    for (int zi = (int)((cz - r) / HM_STEP_M); zi <= (int)((cz + r) / HM_STEP_M); ++zi)
+        for (int xi = (int)((cx - r) / HM_STEP_M); xi <= (int)((cx + r) / HM_STEP_M); ++xi) {
+            if (xi < 1 || zi < 1 || xi >= HM_N - 1 || zi >= HM_N - 1) continue;
+            const double dx = xi * HM_STEP_M - cx, dz = zi * HM_STEP_M - cz;
+            const int i = zi * HM_N + xi;
+            if (dx * dx + dz * dz > r * r || m->wclass[i]) continue;
+            s += m->h[i];
+            const double gx = (m->h[i + 1] - m->h[i - 1]) / (2.0 * HM_STEP_M), gz = (m->h[i + HM_N] - m->h[i - HM_N]) / (2.0 * HM_STEP_M);
+            gs += sqrt(gx * gx + gz * gz);
+            ++n;
+        }
+    *slope = n ? gs / n : 0.0;
+    return n ? s / n : MAP_SEA_LEVEL_M + 1.0;
+}
+
+void design_build(Map *m)
+{
+    m->design = 1;
+    m->seed = D.seed;
+    if (read_pgm(D.water, m->wclass) || read_pgm(D.forest, m->forest)) exit(11);
+    for (int i = 0; i < HM_N * HM_N; ++i) if (m->wclass[i] > 4) m->wclass[i] = 0;
+    terrain(m);
+
+    /* Sites (pad height: mean dry ground; never below 1 m above the water). */
+    m->nsites = 0;
+    for (int s = 0; s < D.nsite; ++s) {
+        Site *st = &m->sites[m->nsites++];
+        memset(st, 0, sizeof *st);
+        st->x = D.site[s].x; st->z = D.site[s].z; st->r = D.site[s].r;
+        st->type = D.site[s].type < 0 ? -D.site[s].type : D.site[s].type;
+        st->pad = D.site[s].pad;
+        st->tier = D.site[s].tier;
+        snprintf(st->name, sizeof st->name, "%s", D.site[s].name);
+        st->y = disc_mean(m, st->x, st->z, st->r * 0.7, &st->slope);
+        if (st->y < MAP_SEA_LEVEL_M + 1.0) st->y = MAP_SEA_LEVEL_M + 1.0;
+    }
+    pads_apply(m);
+
+    /* Roads (bridges over water), then the carve. */
+    m->nroads = 0;
+    m->nbridges = 0;
+    for (int r = 0; r < D.nroad; ++r) road_add_design(m, D.road[r].x, D.road[r].z, D.road[r].n, D.road[r].asphalt);
+    roads_carve(m);
+    for (int k = 0; k < D.nfoot && m->nbridges < MAX_BRIDGES; ++k) {
+        Bridge *b = &m->bridges[m->nbridges++];
+        b->x0 = D.foot[k][0]; b->z0 = D.foot[k][1]; b->x1 = D.foot[k][2]; b->z1 = D.foot[k][3];
+        b->y = MAP_SEA_LEVEL_M + 0.75; b->half_w = 1.1; b->foot = 1;
+    }
+
+    /* Fields. */
+    for (int k = 0; k < D.nfield; ++k)
+        for (int zi = (int)(D.field[k][1] / HM_STEP_M); zi <= (int)(D.field[k][3] / HM_STEP_M); ++zi)
+            for (int xi = (int)(D.field[k][0] / HM_STEP_M); xi <= (int)(D.field[k][2] / HM_STEP_M); ++xi)
+                if (xi >= 0 && zi >= 0 && xi < HM_N && zi < HM_N && !m->wclass[zi * HM_N + xi] && !m->roadmask[zi * HM_N + xi])
+                    m->field[zi * HM_N + xi] = (uint8_t)D.field[k][4];
+
+    /* Buildings: hand-placed first (they win any overlap), then the automatic town / farm / compound fill. */
+    m->nhouses = 0;
+    uint64_t rs = baker_stream_seed(m->seed, FEAT_SETTLE) ^ 0x5EEDD35161ull;
+    for (int k = 0; k < D.nhouse; ++k) {
+        int site = D.house[k].site;
+        if (site < 0 || site >= m->nsites) {                 /* lone building: the nearest place */
+            double best = 1e30;
+            for (int s = 0; s < m->nsites; ++s) {
+                const double dx = m->sites[s].x - D.house[k].x, dz = m->sites[s].z - D.house[k].z;
+                if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; site = s; }
+            }
+        }
+        const Site *st = &m->sites[site];
+        const double dx = D.house[k].x - st->x, dz = D.house[k].z - st->z;
+        const double y = (st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z);
+        if (D.house[k].type < 0 || D.house[k].type >= (int)MAP_HOUSE_TYPES) continue;
+        if (!house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
+            fprintf(stderr, "design: building %d at %.0f,%.0f overlaps another (skipped)\n", k, D.house[k].x, D.house[k].z);
+    }
+    /* Automatic fill: towns, the farm and the compound; special places keep only their hand-placed buildings. */
+    {
+        int keep[MAP_MAX_SITES];
+        for (int s = 0; s < m->nsites; ++s) { keep[s] = m->sites[s].type; if (D.site[s].type < 0) m->sites[s].type = 0; }
+        settlements_place_more(m);
+        for (int s = 0; s < m->nsites; ++s) m->sites[s].type = keep[s];
+    }
+}

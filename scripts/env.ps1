@@ -247,6 +247,23 @@ function Get-BakerSourceHash {
     return (($bytes | ForEach-Object { $_.ToString('X2') }) -join '')
 }
 
+# Baker source selection for a lock: the hand-made layout (design=...) or a seed.
+function Get-MapSourceArgs($lock) {
+    if ($lock -and $lock['design']) { return @('--design', (Join-Path $RepoRoot $lock['design'])) }
+    if ($lock -and $lock['seed']) { return @('--seed', $lock['seed']) }
+    throw 'no map source in config\map_lock.txt'
+}
+
+# SHA-256 of the design inputs (layout + masks) so a layout edit shows up in the lock.
+function Get-DesignHash {
+    $dir = Join-Path $RepoRoot 'design'
+    $files = @(Get-ChildItem $dir -Include map_layout.txt, *.pgm -Recurse | Sort-Object Name)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $ms = New-Object IO.MemoryStream
+    foreach ($f in $files) { $b = [IO.File]::ReadAllBytes($f.FullName); $ms.Write($b, 0, $b.Length) }
+    return (($sha.ComputeHash($ms.ToArray()) | ForEach-Object { $_.ToString('X2') }) -join '')
+}
+
 function Read-MapLock {
     $p = Join-Path $RepoRoot 'config\map_lock.txt'
     if (-not (Test-Path $p)) { return $null }

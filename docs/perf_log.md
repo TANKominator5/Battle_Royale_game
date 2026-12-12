@@ -867,3 +867,13 @@ Tuning:
 3-match profile with all of the above (match 1 at 57; matches 2-3 the player switched to UNCAPPED on the phone): 0 crashes; every CPU line within budget except the HUD (minimap scissor, fixed: 0.16 ms in a 3-minute re-run); draws <= 62, triangles <= 16,652, GPU 5.0 ms mean (worst 5 s 6.5), PSS <= 21 MB, sound mixer 0.08 ms.
 | **Tree look** (map re-locked on seed 48 with user approval; sub-agent): drooping irregular tiers, per-tree tint, lit tips / dark inner needles, tapered trunk, far model with 2 tiers matching the near one | forest from 4 spots | same triangles (18 / 24 / 6 per tree), heaviest view 11,202 tris (unchanged); only tree vertices and some chunk xz bounds differ in map.bin |
 
+## Hand-made map, milestone 1 (2026-12-12)
+| Check | Target | Result |
+|---|---|---|
+| Whole-map heaviest view (baker audit, 30,752 views) | <= 15k tris / 60 draws | 13,262 / 28 at Crossroads (296, 520) |
+| Helicopter-height view | - | 11,850 tris / 28 draws |
+| Map checks (water share, road grade, pads, reachability incl. the footbridge, loot, flight, landing) | PASS | PASS (road grade max 12.9 %) |
+| map.bin | <= 25 MB | 8.68 MB (3,976 trees, 810 rocks, 93 buildings) |
+| Map load on the phone | <= 3 s | 95 ms |
+| Map self-test (9 damage cases) | pass | pass |
+| Busiest town on the phone | <= 18k heavy | Crossroads 14.0k tris / 35 draws (854x480, uncapped by the user's setting) |

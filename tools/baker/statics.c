@@ -19,6 +19,7 @@
 #include "baker.h"
 
 #define TREE_CANDIDATES   10500
+#define DESIGN_TREE_CANDIDATES 26000
 #define ROCK_CANDIDATES   6000
 #define TREE_SPACING      3.2
 #define ROCK_SPACING      3.0
@@ -114,13 +115,20 @@ void statics_place(Map *m)
 
     uint64_t rs = baker_stream_seed(m->seed, FEAT_TREES);
     const uint32_t salt = (uint32_t)rng_next(&rs);
-    for (int k = 0; k < TREE_CANDIDATES; ++k) {
+    const int tree_cand = m->design ? DESIGN_TREE_CANDIDATES : TREE_CANDIDATES;   /* design: forests as dense as the picture */
+    for (int k = 0; k < tree_cand; ++k) {
         /* Fixed 7 draws per candidate. */
         const double x = 4.0 + rng_unit(&rs) * 992.0, z = 4.0 + rng_unit(&rs) * 992.0;
         const double u_keep = rng_unit(&rs), u_size = rng_unit(&rs), ra = rng_unit(&rs), rb = rng_unit(&rs);
         const double u_var = rng_unit(&rs);
         const double f = noise2(x / 150.0, z / 150.0, salt) * 0.7 + noise2(x / 45.0, z / 45.0, salt + 1u) * 0.3;
         double dens = smooth01((f - 0.55) / 0.12) * 0.78 + 0.025;
+        if (m->design) {                                     /* tree cover traced from the picture */
+            const int xi = (int)(x / HM_STEP_M + 0.5), zi = (int)(z / HM_STEP_M + 0.5), ix = zi * HM_N + xi;
+            dens = m->forest[ix] / 255.0 * 0.95 + 0.012;
+            if (m->field[ix] || m->wclass[ix]) dens = 0.0;
+            dens *= 1.0 - m->rocky[ix] / 255.0 * 0.6;
+        }
         const double h = hm_bilinear(m, x, z);
         if (h < MAP_SEA_LEVEL_M + 0.8) continue;
         if (h > 40.0) dens *= 0.3;
@@ -147,7 +155,12 @@ void statics_place(Map *m)
         const double h = hm_bilinear(m, x, z);
         if (h < MAP_SEA_LEVEL_M + 0.2) continue;
         const double sl = slope_at(m, x, z);
-        const double p = 0.085 + 2.2 * clampd(sl - 0.12, 0.0, 0.5) + (h > 36.0 ? 0.25 : 0.0);
+        double p = 0.085 + 2.2 * clampd(sl - 0.12, 0.0, 0.5) + (h > 36.0 ? 0.25 : 0.0);
+        if (m->design) {
+            const int ix = (int)(z / HM_STEP_M + 0.5) * HM_N + (int)(x / HM_STEP_M + 0.5);
+            p += m->rocky[ix] / 255.0 * 0.35;
+            if (m->field[ix] || m->wclass[ix]) p = 0.0;
+        }
         if (u_keep >= p) continue;
         if (on_road(m, x, z) || on_pad(m, x, z, 4.0)) continue;
         if (too_close(x, z, ROCK_TREE_SPACING, ROCK_SPACING)) continue;

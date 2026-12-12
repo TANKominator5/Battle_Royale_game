@@ -18,7 +18,7 @@ static Map g_map;      /* ~10 MB: static, not on the stack */
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: baker --seed N [--preview] [--full --out map.bin] [--preview-out file.bmp] "
+    fprintf(stderr, "usage: baker --seed N | --design layout.txt [--preview] [--full --out map.bin] [--preview-out file.bmp] "
                     "[--props-out props.bin] [--force]\n");
 }
 
@@ -28,7 +28,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     reasons[0] = '\0';
     int ok = 1;
 #define REJECT(txt) do { ok = 0; strncat(reasons, reasons[0] ? "," txt : txt, (size_t)cap - strlen(reasons) - 1); } while (0)
-    if (s->water_pct < 3.0 || s->water_pct > 25.0) REJECT("water_share");
+    if (s->water_pct < 3.0 || s->water_pct > (m->design ? 40.0 : 25.0)) REJECT("water_share");   /* design: an island in the sea */
     if (m->roads_failed > 0) REJECT("site_unconnected");
     if (s->road_grade_max_pct > 15.0) REJECT("road_grade");
     if (s->towns < 4) REJECT("too_few_settlements");                   /* M13 */
@@ -36,7 +36,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
     if (s->unreachable_sites > 0) REJECT("site_unreachable");
     if (s->unreachable_doors > 0) REJECT("door_unreachable");
     if (s->compound != 1 || s->bunkers < 4 || s->comp_town_m < 150.0) REJECT("compound");                     /* M14 */
-    if (s->audit_tris > 12000 || s->audit_draws > 60) REJECT("worst_view");        /* M14 */
+    if (s->audit_tris > 15000 || s->audit_draws > 60) REJECT("worst_view");        /* M14; 15k approved with the hand-made map */
     if (s->chunk_tris_lod0_max > 2400 || s->chunk_tris_lod1_max > 450) REJECT("chunk_tris");
     if (s->loot < 80 || s->loot_bad > 0) REJECT("loot");                            /* M16 */
     if (s->flight_paths < (int)MAP_FLIGHT_COUNT) REJECT("flight");                   /* M20 */
@@ -50,11 +50,13 @@ int main(int argc, char **argv)
 {
     uint64_t seed = 0;
     int have_seed = 0, do_preview = 0, do_full = 0, force = 0;
+    const char *design = NULL;
     const char *out = NULL, *preview_out = NULL, *props_out = NULL, *actors_out = NULL, *ui_out = NULL;
     const char *sights_out = NULL, *sight_bmp = NULL, *sounds_out = NULL, *sounds_wav = NULL;
     int sight_n = 4;
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--seed") && i + 1 < argc) { seed = strtoull(argv[++i], NULL, 10); have_seed = 1; }
+        else if (!strcmp(argv[i], "--design") && i + 1 < argc) { design = argv[++i]; have_seed = 1; }
         else if (!strcmp(argv[i], "--preview")) do_preview = 1;
         else if (!strcmp(argv[i], "--full")) do_full = 1;
         else if (!strcmp(argv[i], "--force")) force = 1;
@@ -84,14 +86,19 @@ int main(int argc, char **argv)
     /* Stages 1-5 (fixed order, PLAN.md 6.1). */
     memset(&g_map, 0, sizeof g_map);
     g_map.seed = seed;
-    heightmap_generate(&g_map);     /* 1 */
-    water_apply(&g_map);            /* 2 */
-    sites_place(&g_map);            /* 3 */
-    pads_apply(&g_map);             /* 5a: pads first so roads route over them */
-    roads_build(&g_map);            /* 4 */
-    roads_carve(&g_map);            /* 5b */
-    farms_place(&g_map);            /* lone farms near roads (own pads) */
-    settlements_place(&g_map);      /* 6 */
+    if (design) {                   /* hand-made island: stages 1-6 from the layout file */
+        if (design_load(design)) return 11;
+        design_build(&g_map);
+    } else {
+        heightmap_generate(&g_map);     /* 1 */
+        water_apply(&g_map);            /* 2 */
+        sites_place(&g_map);            /* 3 */
+        pads_apply(&g_map);             /* 5a: pads first so roads route over them */
+        roads_build(&g_map);            /* 4 */
+        roads_carve(&g_map);            /* 5b */
+        farms_place(&g_map);            /* lone farms near roads (own pads) */
+        settlements_place(&g_map);      /* 6 */
+    }
     house_pads(&g_map);
     heightmap_quantize(&g_map);
     statics_place(&g_map);          /* 8 (on the final, quantised ground) */
@@ -131,7 +138,8 @@ int main(int argc, char **argv)
         for (int k = 0; k < g_map.nhouses; ++k) n += g_map.houses[k].site == i;
         if (n < st.houses_town_min) st.houses_town_min = n;
         if (n > st.houses_town_max) st.houses_town_max = n;
-        if (g_map.sites[i].slope * 100.0 > st.pad_slope_max_pct) st.pad_slope_max_pct = g_map.sites[i].slope * 100.0;
+        if ((!g_map.design || g_map.sites[i].pad) && g_map.sites[i].slope * 100.0 > st.pad_slope_max_pct)
+            st.pad_slope_max_pct = g_map.sites[i].slope * 100.0;
     }
     if (st.houses_town_min == 999) st.houses_town_min = 0;
     reach_check(&g_map, &st);

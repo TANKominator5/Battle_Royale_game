@@ -14,11 +14,13 @@ $ErrorActionPreference = 'Stop'
 if (-not $NoBuild) { & "$PSScriptRoot\build_baker.ps1" | Select-Object -Last 2 | ForEach-Object { Write-Host $_ } }
 $exe = Join-Path $RepoRoot 'build\baker\baker.exe'
 
+$src = @()
 if ($Seed -eq '') {
-    $lock = Join-Path $RepoRoot 'config\map_lock.txt'
-    if (Test-Path $lock) { $Seed = ((Get-Content $lock | Where-Object { $_ -match '^seed=' }) -replace 'seed=', '').Trim() }
-    else { throw 'no seed: pass -Seed or lock the map (scripts\lock_map.ps1)' }
-}
+    $lk = Read-MapLock
+    if (-not $lk) { throw 'no map source: pass -Seed or lock the map (scripts\lock_map.ps1)' }
+    $src = Get-MapSourceArgs $lk
+    $Seed = if ($lk['design']) { 'design' } else { $lk['seed'] }
+} else { $src = @('--seed', $Seed) }
 $prevDir = Join-Path $RepoRoot 'previews'
 New-Item -ItemType Directory -Force $prevDir | Out-Null
 $sndDir = Join-Path $prevDir 'sounds'               # M30: every sound as a WAV to listen to
@@ -27,8 +29,8 @@ $preview = Join-Path $prevDir ("seed_{0}.bmp" -f $Seed)
 $map = Join-Path $RepoRoot 'assets\map.bin'
 New-Item -ItemType Directory -Force (Split-Path $map) | Out-Null
 
-$args2 = @('--seed', $Seed, '--preview-out', $preview)
-if ($PreviewOnly) { $args2 = @('--seed', $Seed, '--preview', '--preview-out', $preview) }
+$args2 = $src + @('--preview-out', $preview)
+if ($PreviewOnly) { $args2 = $src + @('--preview', '--preview-out', $preview) }
 else { $args2 += @('--full', '--out', $map, '--props-out', (Join-Path $RepoRoot 'assets\props.bin'), '--actors-out', (Join-Path $RepoRoot 'assets\actors.bin'), '--ui-out', (Join-Path $RepoRoot 'assets\ui.bin'), '--sights-out', (Join-Path $RepoRoot 'assets\sights.bin'), '--sounds-out', (Join-Path $RepoRoot 'assets\sounds.bin'), '--sounds-wav', $sndDir) }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Tool $exe $args2

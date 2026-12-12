@@ -335,7 +335,7 @@ void roads_carve(Map *m)
                 }
         }
         for (int i = 0; i < HM_N * HM_N; ++i) {
-            if (dist[i] >= CARVE_HALF) continue;
+            if (dist[i] >= CARVE_HALF || (m->design && m->wclass[i])) continue;   /* never fill water (bridges) */
             const double u = 1.0 - dist[i] / CARVE_HALF, w = u * u * u * u;
             sw[i] += w;
             swy[i] += w * ry[i];
@@ -365,7 +365,9 @@ void roads_measure(Map *m, MapStats *s)
             const double ax = rd->x[i + 1] - rd->x[i], az = rd->z[i + 1] - rd->z[i];
             const double bx = rd->x[i + 2] - rd->x[i + 1], bz = rd->z[i + 2] - rd->z[i + 1];
             const double len = sqrt(ax * ax + az * az) + sqrt(bx * bx + bz * bz);
-            const double dy = hm_bilinear(m, rd->x[i + 2], rd->z[i + 2]) - hm_bilinear(m, rd->x[i], rd->z[i]);
+            const double y2 = rd->bridge[i + 2] ? rd->y[i + 2] : hm_bilinear(m, rd->x[i + 2], rd->z[i + 2]);   /* decks: the profile */
+            const double y0 = rd->bridge[i] ? rd->y[i] : hm_bilinear(m, rd->x[i], rd->z[i]);
+            const double dy = y2 - y0;
             const double g = len > 0.5 ? (dy < 0.0 ? -dy : dy) / len : 0.0;
             if (g > rd->grade_max) rd->grade_max = g;
             if (getenv("BAKER_DEBUG") && g > 0.15)
@@ -376,4 +378,86 @@ void roads_measure(Map *m, MapStats *s)
         s->road_m += rd->length_m;
         if (rd->grade_max * 100.0 > s->road_grade_max_pct) s->road_grade_max_pct = rd->grade_max * 100.0;
     }
+}
+
+/* ---- Design maps: hand-drawn polylines ----------------------------------------- */
+
+#define DECK_ABOVE_SEA  2.2        /* road deck top over water */
+
+static int wet(const Map *m, double x, double z)
+{
+    const int xi = (int)(x / HM_STEP_M + 0.5), zi = (int)(z / HM_STEP_M + 0.5);
+    if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N) return 1;
+    return m->wclass[zi * HM_N + xi] != 0;
+}
+
+/* Smooths the polyline, resamples it every 4 m, finds the bridge points (the
+ * road or its edges over water, plus one point onto each bank), and profiles it:
+ * terrain average, decks pinned at DECK_ABOVE_SEA, 12 % ramps. Returns the road
+ * index or -1. Bridge spans are appended to m->bridges. */
+int road_add_design(Map *m, const double *x, const double *z, int n, int asphalt)
+{
+    if (n < 2 || m->nroads >= MAX_ROADS) return -1;
+    int k = 0;
+    for (int i = 0; i < n && k < TMP_PTS / 16; ++i) { s_px[k] = x[i]; s_pz[k] = z[i]; ++k; }
+    for (int it = 0; it < 3; ++it) k = chaikin(k);
+    Road *r = &m->roads[m->nroads];
+    memset(r, 0, sizeof *r);
+    r->a = r->b = -1;
+    r->asphalt = asphalt;
+    resample(r, k);
+    for (int i = 0; i < r->n; ++i) {
+        double px, pz;
+        const int a = i > 0 ? i - 1 : 0, b = i + 1 < r->n ? i + 1 : r->n - 1;
+        double tx = r->x[b] - r->x[a], tz = r->z[b] - r->z[a];
+        const double l = sqrt(tx * tx + tz * tz);
+        tx /= l; tz /= l;
+        px = -tz; pz = tx;
+        const double hw = MAP_ROAD_WIDTH_M * 0.5;
+        r->bridge[i] = (uint8_t)(wet(m, r->x[i], r->z[i]) || wet(m, r->x[i] + px * hw, r->z[i] + pz * hw) ||
+                                 wet(m, r->x[i] - px * hw, r->z[i] - pz * hw));
+    }
+    static uint8_t grow[MAX_ROAD_PTS];
+    for (int i = 0; i < r->n; ++i)
+        grow[i] = (uint8_t)(r->bridge[i] || (i > 0 && r->bridge[i - 1]) || (i + 1 < r->n && r->bridge[i + 1]));
+    memcpy(r->bridge, grow, (size_t)r->n);
+    const double deck = MAP_SEA_LEVEL_M + DECK_ABOVE_SEA;
+    /* Ends that meet an earlier road take its profile height (no step at the junction). */
+    double ye[2];
+    for (int e = 0; e < 2; ++e) {
+        const double ex = e ? r->x[r->n - 1] : r->x[0], ez = e ? r->z[r->n - 1] : r->z[0];
+        double best = 10.0 * 10.0;
+        ye[e] = h_bilinear(m, ex, ez);
+        for (int o = 0; o < m->nroads; ++o)
+            for (int q = 0; q < m->roads[o].n; ++q) {
+                const double dx = m->roads[o].x[q] - ex, dz = m->roads[o].z[q] - ez, d2 = dx * dx + dz * dz;
+                if (d2 < best) { best = d2; ye[e] = m->roads[o].y[q]; }
+            }
+    }
+    profile(m, r, ye[0], ye[1]);
+    /* Decks fixed, then the grade limit again (raises the approaches into ramps). */
+    static double lim[MAX_ROAD_PTS];
+    for (int i = 1; i < r->n; ++i) {
+        const double dx = r->x[i] - r->x[i - 1], dz = r->z[i] - r->z[i - 1];
+        lim[i] = GRADE_LIM * sqrt(dx * dx + dz * dz);
+    }
+    for (int it = 0; it < 6; ++it) {
+        for (int i = 0; i < r->n; ++i) if (r->bridge[i]) r->y[i] = deck;
+        for (int i = 1; i < r->n; ++i) if (!r->bridge[i]) r->y[i] = clampd(r->y[i], r->y[i - 1] - lim[i], r->y[i - 1] + lim[i]);
+        for (int i = r->n - 2; i >= 0; --i) if (!r->bridge[i]) r->y[i] = clampd(r->y[i], r->y[i + 1] - lim[i + 1], r->y[i + 1] + lim[i + 1]);
+    }
+    for (int i = 0; i < r->n; ++i) if (r->bridge[i]) r->y[i] = deck;
+    /* Spans: runs of bridge points. */
+    for (int i = 0; i < r->n; ) {
+        if (!r->bridge[i]) { ++i; continue; }
+        int j = i;
+        while (j + 1 < r->n && r->bridge[j + 1]) ++j;
+        if (m->nbridges < MAX_BRIDGES && j > i) {
+            Bridge *b = &m->bridges[m->nbridges++];
+            b->x0 = r->x[i]; b->z0 = r->z[i]; b->x1 = r->x[j]; b->z1 = r->z[j];
+            b->y = deck; b->half_w = MAP_ROAD_WIDTH_M * 0.5 + 0.6; b->foot = 0;
+        }
+        i = j + 1;
+    }
+    return m->nroads++;
 }

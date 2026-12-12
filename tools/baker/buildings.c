@@ -214,6 +214,7 @@ static void set_waypoint(House *h)
 }
 
 static void compound_walls(Map *m, const Site *st);
+static void init_house(House *h, int type, int site, double x, double z, int rot, double y, double ustyle);
 
 /* Accepts the building if it fits the pad and clears others and the roads. */
 static int try_add(Map *m, House *h, const Site *st, double pad_margin)
@@ -237,7 +238,32 @@ static int try_add(Map *m, House *h, const Site *st, double pad_margin)
         if (fabs(o->door_x - h->x) < hx + 1.0 && fabs(o->door_z - h->z) < hz + 1.0) return 0;
     }
     if (near_road(m, h->x, h->z, hx, hz, 4.5)) return 0;
+    if (m->design)                                           /* design maps: never in or at the water */
+        for (int q = 0; q < 9; ++q) {
+            const double px = h->x + (q % 3 - 1) * (hx + 2.0), pz = h->z + (q / 3 - 1) * (hz + 2.0);
+            const int xi = (int)(px / HM_STEP_M + 0.5), zi = (int)(pz / HM_STEP_M + 0.5);
+            if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N || m->wclass[zi * HM_N + xi]) return 0;
+        }
     m->houses[m->nhouses++] = *h;
+    return 1;
+}
+
+/* Design maps: a building placed by hand (no pad or road checks; overlaps refused). */
+int house_add_explicit(Map *m, int type, int site, double x, double z, int rot, double y, double ustyle)
+{
+    if (m->nhouses >= (int)MAP_MAX_HOUSES) return 0;
+    House h;
+    init_house(&h, type, site, x, z, rot, y, ustyle);
+    set_waypoint(&h);
+    double hx, hz;
+    house_half(&h, 1, &hx, &hz);
+    for (int i = 0; i < m->nhouses; ++i) {
+        const House *o = &m->houses[i];
+        double ohx, ohz;
+        house_half(o, 1, &ohx, &ohz);
+        if (rects_overlap(h.x, h.z, hx, hz, o->x, o->z, ohx, ohz, 1.0)) return 0;
+    }
+    m->houses[m->nhouses++] = h;
     return 1;
 }
 
@@ -254,8 +280,14 @@ static void init_house(House *h, int type, int site, double x, double z, int rot
 
 void settlements_place(Map *m)
 {
-    const uint64_t base = baker_stream_seed(m->seed, FEAT_SETTLE);
     m->nhouses = 0;
+    settlements_place_more(m);
+}
+
+/* Fills every town / compound / farm site (keeps the buildings already placed). */
+void settlements_place_more(Map *m)
+{
+    const uint64_t base = baker_stream_seed(m->seed, FEAT_SETTLE);
     for (int s = 0; s < m->nsites; ++s) {
         const Site *st = &m->sites[s];
         uint64_t rs = base ^ (0xD1B54A32D192ED03ull * (uint64_t)(s + 1));
@@ -638,6 +670,16 @@ void reach_check(const Map *m, MapStats *s)
                     fabs(xi * HM_STEP_M - h->x) <= hx + 0.35 && fabs(zi * HM_STEP_M - h->z) <= hz + 0.35)
                     blocked[zi * HM_N + xi] = 1;
     }
+    for (int i = 0; i < m->nbridges; ++i) {                    /* design maps: decks cross deep water */
+        const Bridge *b = &m->bridges[i];
+        const double dx = b->x1 - b->x0, dz = b->z1 - b->z0, l = sqrt(dx * dx + dz * dz);
+        for (double t = -1.0; t <= l + 1.0; t += 0.5)
+            for (double o = -b->half_w + 0.3; o <= b->half_w - 0.3; o += 0.5) {
+                const double x = b->x0 + dx / l * t - dz / l * o, z = b->z0 + dz / l * t + dx / l * o;
+                const int xi = (int)(x / HM_STEP_M + 0.5), zi = (int)(z / HM_STEP_M + 0.5);
+                if (xi >= 0 && zi >= 0 && xi < HM_N && zi < HM_N) blocked[zi * HM_N + xi] = 0;
+            }
+    }
     for (int i = 0; i < m->nwalls; ++i) {                      /* compound perimeter */
         const double *w = m->walls[i];
         for (int zi = (int)((w[1] - 0.4) / HM_STEP_M); zi <= (int)((w[3] + 0.4) / HM_STEP_M) + 1; ++zi)
@@ -688,7 +730,14 @@ void reach_check(const Map *m, MapStats *s)
         REACHED(m->sites[i].x, m->sites[i].z, ok);
         if (!ok) ++s->unreachable_sites;
     }
-    for (int i = 0; i < m->nhouses; ++i) { int ok; REACHED(m->houses[i].door_x, m->houses[i].door_z, ok); if (!ok) ++s->unreachable_doors; }
+    for (int i = 0; i < m->nhouses; ++i) {
+        int ok;
+        REACHED(m->houses[i].door_x, m->houses[i].door_z, ok);
+        if (!ok) {
+            ++s->unreachable_doors;
+            if (getenv("BAKER_DEBUG")) fprintf(stderr, "door unreachable: house %d type %d at %.0f,%.0f\n", i, m->houses[i].type, m->houses[i].x, m->houses[i].z);
+        }
+    }
 #undef REACHED
 }
 

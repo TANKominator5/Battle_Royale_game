@@ -5,6 +5,7 @@
  * taller than 0.45 m (small rocks are stepped over). Houses / walls / bunkers
  * append boxes in M13-M14. Grid: 32 x 32 cells of 31.25 m, each collider
  * listed in every cell its xz bounds touch. */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -66,6 +67,7 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
     }
     /* Buildings: walls around real gaps, partitions, upper floors, stairs, roofs, door blockers. */
     building_colliders(m, coll, doors, ndoors);
+    bridge_colliders(m, coll);                                  /* design maps */
     *ncoll = coll->size / MAP_COLLIDER_SIZE;
     if (*ncoll > MAP_MAX_COLLIDERS) { fprintf(stderr, "too many colliders: %u\n", *ncoll); exit(10); }
 
@@ -105,3 +107,35 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
     s->grid_indices = *nidx;
     s->grid_cell_max = cmax;
 }
+
+/* Bridge decks as walkable slabs: axis-aligned pieces 1.5 m long along the deck
+ * (a diagonal deck is covered by a staircase of boxes slightly wider than it). */
+void bridge_colliders(const Map *m, Bytes *coll)
+{
+    for (int i = 0; i < m->nbridges; ++i) {
+        const Bridge *b = &m->bridges[i];
+        double tx = b->x1 - b->x0, tz = b->z1 - b->z0;
+        const double l = sqrt(tx * tx + tz * tz);
+        if (l < 1e-6) continue;
+        tx /= l; tz /= l;
+        const double ext = b->foot ? 0.5 : 2.0, total = l + 2.0 * ext;
+        const double px = -tz * (b->half_w - 0.2), pz = tx * (b->half_w - 0.2);
+        const double thick = b->foot ? 0.25 : 0.6, top = b->y - (b->foot ? 0.0 : 0.02);
+        const int pieces = (int)(total / 1.5) + 1;
+        for (int k = 0; k < pieces; ++k) {
+            const double s0 = -ext + total * k / pieces, s1 = -ext + total * (k + 1) / pieces;
+            const double ax = b->x0 + tx * s0, az = b->z0 + tz * s0, bx = b->x0 + tx * s1, bz = b->z0 + tz * s1;
+            double x0 = ax + px, x1 = x0, z0 = az + pz, z1 = z0;
+            const double cxs[3] = { ax - px, bx + px, bx - px }, czs[3] = { az - pz, bz + pz, bz - pz };
+            for (int c = 0; c < 3; ++c) {
+                if (cxs[c] < x0) x0 = cxs[c];
+                if (cxs[c] > x1) x1 = cxs[c];
+                if (czs[c] < z0) z0 = czs[c];
+                if (czs[c] > z1) z1 = czs[c];
+            }
+            put_collider(coll, x0, top - thick, z0, x1, top, z1, MAP_COLL_BOX,
+                         MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR, MAP_COLL_OWNER_NONE);
+        }
+    }
+}
+

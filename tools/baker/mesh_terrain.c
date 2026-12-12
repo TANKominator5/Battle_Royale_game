@@ -235,7 +235,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
                 road_perp(rd, pk, &px, &pz);
                 const double side = (q & 1) ? -ROAD_HALF_M : ROAD_HALF_M;
                 const double wx = rd->x[pk] + px * side, wz = rd->z[pk] + pz * side;
-                const double y = hm_bilinear(m, wx, wz) + lift_r;
+                const double y = (rd->bridge[pk] ? rd->y[pk] : hm_bilinear(m, wx, wz)) + lift_r;   /* decks: the profile */
                 road_colour(m, wx, wz, rd->asphalt, rgb);
                 put_vertex(vb, wx - ox, y, wz - oz, rgb, (uint8_t)(rd->asphalt ? 110 : 255));
                 if (y > *ymax) *ymax = y;
@@ -245,6 +245,12 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             t += 2;
             if (lod == 0) st->road_tris += 2;
         }
+    }
+    /* Bridges (design maps). */
+    if (m->nbridges) {
+        const uint32_t bt = bridges_emit(m, cx, cz, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        if (lod == 0) st->house_tris_lod0 += bt; else st->house_tris_lod1 += bt;
+        t += bt;
     }
     /* Compound perimeter walls (stage 7). */
     {
@@ -420,3 +426,125 @@ void apron_mesh_build(const Map *m, Bytes *out, uint32_t *vcount)
     free(ib.p);
     *vcount = nv;
 }
+
+/* ---- Bridges (design maps) -------------------------------------------------- */
+
+/* Quad p0..p3 (triangles 0-2-1 and 1-2-3), wound so its front faces along n. */
+static uint32_t oquad(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const double P[4][3], const double n[3],
+                      const double rgb[3], double *ymin, double *ymax)
+{
+    const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
+    for (int q = 0; q < 4; ++q) {
+        put_vertex(vb, P[q][0] - ox, P[q][1], P[q][2] - oz, rgb, 60);
+        if (P[q][1] < *ymin) *ymin = P[q][1];
+        if (P[q][1] > *ymax) *ymax = P[q][1];
+    }
+    const double e1[3] = { P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2] };
+    const double e2[3] = { P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2] };
+    const double cr[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+    if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] >= 0.0) {
+        put_tri(ib, base, base + 2, base + 1);
+        put_tri(ib, base + 1, base + 2, base + 3);
+    } else {
+        put_tri(ib, base, base + 1, base + 2);
+        put_tri(ib, base + 1, base + 3, base + 2);
+    }
+    return 2;
+}
+
+/* Oriented box along A->B (half width hw, y0..y1): the faces in mask
+ * (1 top, 2 bottom, 4 left, 8 right, 16 ends), shaded by facing. */
+static uint32_t obox(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, double ax, double az, double bx, double bz,
+                     double hw, double y0, double y1, const double alb[3], const float *light, int mask, double *ymin, double *ymax)
+{
+    double tx = bx - ax, tz = bz - az;
+    const double l = sqrt(tx * tx + tz * tz);
+    if (l < 1e-6) return 0;
+    tx /= l; tz /= l;
+    const double px = -tz * hw, pz = tx * hw;
+    /* corners: 0 A-left 1 A-right 2 B-left 3 B-right */
+    const double cxs[4] = { ax + px, ax - px, bx + px, bx - px }, czs[4] = { az + pz, az - pz, bz + pz, bz - pz };
+    static const int faces[5][4][2] = {          /* {corner, top?} CCW seen from outside */
+        { { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 } },  /* top */
+        { { 0, 0 }, { 2, 0 }, { 1, 0 }, { 3, 0 } },  /* bottom */
+        { { 2, 0 }, { 0, 0 }, { 2, 1 }, { 0, 1 } },  /* left side (A-left .. B-left) */
+        { { 1, 0 }, { 3, 0 }, { 1, 1 }, { 3, 1 } },  /* right side */
+        { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } },  /* A end */
+    };
+    static const double shade[5] = { 1.0, 0.45, 0.78, 0.66, 0.72 };
+    uint32_t tris = 0;
+    for (int f = 0; f < 5; ++f) {
+        if (!(mask & (1 << f))) continue;
+        double rgb[3];
+        for (int k = 0; k < 3; ++k) rgb[k] = alb[k] * light[k] * shade[f];
+        double P[4][3];
+        for (int q = 0; q < 4; ++q) {
+            const int c = faces[f][q][0];
+            P[q][0] = cxs[c]; P[q][1] = faces[f][q][1] ? y1 : y0; P[q][2] = czs[c];
+        }
+        const double nrm[5][3] = { { 0, 1, 0 }, { 0, -1, 0 }, { -tz, 0, tx }, { tz, 0, -tx }, { -tx, 0, -tz } };
+        tris += oquad(vb, ib, v0, ox, oz, P, nrm[f], rgb, ymin, ymax);
+        if (f == 4) {                                   /* the B end too */
+            const int e[4][2] = { { 3, 0 }, { 2, 0 }, { 3, 1 }, { 2, 1 } };
+            for (int q = 0; q < 4; ++q) { P[q][0] = cxs[e[q][0]]; P[q][1] = e[q][1] ? y1 : y0; P[q][2] = czs[e[q][0]]; }
+            const double nb[3] = { tx, 0, tz };
+            tris += oquad(vb, ib, v0, ox, oz, P, nb, rgb, ymin, ymax);
+        }
+    }
+    return tris;
+}
+
+uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
+                      double *ymin, double *ymax)
+{
+    static const double concrete[3] = { 0x9A, 0x97, 0x8E }, wood[3] = { 0x86, 0x66, 0x44 }, rail_c[3] = { 0x6A, 0x6C, 0x6E };
+    uint32_t tris = 0;
+    for (int i = 0; i < m->nbridges; ++i) {
+        const Bridge *b = &m->bridges[i];
+        const double mx = 0.5 * (b->x0 + b->x1), mz = 0.5 * (b->z0 + b->z1);
+        if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
+        int xi = (int)(mx / HM_STEP_M + 0.5), zi = (int)(mz / HM_STEP_M + 0.5);
+        xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
+        zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
+        const float *light = m->light[zi * HM_N + xi];
+        const double *deck_c = b->foot ? wood : concrete;
+        const double thick = b->foot ? 0.25 : 0.6, top = b->y - (b->foot ? 0.0 : 0.02);
+        double tx = b->x1 - b->x0, tz = b->z1 - b->z0;
+        const double l = sqrt(tx * tx + tz * tz);
+        if (l < 1e-6) continue;
+        tx /= l; tz /= l;
+        const double ext = b->foot ? 0.5 : 2.0;              /* a little past the banks */
+        const double ax = b->x0 - tx * ext, az = b->z0 - tz * ext, bx = b->x1 + tx * ext, bz = b->z1 + tz * ext;
+        tris += obox(vb, ib, v0, ox, oz, ax, az, bx, bz, b->half_w, top - thick, top, deck_c, light, 1 | 2 | 4 | 8 | 16, ymin, ymax);
+        /* Rails along both edges (LOD0: posts + bar; LOD1: one slab each side). */
+        const double px = -tz, pz = tx, rh = b->foot ? 0.95 : 1.0, rt = b->foot ? 0.08 : 0.15;
+        for (int side = -1; side <= 1; side += 2) {
+            const double off = side * (b->half_w - rt);
+            const double rax = ax + px * off, raz = az + pz * off, rbx = bx + px * off, rbz = bz + pz * off;
+            if (lod == 0 && b->foot) {
+                tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt, top + rh - 0.08, top + rh, wood, light, 1 | 4 | 8, ymin, ymax);
+                const int posts = (int)((l + 2.0 * ext) / 2.0) + 1;
+                for (int k = 0; k <= posts; ++k) {
+                    const double f = (double)k / posts, qx = rax + (rbx - rax) * f, qz = raz + (rbz - raz) * f;
+                    tris += obox(vb, ib, v0, ox, oz, qx - tx * 0.05, qz - tz * 0.05, qx + tx * 0.05, qz + tz * 0.05,
+                                 rt, top, top + rh, wood, light, 4 | 8 | 16, ymin, ymax);
+                }
+            } else {
+                tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt, top, top + rh, b->foot ? wood : rail_c, light,
+                             1 | 4 | 8 | 16, ymin, ymax);
+            }
+        }
+        /* Piers down to the bed: one per ~12 m of span. */
+        const int piers = (int)(l / 12.0);
+        for (int k = 1; k <= piers; ++k) {
+            const double f = (double)k / (piers + 1), qx = b->x0 + (b->x1 - b->x0) * f, qz = b->z0 + (b->z1 - b->z0) * f;
+            const double bed = hm_bilinear(m, qx, qz) - 0.3;
+            if (bed >= top - thick) continue;
+            const double pw = b->foot ? 0.12 : 0.5;
+            tris += obox(vb, ib, v0, ox, oz, qx - tx * pw, qz - tz * pw, qx + tx * pw, qz + tz * pw, b->half_w * (b->foot ? 1.0 : 0.8),
+                         bed, top - thick, b->foot ? wood : concrete, light, 4 | 8 | 16, ymin, ymax);
+        }
+    }
+    return tris;
+}
+

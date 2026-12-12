@@ -77,11 +77,23 @@ void terrain_light(Map *m)
                 weight = 90;
             } else {
                 const double road = m->roadmask[zi * HM_N + xi] / 255.0;
-                mix3(c, grass, dry, (h - 12.0) / 26.0 + (n1 - 0.5) * 0.9);
+                mix3(c, grass, dry, (m->design ? (h - 19.0) / 30.0 : (h - 12.0) / 26.0) + (n1 - 0.5) * 0.9);   /* design: greener */
                 if (n2 > 0.66) { mix3(t, c, dirt, (n2 - 0.66) / 0.14); memcpy(c, t, sizeof c); }
                 if (h < MAP_SEA_LEVEL_M + 1.3) { mix3(t, sand, c, (h - MAP_SEA_LEVEL_M - 0.6) / 0.7); memcpy(c, t, sizeof c); weight = 140; }
                 const double rk = clamp01((slope - 0.38) / 0.30) + clamp01((h - 37.0) / 6.0);
                 if (rk > 0.0) { mix3(t, c, rock, rk); memcpy(c, t, sizeof c); if (rk > 0.5) weight = 170; }
+                if (m->design && m->rocky[zi * HM_N + xi]) {           /* rocky hill tops */
+                    mix3(t, c, rock, m->rocky[zi * HM_N + xi] / 255.0 * 0.85); memcpy(c, t, sizeof c);
+                    if (m->rocky[zi * HM_N + xi] > 128) weight = 170;
+                }
+                if (m->design && m->field[zi * HM_N + xi]) {           /* crop fields: rows 3.9 m apart */
+                    static const double crop[4][2][3] = { { { 0 } },
+                        { { 0xC4, 0xA2, 0x4A }, { 0xA8, 0x88, 0x3C } },  /* golden */
+                        { { 0x86, 0x6A, 0x48 }, { 0x6E, 0x55, 0x3A } },  /* ploughed */
+                        { { 0x7E, 0x93, 0x45 }, { 0x66, 0x7C, 0x38 } } };/* green */
+                    const int f = m->field[zi * HM_N + xi], row = (xi >> 1) & 1;
+                    memcpy(c, crop[f][row], sizeof c);
+                }
                 if (road > 0.0) { mix3(t, c, dirt, road * 0.55); memcpy(c, t, sizeof c); }   /* road shoulder */
             }
 

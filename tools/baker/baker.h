@@ -26,9 +26,12 @@ typedef struct Site {
     double   y;                    /* pad height */
     double   slope;                /* mean gradient over the pad before flattening */
     int      type;                 /* MAP_SITE_TOWN / MAP_SITE_COMPOUND */
+    int      pad;                  /* flatten the pad (design maps: 0 for hills, quarry, cliffs) */
+    int      tier;                 /* design maps: loot quality 0..3 (milestone 3) */
+    char     name[24];             /* design maps: shown on the full map */
 } Site;
 
-#define MAX_ROADS       16
+#define MAX_ROADS       48
 #define MAX_ROAD_PTS    1024       /* per road, after resampling */
 typedef struct Road {
     int      a, b;                 /* site indices */
@@ -36,7 +39,12 @@ typedef struct Road {
     int      n;
     double   x[MAX_ROAD_PTS], z[MAX_ROAD_PTS], y[MAX_ROAD_PTS];
     double   length_m, grade_max;  /* grade measured on the carved heightmap */
+    uint8_t  bridge[MAX_ROAD_PTS]; /* design maps: 1 = point on a bridge deck over water */
 } Road;
+
+/* Design maps: bridge spans (road bridges are found over water; foot bridges are listed). */
+#define MAX_BRIDGES     24
+typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot; } Bridge;
 
 #define MAX_TREES       8000
 #define MAX_ROCKS       2000
@@ -122,6 +130,14 @@ typedef struct Map {
     float    light[HM_N * HM_N][3];/* light factor per sample (ambient*AO + sun*shadow), for ribbons/water */
     uint8_t  detail[HM_N * HM_N];  /* detail-texture weight per sample */
     uint8_t  roadmask[HM_N * HM_N];/* 0..255: road shoulder (dirt tint in the terrain colour) */
+    /* Design maps (tools/baker/design.c; all zero for seed maps) */
+    int      design;
+    uint8_t  wclass[HM_N * HM_N];  /* 0 land, 1 sea, 2 lake, 3 river, 4 pond */
+    uint8_t  forest[HM_N * HM_N];  /* tree cover 0..255 traced from the picture */
+    uint8_t  field[HM_N * HM_N];   /* crops: 0 none, 1 golden, 2 ploughed, 3 green */
+    uint8_t  rocky[HM_N * HM_N];   /* rocky hill tops 0..255 */
+    int      nbridges;
+    Bridge   bridges[MAX_BRIDGES];
     float    contact[HM_N * HM_N]; /* contact-patch multiplier under trees/rocks (1 = none) */
     float    shadow[HM_N * HM_N];  /* terrain sun visibility 0..1 (lighting.c), for statics */
     /* Water (stage 2) */
@@ -206,11 +222,14 @@ void water_apply(Map *m);                            /* stage 2: sea edge + opti
 void sites_place(Map *m);                            /* stage 3: towns (Poisson disk) + compound */
 void roads_build(Map *m);                            /* stage 4: MST + 1 loop, A*, Chaikin, profile */
 void pads_apply(Map *m);                             /* stage 5a: flatten site pads (before road routing) */
-void roads_carve(Map *m);                            /* stage 5b: carve road bands, paint shoulders */
+void roads_carve(Map *m);
+int  road_add_design(Map *m, const double *x, const double *z, int n, int asphalt);   /* design maps */                            /* stage 5b: carve road bands, paint shoulders */
 void roads_measure(Map *m, MapStats *s);             /* after quantize: grade on the final heights */
 void farms_place(Map *m);                            /* lone farms (after roads): new MAP_SITE_FARM sites */
-void settlements_place(Map *m);                      /* stage 6: buildings in towns and farms */
-void house_pads(Map *m);                             /* flatten under each building */
+void settlements_place(Map *m);
+void settlements_place_more(Map *m);                 /* the same, keeping existing buildings */                      /* stage 6: buildings in towns and farms */
+void house_pads(Map *m);
+int  house_add_explicit(Map *m, int type, int site, double x, double z, int rot, double y, double ustyle);                             /* flatten under each building */
 void reach_check(const Map *m, MapStats *s);         /* walkable flood fill: sites + doors */
 int  reach_ok(double x, double z);                    /* after reach_check: 1 if (x, z) is in the walkable region */
 uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
@@ -255,6 +274,14 @@ typedef struct LandPt { double x, y, z; int site; } LandPt;
 int  landing_place(const Map *m, const Bytes *coll, uint32_t ncoll, LandPt *out, MapStats *st);   /* M24 */
 
 int  preview_write_bmp(const Map *m, const char *path);
+
+/* Design maps (hand-made layout, design/map_layout.txt): stages 1-6 from the layout. */
+int  design_load(const char *path);                  /* 0 = ok; prints the error */
+void design_build(Map *m);                           /* terrain, water, sites, pads, roads, carve, fields, houses */
+/* Bridge decks, piers and rails of chunk (cx, cz) / their colliders. */
+uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
+                      double *ymin, double *ymax);
+void bridge_colliders(const Map *m, Bytes *coll);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);
 void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s,
                      DoorRec *doors, int *ndoors);

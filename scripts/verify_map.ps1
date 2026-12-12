@@ -15,7 +15,7 @@ $exe = Join-Path $RepoRoot 'build\baker\baker.exe'
 $dir = Join-Path $RepoRoot 'build\verify'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$null = Get-ToolOutput $exe @('--seed', $lock['seed'], '--full', '--out', "$dir\map.bin", '--props-out', "$dir\props.bin")
+$null = Get-ToolOutput $exe ((Get-MapSourceArgs $lock) + @('--full', '--out', "$dir\map.bin", '--props-out', "$dir\props.bin"))
 $bad = @()
 foreach ($n in @('map', 'props')) {
     $want = $lock["${n}_sha256"]
@@ -33,4 +33,8 @@ if ($bad.Count -gt 0) {
     Write-Host 'VERIFY FAIL: the map differs from config\map_lock.txt. Changing the locked map needs the user''s approval (docs\decisions.md), then scripts\lock_map.ps1.'
     exit 1
 }
-Write-Host ("VERIFY OK seed {0}: map.bin + props.bin match the lock ({1:N1} s)" -f $lock['seed'], $sw.Elapsed.TotalSeconds)
+$what = if ($lock['design']) { 'design ' + $lock['design'] } else { 'seed ' + $lock['seed'] }
+if ($lock['design'] -and $lock['design_sha256'] -and ((Get-DesignHash) -ne $lock['design_sha256'])) {
+    Write-Host 'NOTE: design inputs differ from the lock; the output is checked above.'
+}
+Write-Host ("VERIFY OK {0}: map.bin + props.bin match the lock ({1:N1} s)" -f $what, $sw.Elapsed.TotalSeconds)

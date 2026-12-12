@@ -13,9 +13,9 @@
 
 #include "world/map.h"
 
-#define NAV_MAX       320
+#define NAV_MAX       640   /* the hand-made island has ~8 km of road */
 #define NAV_LINKS     6
-#define NAV_PATH_MAX  64
+#define NAV_PATH_MAX  96
 
 typedef struct Nav {
     int      n;

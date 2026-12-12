@@ -4,7 +4,7 @@
 #include <math.h>
 #include <string.h>
 
-#define NAV_ROAD_STEP 4          /* every 4th road point: ~16 m */
+#define NAV_ROAD_STEP 5          /* every 5th road point: ~20 m */
 
 static void link2(Nav *nv, int a, int b)
 {
