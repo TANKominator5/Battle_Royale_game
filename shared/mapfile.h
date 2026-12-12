@@ -212,7 +212,7 @@ enum MapSectionId {
 /* ---- Loot points (M16, PLAN.md Q5) --------------------------------------------
  * Positions plus a quality tier and a category hint are baked; the concrete
  * item is rolled per match by the game. y is the floor the item lies on. */
-#define MAP_MAX_LOOT          192u
+#define MAP_MAX_LOOT          240u   /* hand-made map (milestone 3): landmark yards + roads (was 192) */
 #define MAP_LOOT_SIZE         8u
 #define MLT_X        0   /* u16, 1/16 m */
 #define MLT_Z        2   /* u16, 1/16 m */

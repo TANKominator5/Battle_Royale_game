@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm25"
+#define GAME_VERSION  "0.0.1-hm3"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -82,7 +82,9 @@
 #define TERRAIN_VIEW_DIST        FAR_PLANE_M  /* distance cull = far plane; fog is opaque by 240 m */
 #define TERRAIN_LOD0_M           80.0f  /* chunk centre closer -> LOD0, farther -> LOD1 ... */
 #define TERRAIN_LOD0_HYST_M      4.0f   /* ... with 8 m of hysteresis */
-#define TERRAIN_LOD0_AIR_M       60.0f  /* M31: under the parachute and while the landing camera eases in */
+#define TERRAIN_LOD0_AIR_M       40.0f  /* M31: under the parachute and while the landing camera eases in (60 until milestone 3) */
+#define TERRAIN_MAX_DRAWS_AIR    18     /* milestone 3: chunks drawn low under the parachute ... */
+#define DROP_MAX_DRAWS           40     /* ... up to this many 60 m and more above the ground (the helicopter draws 48) */
 #define TERRAIN_MAX_DRAWS        24     /* nearest visible chunks; logged when the cap bites */
 #define SKY_FOG_R                0xB8   /* fog colour = sky colour at the horizon */
 #define SKY_FOG_G                0xC2

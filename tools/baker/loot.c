@@ -132,6 +132,13 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
                 int tier = k_house_tier[h->type];
                 if (up_draw < 0.15 && tier < 3) ++tier;
                 if (fl > 0 && tier < 3 && ((r >> 4) & 7) == 0) ++tier;
+                if (m->design) {                                     /* milestone 3: the place sets the quality */
+                    const int pt = m->sites[h->site].tier;
+                    if (pt >= 3) tier = 3;                                    /* Military Base: best */
+                    else if (pt == 2) tier = tier < 2 ? 2 : tier;            /* landmarks: good, upper floors may be best */
+                    else if (pt == 1) tier = tier > 2 ? 2 : tier;            /* towns: normal */
+                    else tier = 1;                                            /* farms: basic */
+                }
                 p->tier = tier;
                 p->cat = pick_category(&rs);
                 p->kind = 0;
@@ -159,6 +166,31 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
         }
     }
     st->loot_compound = n - st->loot_indoor;
+
+    /* Design maps: loot lying round the landmark places with few buildings (ruins, quarry, cliffs), at their quality. */
+    if (m->design)
+        for (int si = 0; si < m->nsites; ++si) {
+            const Site *s = &m->sites[si];
+            if (!s->special || s->tier < 2) continue;
+            int houses = 0;
+            for (int hi = 0; hi < m->nhouses; ++hi) houses += m->houses[hi].site == si;
+            const int want = houses >= 6 ? 3 : 10;
+            for (int k = 0, got = 0; k < 400 && got < want && n < cap; ++k) {
+                const double a = rng_unit(&rs) * 6.2831853, d = rng_unit(&rs), up = rng_unit(&rs);
+                const double x = s->x + cos(a) * s->r * 0.85 * sqrt(d), z = s->z + sin(a) * s->r * 0.85 * sqrt(d);
+                if (x < 30.0 || z < 30.0 || x > 970.0 || z > 970.0) continue;
+                const double y = hm_bilinear(m, x, z);
+                if (y < MAP_SEA_LEVEL_M + 0.4 || !reach_ok(x, z)) continue;
+                const double gx = hm_bilinear(m, x + 1.0, z) - hm_bilinear(m, x - 1.0, z);
+                const double gz = hm_bilinear(m, x, z + 1.0) - hm_bilinear(m, x, z - 1.0);
+                if (gx * gx + gz * gz > 0.6 * 0.6) continue;
+                if (!clear_at(x, y, z) || !far_from(pts, n, x, y, z, 6.0)) continue;
+                LootPt *p = &pts[n++];
+                p->x = x; p->z = z; p->y = y; p->tier = (s->tier >= 3 || up < 0.2) ? 3 : 2; p->cat = pick_category(&rs); p->kind = 1;
+                ++got;
+            }
+        }
+    st->loot_site = n - st->loot_indoor - st->loot_compound;
 
     /* Outdoor: around farms and beside roads (tier 1). Fixed draws per candidate. */
     for (int k = 0, got = 0; k < 1500 && got < OUTDOOR_POINTS && n < cap; ++k) {
@@ -196,12 +228,14 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
         p->x = x; p->z = z; p->y = y; p->tier = 1; p->cat = cat; p->kind = 2;
         ++got;
     }
-    st->loot_outdoor = n - st->loot_indoor - st->loot_compound;
+    st->loot_outdoor = n - st->loot_indoor - st->loot_compound - st->loot_site;
 
     /* Audit: every point clear of colliders and above water. */
     st->loot_bad = 0;
     for (int i = 0; i < n; ++i) {
         st->loot_t3 += pts[i].tier == 3;
+        st->loot_t2 += pts[i].tier == 2;
+        st->loot_t1 += pts[i].tier == 1;
         if (!clear_at(pts[i].x, pts[i].y, pts[i].z) || pts[i].y < MAP_SEA_LEVEL_M + 0.2) st->loot_bad++;
     }
     st->loot = n;

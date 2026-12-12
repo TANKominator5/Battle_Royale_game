@@ -41,7 +41,7 @@ static int verdict(const Map *m, const MapStats *s, char *reasons, int cap)
         REJECT("chunk_tris");                                                     /* design: scaled with the 15k budget */
     if (s->loot < 80 || s->loot_bad > 0) REJECT("loot");                            /* M16 */
     if (s->flight_paths < (int)MAP_FLIGHT_COUNT) REJECT("flight");                   /* M20 */
-    if (s->landing < (int)MAP_LANDING_COUNT || s->landing_bad > 0) REJECT("landing");    /* M24 */
+    if (s->landing < (int)MAP_LANDING_COUNT || s->landing_bad > 0 || (m->design && s->landing_site_min < 2)) REJECT("landing");    /* M24; design: every place */
 #undef REJECT
     if (ok) strncat(reasons, "-", (size_t)cap - 1);
     return ok;

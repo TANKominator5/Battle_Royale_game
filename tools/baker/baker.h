@@ -28,6 +28,7 @@ typedef struct Site {
     int      type;                 /* MAP_SITE_TOWN / MAP_SITE_COMPOUND */
     int      pad;                  /* flatten the pad (design maps: 0 for hills, quarry, cliffs) */
     int      tier;                 /* design maps: loot quality 0..3 (milestone 3) */
+    int      special;              /* design maps: a landmark place (no automatic buildings) */
     char     name[24];             /* design maps: shown on the full map */
 } Site;
 
@@ -231,14 +232,18 @@ typedef struct MapStats {
     int      towns, compound;
     double   comp_x, comp_z, comp_town_m;   /* compound centre, distance to the nearest town */
     int      loot, loot_indoor, loot_compound, loot_outdoor, loot_t3, loot_bad;   /* M16 */
+    int      loot_t1, loot_t2, loot_site;   /* design maps: per tier, points in landmark yards */
     int      flight_paths;                  /* M20 */
     int      landing, landing_bad;          /* M24 */
+    int      landing_site_min;              /* design maps: fewest landing points at one place */
     int      trees, rocks, trees_chunk_max;
     uint32_t static_tris_lod0, static_tris_lod1;
     /* View audit (stage 16): worst eye-height view */
     uint32_t audit_tris, audit_draws, audit_views;
     double   audit_x, audit_z, audit_yaw;
     uint32_t audit_alt_tris, audit_alt_draws;   /* at helicopter altitude (M20 budget) */
+    uint32_t audit_air_tris;                    /* parachute descent views (milestone 3) */
+    double   audit_air_x, audit_air_z, audit_air_h;
     uint32_t colliders, grid_indices, grid_cell_max;
     int      houses, houses_town_min, houses_town_max, farms, doors, two_storey, bunkers, towers, gates;
     double   pad_slope_max_pct;

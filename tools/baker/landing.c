@@ -4,6 +4,8 @@
  * gentle ground, at least 1 m from every collider, in the walkable region.
  * The game picks 20 per match. */
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "baker.h"
@@ -51,12 +53,30 @@ int landing_place(const Map *m, const Bytes *coll, uint32_t ncoll, LandPt *out, 
     }
     uint64_t rs = baker_stream_seed(m->seed, FEAT_LANDING);
     int n = 0;
+    /* Design maps: every place first gets 2 points (small places like a cliff top or an island need more tries). */
+    if (m->design)
+        for (int si = 0; si < m->nsites; ++si) {
+            const Site *s = &m->sites[si];
+            for (int k = 0, got = 0; k < 400 && got < 2 && n < (int)MAP_LANDING_COUNT; ++k) {
+                const double a = rng_unit(&rs) * 6.2831853, d = rng_unit(&rs);
+                const double rad = s->r * (0.35 + 0.9 * d);
+                const double x = s->x + cos(a) * rad, z = s->z + sin(a) * rad;
+                if (!point_ok(m, x, z)) continue;
+                int near = 0;
+                for (int q = 0; q < n; ++q)
+                    if ((out[q].x - x) * (out[q].x - x) + (out[q].z - z) * (out[q].z - z) < 12.0 * 12.0) near = 1;
+                if (near) continue;
+                LandPt *p = &out[n++];
+                p->x = x; p->z = z; p->y = hm_bilinear(m, x, z); p->site = si;
+                ++got;
+            }
+        }
     /* Round-robin over the sites; fixed draws per attempt. */
     for (int round = 0; round < 60 && n < (int)MAP_LANDING_COUNT; ++round)
         for (int si = 0; si < m->nsites && n < (int)MAP_LANDING_COUNT; ++si) {
             const Site *s = &m->sites[si];
             const double a = rng_unit(&rs) * 6.2831853, d = rng_unit(&rs);
-            const double rad = s->r + 6.0 + d * 30.0;
+            const double rad = m->design ? s->r * (0.35 + 0.9 * d) : s->r + 6.0 + d * 30.0;   /* design: inside the place too */
             const double x = s->x + cos(a) * rad, z = s->z + sin(a) * rad;
             if (!point_ok(m, x, z)) continue;
             int near = 0;
@@ -67,6 +87,13 @@ int landing_place(const Map *m, const Bytes *coll, uint32_t ncoll, LandPt *out, 
             p->x = x; p->z = z; p->y = hm_bilinear(m, x, z); p->site = si;
         }
     st->landing = n;
+    st->landing_site_min = 999;
+    for (int si = 0; si < m->nsites; ++si) {
+        int c = 0;
+        for (int i = 0; i < n; ++i) c += out[i].site == si;
+        if (c < st->landing_site_min) st->landing_site_min = c;
+        if (getenv("BAKER_DEBUG")) fprintf(stderr, "landing site %d (%s): %d\n", si, m->sites[si].name, c);
+    }
     st->landing_bad = 0;
     for (int i = 0; i < n; ++i) if (!point_ok(m, out[i].x, out[i].z)) st->landing_bad++;
     return n;

@@ -1053,6 +1053,7 @@ void design_build(Map *m)
         st->type = D.site[s].type < 0 ? -D.site[s].type : D.site[s].type;
         st->pad = D.site[s].pad;
         st->tier = D.site[s].tier;
+        st->special = D.site[s].type < 0;
         snprintf(st->name, sizeof st->name, "%s", D.site[s].name);
         st->y = disc_mean(m, st->x, st->z, st->r * 0.7, &st->slope);
         if (st->y < MAP_SEA_LEVEL_M + 1.0) st->y = MAP_SEA_LEVEL_M + 1.0;

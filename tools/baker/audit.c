@@ -58,6 +58,11 @@ static int aabb_out(const Cam *c, const double mn[3], const double mx[3])
     return 0;
 }
 
+/* Descent views (milestone 3): the game picks LOD0 by the 3D distance to the chunk centre above its top, radius
+ * TERRAIN_LOD0_AIR_M (60 m) while under the parachute; 0 = the ground rule. */
+static double g_air_r = 0.0;
+static int g_draw_cap = DRAW_CAP;
+
 static void view_cost(const TerrainMesh *t, const Cam *c, const double apron_box[4], uint32_t apron_tris,
                       uint32_t *tris, uint32_t *draws)
 {
@@ -82,13 +87,17 @@ static void view_cost(const TerrainMesh *t, const Cam *c, const double apron_box
         dist[k] = d2;
         idx[k] = ch;
     }
-    if (n > DRAW_CAP) n = DRAW_CAP;
+    if (n > g_draw_cap) n = g_draw_cap;
     uint32_t tr = EXTRA_TRIS, dr = EXTRA_DRAWS;
     for (int i = 0; i < n; ++i) {
         const int ch = idx[i];
         const double cx = (ch % MAP_CHUNK_COUNT + 0.5) * MAP_CHUNK_M - c->x, cz = (ch / MAP_CHUNK_COUNT + 0.5) * MAP_CHUNK_M - c->z;
-        const int lod = cx * cx + cz * cz < LOD0_OUT_M * LOD0_OUT_M ? 0 : 1;
         const uint8_t *e = &t->chunks[ch * MAP_CHUNK_ENTRY_SIZE];
+        int lod = cx * cx + cz * cz < LOD0_OUT_M * LOD0_OUT_M ? 0 : 1;
+        if (g_air_r > 0.0) {
+            const double top = (int32_t)le_rd32(e + MC_MAX_Y) / (double)MAP_POS_UNITS, dy = c->y > top ? c->y - top : 0.0;
+            lod = cx * cx + cz * cz + dy * dy < (g_air_r - 4.0) * (g_air_r - 4.0) ? 0 : 1;
+        }
         tr += le_rd32(e + (lod ? MC_LOD1_ICOUNT : MC_LOD0_ICOUNT)) / 3u;
         ++dr;
         if (g_audit_debug)
@@ -143,6 +152,19 @@ void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats
                     if (m->sites[si].type == MAP_SITE_TOWN && tx * tx + tz * tz < 60.0 * 60.0 && tr > s->audit_town_tris) {
                         s->audit_town_tris = tr; s->audit_town_draws = dr;
                     }
+                }
+                if (((int)x % 32) == 8 && ((int)z % 32) == 8) {          /* parachute descent: 20..100 m up, looking down */
+                    static const double hts[4] = { 20.0, 40.0, 70.0, 100.0 };
+                    g_air_r = getenv("AIR_R") ? atof(getenv("AIR_R")) : 60.0;
+                    g_draw_cap = getenv("AIR_CAP") ? atoi(getenv("AIR_CAP")) : DRAW_CAP;
+                    for (int q = 0; q < 4; ++q)
+                        for (int pi = 0; pi < 2; ++pi) {
+                            const double cp = pi ? 0.70710678118654752 : 0.93969262078590838, sp = pi ? -0.70710678118654752 : -0.34202014332566871;
+                            c = make_cam(x, ground + hts[q], z, yaw8[k][0], yaw8[k][1], cp, sp);
+                            view_cost(t, &c, box, apron_tris, &tr, &dr);
+                            if (tr > s->audit_air_tris) { s->audit_air_tris = tr; s->audit_air_x = x; s->audit_air_z = z; s->audit_air_h = hts[q]; }
+                        }
+                    g_air_r = 0.0; g_draw_cap = DRAW_CAP;
                 }
                 if (((int)x % 64) == 8 && ((int)z % 64) == 8) {
                     /* helicopter: 150 m above sea, pitch -30 deg (cos 0.866, sin -0.5) */

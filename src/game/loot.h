@@ -11,7 +11,7 @@
 #include "game/items.h"
 #include "world/map.h"
 
-#define GAME_MAX_LOOT   640         /* items per match: 2-4 per baked point + ammo + drops (user after M25) */
+#define GAME_MAX_LOOT   1280        /* items per match: 2-4 per baked point (240) + ammo (~950) + drops (milestone 3) */
 #define LOOT_TAKEN      1u
 #define LOOT_TAKE_Q     16          /* recent pickups the renderer hides without a rebuild */
 

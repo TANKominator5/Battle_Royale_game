@@ -2419,9 +2419,11 @@ static void app_frame(App *a)
                 const float gnd = world_height(&a->world, tv.cam[0], tv.cam[2]) + 0.6f;
                 if (tv.cam[1] < gnd) tv.cam[1] = gnd;
                 fov = VIEW_FOV_DEG;
-                far_m = FLIGHT_FAR_PLANE_M;                  /* still high up: the far view */
-                max_draws = FLIGHT_MAX_DRAWS;
                 const float hi = a->descent.height / 60.0f > 1.0f ? 1.0f : a->descent.height / 60.0f;
+                /* Milestone 3: the far view, the draw count and the fog all close in together as the ground nears
+                 * (the dense hand-made towns cost up to 21k triangles low over them with the helicopter's 48 chunks). */
+                far_m = far_m + (FLIGHT_FAR_PLANE_M - far_m) * hi;
+                max_draws = TERRAIN_MAX_DRAWS_AIR + (int)((float)(DROP_MAX_DRAWS - TERRAIN_MAX_DRAWS_AIR) * hi);
                 g_fog.start = gfog_s + (FLIGHT_FOG_START_M - gfog_s) * hi;
                 g_fog.end = gfog_e + (FLIGHT_FOG_END_M - gfog_e) * hi;
             } else if (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S) {
