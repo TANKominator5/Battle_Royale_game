@@ -122,6 +122,21 @@ static int near_bridge(const Map *m, double x, double z, double clear)
     return 0;
 }
 
+/* Inside (or within margin of) any building or prop. */
+static int in_footprint(const Map *m, double x, double z, double margin)
+{
+    for (int i = 0; i < m->nhouses; ++i) {
+        double hx, hz;
+        house_half(&m->houses[i], 1, &hx, &hz);
+        if (fabs(x - m->houses[i].x) < hx + margin && fabs(z - m->houses[i].z) < hz + margin) return 1;
+    }
+    for (int i = 0; i < m->ndecos; ++i) {
+        const Deco *d = &m->decos[i];
+        if (x > d->x0 - margin && x < d->x1 + margin && z > d->z0 - margin && z < d->z1 + margin) return 1;
+    }
+    return 0;
+}
+
 void statics_place(Map *m)
 {
     for (int i = 0; i < GRID_N * GRID_N; ++i) s_head[i] = -1;
@@ -149,7 +164,7 @@ void statics_place(Map *m)
         if (h > 40.0) dens *= 0.3;
         if (u_keep >= dens) continue;
         if (slope_at(m, x, z) > 0.7 || on_road(m, x, z) || on_pad(m, x, z, 6.0)) continue;
-        if (near_bridge(m, x, z, 3.0)) continue;
+        if (near_bridge(m, x, z, 3.0) || in_footprint(m, x, z, 2.5)) continue;
         if (too_close(x, z, TREE_SPACING, ROCK_TREE_SPACING)) continue;
         if (m->ntrees >= MAX_TREES) break;
         Tree *t = &m->trees[m->ntrees++];
@@ -178,7 +193,7 @@ void statics_place(Map *m)
             if (m->field[ix] || m->wclass[ix]) p = 0.0;
         }
         if (u_keep >= p) continue;
-        if (on_road(m, x, z) || on_pad(m, x, z, 4.0) || near_bridge(m, x, z, 2.0)) continue;
+        if (on_road(m, x, z) || on_pad(m, x, z, 4.0) || near_bridge(m, x, z, 2.0) || in_footprint(m, x, z, 1.5)) continue;
         if (too_close(x, z, ROCK_TREE_SPACING, ROCK_SPACING)) continue;
         if (m->nrocks >= MAX_ROCKS) break;
         Rock *r = &m->rocks[m->nrocks++];

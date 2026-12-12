@@ -246,6 +246,12 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             if (lod == 0) st->road_tris += 2;
         }
     }
+    /* Props (design maps). */
+    if (m->ndecos) {
+        const uint32_t dt = decos_emit(m, cx, cz, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        if (lod == 0) st->house_tris_lod0 += dt; else st->house_tris_lod1 += dt;
+        t += dt;
+    }
     /* Bridges (design maps). */
     if (m->nbridges) {
         const uint32_t bt = bridges_emit(m, cx, cz, lod, vb, ib, v0, ox, oz, ymin, ymax);
@@ -548,3 +554,20 @@ uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *i
     return tris;
 }
 
+uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
+                    double *ymin, double *ymax)
+{
+    uint32_t tris = 0;
+    for (int i = 0; i < m->ndecos; ++i) {
+        const Deco *d = &m->decos[i];
+        const double mx = 0.5 * (d->x0 + d->x1), mz = 0.5 * (d->z0 + d->z1);
+        if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
+        if (lod == 1 && d->small) continue;
+        int xi = (int)(mx / HM_STEP_M + 0.5), zi = (int)(mz / HM_STEP_M + 0.5);
+        xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
+        zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
+        tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb,
+                     m->light[zi * HM_N + xi], 1 | 4 | 8 | 16, ymin, ymax);
+    }
+    return tris;
+}

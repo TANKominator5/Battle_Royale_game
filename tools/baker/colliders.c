@@ -68,6 +68,10 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
     /* Buildings: walls around real gaps, partitions, upper floors, stairs, roofs, door blockers. */
     building_colliders(m, coll, doors, ndoors);
     bridge_colliders(m, coll);                                  /* design maps */
+    for (int i = 0; i < m->ndecos; ++i) {
+        const Deco *d = &m->decos[i];
+        if (d->flags) put_collider(coll, d->x0, d->y0, d->z0, d->x1, d->y1, d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+    }
     *ncoll = coll->size / MAP_COLLIDER_SIZE;
     if (*ncoll > MAP_MAX_COLLIDERS) { fprintf(stderr, "too many colliders: %u\n", *ncoll); exit(10); }
 

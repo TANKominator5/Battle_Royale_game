@@ -44,6 +44,8 @@ static struct {
     double   foot[8][4];
     int      nhouse;
     struct { int site, type, rot; double x, z; } house[160];
+    int      npool, nlounger, numbrella, npier;
+    double   pool[8][4], lounger[32][3], umbrella[32][5], pier[8][4];
 } D;
 
 /* ---- Parsing ------------------------------------------------------------------- */
@@ -154,6 +156,14 @@ int design_load(const char *path)
                 D.house[D.nhouse].x = v[2]; D.house[D.nhouse].z = v[3]; D.house[D.nhouse].rot = (int)v[4] & 3;
                 ++D.nhouse;
             }
+        } else if (!strcmp(k, "pool") && nt == 5 && D.npool < 8) {
+            if (nums(tok, nt, 1, D.pool[D.npool], 4) != 4) bad = 1; else ++D.npool;
+        } else if (!strcmp(k, "lounger") && nt == 4 && D.nlounger < 32) {
+            if (nums(tok, nt, 1, D.lounger[D.nlounger], 3) != 3) bad = 1; else ++D.nlounger;
+        } else if (!strcmp(k, "umbrella") && nt == 6 && D.numbrella < 32) {
+            if (nums(tok, nt, 1, D.umbrella[D.numbrella], 5) != 5) bad = 1; else ++D.numbrella;
+        } else if (!strcmp(k, "pier") && nt == 5 && D.npier < 8) {
+            if (nums(tok, nt, 1, D.pier[D.npier], 4) != 4) bad = 1; else ++D.npier;
         } else bad = 1;
         if (bad) { fprintf(stderr, "design: %s line %d: cannot read '%s'\n", path, ln, k); fclose(f); return 1; }
     }
@@ -314,6 +324,73 @@ static void terrain(Map *m)
         if (!m->wclass[i] && m->h[i] < MAP_SEA_LEVEL_M + 0.3) m->h[i] = MAP_SEA_LEVEL_M + 0.3;
 }
 
+/* ---- Props ------------------------------------------------------------------------- */
+
+static Deco *deco(Map *m, double x0, double z0, double x1, double z1, double y0, double y1, double r, double g, double b,
+                  uint8_t flags, int small)
+{
+    if (m->ndecos >= MAX_DECOS) return NULL;
+    Deco *d = &m->decos[m->ndecos++];
+    d->x0 = x0; d->z0 = z0; d->x1 = x1; d->z1 = z1; d->y0 = y0; d->y1 = y1;
+    d->rgb[0] = r; d->rgb[1] = g; d->rgb[2] = b;
+    d->flags = flags; d->small = (uint8_t)small;
+    return d;
+}
+
+/* Lowest and highest ground over a rectangle (corners + centre). */
+static void ground_span(const Map *m, double x0, double z0, double x1, double z1, double *lo, double *hi)
+{
+    const double px[5] = { x0, x1, x0, x1, 0.5 * (x0 + x1) }, pz[5] = { z0, z0, z1, z1, 0.5 * (z0 + z1) };
+    *lo = 1e9; *hi = -1e9;
+    for (int k = 0; k < 5; ++k) {
+        const double h = h_bilinear(m, px[k], pz[k]);
+        if (h < *lo) *lo = h;
+        if (h > *hi) *hi = h;
+    }
+}
+
+static void props(Map *m)
+{
+    const uint8_t solid = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA;
+    for (int k = 0; k < D.npool; ++k) {                  /* raised pool: tiled rim round blue water */
+        const double cx = D.pool[k][0], cz = D.pool[k][1], hw = D.pool[k][2] * 0.5, hd = D.pool[k][3] * 0.5, t = 0.35;
+        double lo, hi;
+        ground_span(m, cx - hw - t, cz - hd - t, cx + hw + t, cz + hd + t, &lo, &hi);
+        const double base = lo - 0.3, top = hi + 0.6;
+        deco(m, cx - hw - t, cz - hd - t, cx + hw + t, cz - hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
+        deco(m, cx - hw - t, cz + hd, cx + hw + t, cz + hd + t, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
+        deco(m, cx - hw - t, cz - hd, cx - hw, cz + hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
+        deco(m, cx + hw, cz - hd, cx + hw + t, cz + hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
+        deco(m, cx - hw, cz - hd, cx + hw, cz + hd, base, top - 0.12, 0x3E, 0xA8, 0xC8, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+    }
+    for (int k = 0; k < D.nlounger; ++k) {               /* sun lounger: frame + raised back (ROT 0: along z, back north) */
+        const double x = D.lounger[k][0], z = D.lounger[k][1];
+        const int along_x = (int)D.lounger[k][2] & 1;
+        const double hl = 0.95, hw = 0.35, y = h_bilinear(m, x, z);
+        if (along_x) {
+            deco(m, x - hl, z - hw, x + hl, z + hw, y - 0.1, y + 0.35, 0xEE, 0xEA, 0xE0, 0, 1);
+            deco(m, x - hl, z - hw, x - hl + 0.35, z + hw, y + 0.35, y + 0.8, 0xEE, 0xEA, 0xE0, 0, 1);
+        } else {
+            deco(m, x - hw, z - hl, x + hw, z + hl, y - 0.1, y + 0.35, 0xEE, 0xEA, 0xE0, 0, 1);
+            deco(m, x - hw, z - hl, x + hw, z - hl + 0.35, y + 0.35, y + 0.8, 0xEE, 0xEA, 0xE0, 0, 1);
+        }
+    }
+    for (int k = 0; k < D.numbrella; ++k) {              /* beach umbrella: pole + square canopy */
+        const double x = D.umbrella[k][0], z = D.umbrella[k][1], y = h_bilinear(m, x, z);
+        deco(m, x - 0.05, z - 0.05, x + 0.05, z + 0.05, y - 0.2, y + 2.3, 0xE0, 0xE0, 0xE0, 0, 1);
+        deco(m, x - 1.2, z - 1.2, x + 1.2, z + 1.2, y + 2.2, y + 2.35, D.umbrella[k][2], D.umbrella[k][3], D.umbrella[k][4], 0, 0);
+    }
+    for (int k = 0; k < D.npier && m->nbridges < MAX_BRIDGES; ++k) {   /* jetty: a footbridge open at the water end */
+        Bridge *b = &m->bridges[m->nbridges++];
+        b->x0 = D.pier[k][0]; b->z0 = D.pier[k][1]; b->x1 = D.pier[k][2]; b->z1 = D.pier[k][3];
+        b->y = MAP_SEA_LEVEL_M + 0.75; b->half_w = 1.4; b->foot = 1; b->pier = 1;
+        double tx = b->x0 - b->x1, tz = b->z0 - b->z1;
+        const double l = sqrt(tx * tx + tz * tz);
+        tx /= l; tz /= l;
+        for (int q = 0; q < 60 && h_bilinear(m, b->x0, b->z0) < b->y - 0.12; ++q) { b->x0 += tx * 0.5; b->z0 += tz * 0.5; }
+    }
+}
+
 /* ---- Stages ------------------------------------------------------------------------ */
 
 static double disc_mean(const Map *m, double cx, double cz, double r, double *slope)
@@ -404,6 +481,7 @@ void design_build(Map *m)
         if (!house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
             fprintf(stderr, "design: building %d at %.0f,%.0f overlaps another (skipped)\n", k, D.house[k].x, D.house[k].z);
     }
+    props(m);
     /* Automatic fill: towns, the farm and the compound; special places keep only their hand-placed buildings. */
     {
         int keep[MAP_MAX_SITES];

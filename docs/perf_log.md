@@ -878,3 +878,4 @@ Tuning:
 | Map self-test (9 damage cases) | pass | pass |
 | Busiest town on the phone | <= 18k heavy | Crossroads 14.0k tris / 35 draws (854x480, uncapped by the user's setting) |
 | Bridges (fix after the user's test) | rails solid, footbridge crossable | rails are MOVE colliders (road bridges stop the player at the rail on the phone: z 595.0 / 600.7 on a 597.9 deck); footbridge 2.8 m wide, ends run onto dry ground, trees kept clear; a floor in reach wins over the deep-water check and stepping off a deck is measured from the feet: host walk shore -> island interior -> back and across a road bridge without a stop; phone walk across and back; player self-test + vault sweep (99.2 %) pass; colliders 8,176 (limit raised 8,192 -> 16,384) |
+| Lakeside resort | passes the map checks | lodge + 3 cabins + pool + loungers + umbrellas + jetty; audit 13.2k tris; colliders 8,284; 57 FPS on the phone at the resort (10.8-12.7k tris) |

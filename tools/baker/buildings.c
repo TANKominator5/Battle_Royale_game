@@ -29,6 +29,7 @@
 #define G_(f, w, h) { f, w, 0.0, h, OPEN_GAP }
 #define SL_(f)      { f, 1.2, 1.3, 1.6, OPEN_WINDOW }          /* bunker firing slit */
 #define NONE_       { 0, 0, 0, 0, 0 }
+#define LW_(f)      { f, 1.8, 0.8, 2.3, OPEN_WINDOW }          /* big picture window (resort) */
 
 const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "cottage", 6.0, 7.0, 3.0, 1, ROOF_GABLE_X, MAT_PLASTER, 0, 0.0,
@@ -61,10 +62,18 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { 1, 0, 0, 0 }, { 1, 1, 1, 1 } },
       { { { D_(0.6) }, { NONE_ }, { NONE_ }, { NONE_ } },
         { { W_(0.5) }, { W_(0.5) }, { W_(0.75) }, { W_(0.5) } } } },
+    { "lodge", 14.0, 10.0, 3.2, 2, ROOF_FLAT, MAT_PLASTER, 1, 2.0,
+      { { 3, 3, 2, 2 }, { 3, 3, 2, 2 } },
+      { { { LW_(0.2), D_(0.5), LW_(0.8) }, { LW_(0.2), LW_(0.5), LW_(0.8) }, { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
+        { { LW_(0.2), LW_(0.5), LW_(0.8) }, { LW_(0.2), LW_(0.5), LW_(0.8) }, { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } } },
+    { "cabin", 5.0, 6.0, 2.8, 1, ROOF_GABLE_X, MAT_WOOD, 0, 0.0,
+      { { 1, 1, 1, 1 }, { 0, 0, 0, 0 } },
+      { { { D_(0.5) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } }, { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
-static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86, 1.00, 1.00, 1.00 };   /* no bunkers in towns */
+static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86, 1.00, 1.00, 1.00, 1.00, 1.00,
+                                                    1.00, 1.00, 1.00, 1.00, 1.00, 1.00 };   /* no bunkers or landmarks in towns */
 
 static const double k_wall_rgb[5][4][3] = {     /* [material][style] */
     { { 0xB7, 0xAE, 0x98 }, { 0xCB, 0xC4, 0xB2 }, { 0xC2, 0xAC, 0x7E }, { 0xA9, 0xAD, 0xA7 } },   /* plaster */
@@ -273,7 +282,7 @@ static void init_house(House *h, int type, int site, double x, double z, int rot
     h->type = type; h->site = site; h->x = x; h->z = z; h->rot = rot; h->y = y;
     h->w = k_btypes[type].w; h->d = k_btypes[type].d;
     const int s = (int)(ustyle * 16.0);
-    h->wall_style = s & 3;
+    h->wall_style = type == 8 ? 1 : s & 3;                   /* resort lodge: always the light cream plaster */
     h->roof_style = (s >> 2) & 3;
     h->var = 0.94 + 0.12 * (ustyle * 16.0 - (double)s);
 }

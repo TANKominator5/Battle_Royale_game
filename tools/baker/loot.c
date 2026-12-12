@@ -84,7 +84,7 @@ static int pick_category(uint64_t *rs)
     return MAP_LOOT_CAT_AMMO;
 }
 
-static const int k_house_tier[MAP_HOUSE_TYPES] = { 1, 1, 2, 2, 1, 1, 3, 3 };
+static const int k_house_tier[MAP_HOUSE_TYPES] = { 1, 1, 2, 2, 1, 1, 3, 3, 2, 1, 2, 2, 2, 2, 2, 2 };
 
 int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st)
 {

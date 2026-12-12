@@ -44,7 +44,16 @@ typedef struct Road {
 
 /* Design maps: bridge spans (road bridges are found over water; foot bridges are listed). */
 #define MAX_BRIDGES     24
-typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot; } Bridge;
+typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot, pier; } Bridge;   /* pier: only the x0 end meets land */
+
+/* Design maps: props built from axis-aligned boxes (pool, loungers, tanks, ...). */
+#define MAX_DECOS       1024
+typedef struct Deco {
+    double   x0, z0, x1, z1, y0, y1;
+    double   rgb[3];                /* albedo 0..255 */
+    uint8_t  flags;                 /* collider flags (0 = no collider) */
+    uint8_t  small;                 /* skipped in the far (LOD1) meshes */
+} Deco;
 
 #define MAX_TREES       8000
 #define MAX_ROCKS       2000
@@ -138,6 +147,8 @@ typedef struct Map {
     uint8_t  rocky[HM_N * HM_N];   /* rocky hill tops 0..255 */
     int      nbridges;
     Bridge   bridges[MAX_BRIDGES];
+    int      ndecos;
+    Deco     decos[MAX_DECOS];
     float    contact[HM_N * HM_N]; /* contact-patch multiplier under trees/rocks (1 = none) */
     float    shadow[HM_N * HM_N];  /* terrain sun visibility 0..1 (lighting.c), for statics */
     /* Water (stage 2) */
@@ -282,6 +293,8 @@ void design_build(Map *m);                           /* terrain, water, sites, p
 uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
                       double *ymin, double *ymax);
 void bridge_colliders(const Map *m, Bytes *coll);
+uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
+                    double *ymin, double *ymax);
 void audit_run(const Map *m, const TerrainMesh *t, uint32_t apron_tris, MapStats *s);
 void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, uint32_t *nidx, MapStats *s,
                      DoorRec *doors, int *ndoors);
