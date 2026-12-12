@@ -19,7 +19,7 @@
 #include "mapfile.h"
 
 #define UIFILE_MAGIC        0x49554252u   /* "RBUI" read as little-endian u32 */
-#define UIFILE_VERSION      5u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring; v4: RGBA + map; v5: button icons */
+#define UIFILE_VERSION      6u            /* v2: weapon silhouettes; v3 (M22): scope mask + ring; v4: RGBA + map; v5: button icons; v6: place names */
 #define UI_ATLAS_W          256u          /* the UI part (fonts, shapes, icons): x 0..255 of the texture */
 #define UI_ATLAS_H          512u          /* v2: weapon silhouettes below y 256 */
 /* v4 (user after M31: live map + minimap): the texture is UI_TEX_W x UI_TEX_H RGBA8888; the UI
@@ -47,7 +47,8 @@ enum UiButtonIcon {
 enum UiSectionId {
     UISEC_ATLAS   = 1,      /* v4: UI_TEX_W * UI_TEX_H * 4 bytes (RGBA) */
     UISEC_GLYPHS  = 2,      /* UI_GLYPH_COUNT records of UI_GLYPH_SIZE */
-    UISEC_ICONS   = 3       /* UI_ICON_COUNT records of UI_ICON_SIZE: weapon silhouettes */
+    UISEC_ICONS   = 3,      /* UI_ICON_COUNT records of UI_ICON_SIZE: weapon silhouettes */
+    UISEC_NAMES   = 4       /* v6: up to UI_MAX_NAMES records of UI_NAME_SIZE: place names for the full map */
 };
 
 /* HUD font geometry, atlas pixels: the line box runs from y = 0 (ascender
@@ -71,6 +72,11 @@ enum UiSectionId {
 #define UI_MASK_Y       352
 #define UI_RING_X       128
 #define UI_RING_Y       352
+
+/* Place name: u16 x, u16 z (1/16 m), then the name, NUL-padded (capitals, digits, spaces). */
+#define UI_MAX_NAMES    16
+#define UI_NAME_SIZE    24
+#define UI_NAME_LEN     20
 
 #define UI_GLYPH_SIZE   8
 #define UGL_X       0   /* u8 atlas x */

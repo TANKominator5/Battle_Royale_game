@@ -195,8 +195,19 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         rect_in(b, p, v, x0 - 0.6f, y0 - 0.6f, ww + 1.2f, hh + 1.2f, COL_HOUSE_E);
         rect_in(b, p, v, x0, y0, ww, hh, COL_HOUSE);
     }
-    if (labels && m->comp)
+    if (labels && b->nnames) {                         /* place names from ui.bin (hand-made map), with a drop shadow */
+        for (int i = 0; i < b->nnames; ++i) {
+            const float hw = batch_hud_text_width(b, 8.0f * p->ky, b->name[i]) / p->kx * 0.5f + 2.0f;
+            float x = v->ox + b->name_xz[i][0] * v->k;
+            const float y = v->oy + b->name_xz[i][1] * v->k - 4.5f;
+            if (x - hw < v->x0) x = v->x0 + hw;                /* keep the label inside the map frame */
+            if (x + hw > v->x1) x = v->x1 - hw;
+            text_centre(b, p, x + 0.8f, y + 0.8f, 8.0f, 0x101010C8u, b->name[i]);
+            text_centre(b, p, x, y, 8.0f, 0xF8F6EEFFu, b->name[i]);
+        }
+    } else if (labels && m->comp) {
         text_centre(b, p, v->ox + m->comp_x * v->k, v->oy + (m->comp_z + m->comp_r) * v->k + 4.0f, 10.0f, 0xF4F4F0E0u, "MILITARY");
+    }
 }
 
 static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, int clamp, float arrow_s)

@@ -714,5 +714,5 @@ A feature that breaks a budget is cut; the performance targets never are.
 | after M31 | **done** (user requests) | live map + minimap, med picker, healing animations, freefall/parachute animations from the user's video, vault rework (640/642 windows clean), UNCAPPED FPS option, button icons, parachute ram-air canopy, tree look (map re-locked, seed 48). 3-match profile: 0 crashes, CPU/GPU/memory budgets met (HUD fixed to 0.16 ms); details in docs/perf_log.md | `0.0.1-m31b` |
 | HM1 | **done** (hand-made map 1/3: terrain, water, roads, bridges, placeholder towns) | user map traced into design/; 12 places, 30 roads (8.2 km), 6 road bridges + footbridge, 3,976 trees; whole-map audit 13.3k / 28 draws (<= 15k); map.bin 8.7 MB; load 95 ms; Crossroads 14.0k tris on the phone; map + walking self-tests pass | hand-made island on the phone |
 | HM2 | pending: landmark buildings (lighthouse, ruins, quarry, hangars + command centre + helipad, warehouses + massive factory + tanks, silos, harbour piers) | | |
-| HM3 | pending: loot by place, names on the full map, landing / flight check, 3-match profile, re-lock | | |
+| HM3 | pending (place names on the full map done early, ui.bin v6): loot by place, landing / flight check, 3-match profile, re-lock | | |
 | M27–M32 | pending | | |

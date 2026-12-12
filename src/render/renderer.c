@@ -55,6 +55,23 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     if (!err && (!container_find_section(d, UISEC_ICONS, &io, &is, &ic, &ist) || ic != UI_ICON_COUNT ||
                  ist != UI_ICON_SIZE || is < UI_ICON_COUNT * UI_ICON_SIZE)) err = "icon section bad";
     if (err) { LOGE("ui: %s", err); AAsset_close(a); return 0; }
+    b->nnames = 0;
+    uint32_t no = 0, ns = 0, nc = 0, nst = 0;
+    if (container_find_section(d, UISEC_NAMES, &no, &ns, &nc, &nst) && nst == UI_NAME_SIZE && nc <= UI_MAX_NAMES &&
+        ns >= nc * UI_NAME_SIZE) {
+        for (uint32_t i = 0; i < nc; ++i) {
+            const uint8_t *e = d + no + i * UI_NAME_SIZE;
+            b->name_xz[i][0] = le_rd16(e) / 16.0f;
+            b->name_xz[i][1] = le_rd16(e + 2) / 16.0f;
+            int k = 0;
+            for (; k < UI_NAME_LEN - 1 && e[4 + k]; ++k) {
+                const char c = (char)e[4 + k];
+                b->name[i][k] = (c >= ' ' && c <= 'Z') ? c : ' ';
+            }
+            b->name[i][k] = 0;
+        }
+        b->nnames = (int)nc;
+    }
     for (int i = 0; i < UI_ICON_COUNT; ++i)
         for (int k = 0; k < 4; ++k) b->icon[i][k] = (int16_t)le_rd16(d + io + (uint32_t)i * UI_ICON_SIZE + (uint32_t)k * 2u);
     for (int i = 0; i < UI_GLYPH_COUNT; ++i) {

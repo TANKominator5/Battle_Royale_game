@@ -445,13 +445,27 @@ int ui_write(const char *path, const Map *mp)
         }
     map_picture(mp, tex);
     button_icons(tex);
-    const OutSection sec[3] = {
+    /* v6: place names (hand-made map), underscores shown as spaces. */
+    static uint8_t names[UI_MAX_NAMES * UI_NAME_SIZE];
+    memset(names, 0, sizeof names);
+    uint32_t nnames = 0;
+    for (int i = 0; mp && i < mp->nsites && nnames < UI_MAX_NAMES; ++i) {
+        if (!mp->sites[i].name[0]) continue;
+        uint8_t *e = names + nnames * UI_NAME_SIZE;
+        le_wr16(e + 0, (uint16_t)(mp->sites[i].x * 16.0 + 0.5));
+        le_wr16(e + 2, (uint16_t)(mp->sites[i].z * 16.0 + 0.5));
+        for (int k = 0; k < UI_NAME_LEN - 1 && mp->sites[i].name[k]; ++k)
+            e[4 + k] = (uint8_t)(mp->sites[i].name[k] == '_' ? ' ' : mp->sites[i].name[k]);
+        ++nnames;
+    }
+    const OutSection sec[4] = {
         { UISEC_ATLAS, 1, UI_TEX_W * 4u, sizeof tex, tex },
         { UISEC_GLYPHS, UI_GLYPH_COUNT, UI_GLYPH_SIZE, sizeof glyphs, glyphs },
         { UISEC_ICONS, UI_ICON_COUNT, UI_ICON_SIZE, sizeof icons, icons },
+        { UISEC_NAMES, nnames, UI_NAME_SIZE, nnames * UI_NAME_SIZE, names },
     };
     uint32_t crc = 0, size = 0;
-    const int r = mapfile_write(UIFILE_MAGIC, UIFILE_VERSION, 0, sec, 3, path, &crc, &size);
+    const int r = mapfile_write(UIFILE_MAGIC, UIFILE_VERSION, 0, sec, 4, path, &crc, &size);
     if (r) { fprintf(stderr, "ui write failed (%d): %s\n", r, path); return 1; }
     printf("UI %s size=%u crc32=%08X glyphs=%d missing=%d texture=%ux%u RGBA, map picture %s\n", path, size, crc,
            UI_GLYPH_COUNT, missing, UI_TEX_W, UI_TEX_H, mp ? "baked" : "blank (no seed)");

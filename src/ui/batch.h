@@ -48,6 +48,9 @@ typedef struct Batch {
     int      hud_ready;
     int16_t  hud[UI_GLYPH_COUNT][7];
     int16_t  icon[UI_ICON_COUNT][4];   /* weapon silhouettes: atlas x, y, w, h */
+    int      nnames;                   /* v6: place names for the full map */
+    float    name_xz[UI_MAX_NAMES][2];
+    char     name[UI_MAX_NAMES][UI_NAME_LEN];
 
     UiVertex verts[BATCH_MAX_QUADS * 4];
 } Batch;
