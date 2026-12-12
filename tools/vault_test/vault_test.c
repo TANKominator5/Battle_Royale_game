@@ -71,7 +71,7 @@ void log_long(const char *prefix, const char *text) { printf("%s %s\n", prefix, 
 static World s_world;
 static GameState s_game;
 static const char *k_type[MAP_HOUSE_TYPES] = { "cottage", "family", "two-storey", "flat", "barn", "shed", "bunker", "tower",
-                                               "lodge", "cabin", "t10", "t11", "t12", "t13", "t14", "t15" };
+                                               "lodge", "cabin", "hotel", "wing", "t12", "t13", "t14", "t15" };
 
 static float ground_at(const World *w, float x, float y, float z)
 {

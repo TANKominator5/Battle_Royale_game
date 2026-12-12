@@ -69,6 +69,16 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "cabin", 5.0, 6.0, 2.8, 1, ROOF_GABLE_X, MAT_WOOD, 0, 0.0,
       { { 1, 1, 1, 1 }, { 0, 0, 0, 0 } },
       { { { D_(0.5) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } }, { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
+    { "grand hotel", 24.0, 12.0, 3.4, 2, ROOF_FLAT, MAT_PLASTER, 1, 4.0,
+      { { 5, 5, 2, 2 }, { 5, 5, 2, 2 } },
+      { { { LW_(0.1), LW_(0.27), G_(0.5, 2.4, 2.8), LW_(0.73), LW_(0.9) }, { LW_(0.1), LW_(0.3), D_(0.5), LW_(0.7), LW_(0.9) },
+          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
+        { { LW_(0.1), LW_(0.3), LW_(0.5), LW_(0.7), LW_(0.9) }, { LW_(0.1), LW_(0.3), LW_(0.5), LW_(0.7), LW_(0.9) },
+          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } } },
+    { "hotel wing", 14.0, 8.0, 3.4, 2, ROOF_FLAT, MAT_PLASTER, 1, 0.0,
+      { { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
+      { { { LW_(0.12), LW_(0.31), D_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { LW_(0.5) } },
+        { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { LW_(0.5) } } } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
@@ -90,8 +100,8 @@ typedef struct WallSpec {
     double ax, az, bx, bz, nx, nz, len, t, vb, vt;
     int    partition;              /* both faces inside */
     int    n;
-    double u0[3], u1[3], v0[3], v1[3];
-    int    kind[3];
+    double u0[6], u1[6], v0[6], v1[6];
+    int    kind[6];
 } WallSpec;
 
 static double top_of(const BType *bt) { return bt->h * bt->storeys; }
@@ -137,9 +147,9 @@ static int partition_spec(const House *h, WallSpec *w)
 }
 
 /* Solid rectangles {u0, u1, v0, v1} of a wall with openings (sorted by u). */
-static int wall_solids(const WallSpec *w, double out[12][4])
+static int wall_solids(const WallSpec *w, double out[24][4])
 {
-    int n = 0, order[3] = { 0, 1, 2 };
+    int n = 0, order[6] = { 0, 1, 2, 3, 4, 5 };
     for (int i = 0; i < w->n; ++i)
         for (int j = i + 1; j < w->n; ++j)
             if (w->u0[order[j]] < w->u0[order[i]]) { const int t = order[i]; order[i] = order[j]; order[j] = t; }
@@ -282,7 +292,7 @@ static void init_house(House *h, int type, int site, double x, double z, int rot
     h->type = type; h->site = site; h->x = x; h->z = z; h->rot = rot; h->y = y;
     h->w = k_btypes[type].w; h->d = k_btypes[type].d;
     const int s = (int)(ustyle * 16.0);
-    h->wall_style = type == 8 ? 1 : s & 3;                   /* resort lodge: always the light cream plaster */
+    h->wall_style = (type == 8 || type == 10 || type == 11) ? 1 : s & 3;   /* resort: always the light cream plaster */
     h->roof_style = (s >> 2) & 3;
     h->var = 0.94 + 0.12 * (ustyle * 16.0 - (double)s);
 }
@@ -838,7 +848,7 @@ static void wall_rect(HEmit *e, const WallSpec *w, double u0, double u1, double 
 
 static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const double in_c[3], uint8_t det)
 {
-    double s[12][4];
+    double s[24][4];
     const int n = wall_solids(w, s);
     const double T = w->t;
     for (int i = 0; i < n; ++i) {
@@ -1038,7 +1048,7 @@ static int dir_code(double dx, double dz)
 
 static void wall_colliders(Bytes *coll, const House *h, int hi, const WallSpec *w, DoorRec *doors, int *ndoors)
 {
-    double s[12][4];
+    double s[24][4];
     const int n = wall_solids(w, s);
     const double tx = (w->bx - w->ax) / w->len, tz = (w->bz - w->az) / w->len;
     for (int j = 0; j < n; ++j) {

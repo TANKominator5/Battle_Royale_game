@@ -46,6 +46,10 @@ static struct {
     struct { int site, type, rot; double x, z; } house[160];
     int      npool, nlounger, numbrella, npier;
     double   pool[8][4], lounger[32][3], umbrella[32][5], pier[8][4];
+    int      nterrace, nbox, nfountain, nlamp, nflag, ncourt, ngazebo, nportico;
+    double   terrace[8][4], box[128][10], fountain[8][3], lamp[64][2], flag[16][5], court[4][4], gazebo[8][3];
+    int      portico[8];
+    int      house_index[160];          /* layout building k -> m->houses index (-1 skipped) */
 } D;
 
 /* ---- Parsing ------------------------------------------------------------------- */
@@ -164,6 +168,22 @@ int design_load(const char *path)
             if (nums(tok, nt, 1, D.umbrella[D.numbrella], 5) != 5) bad = 1; else ++D.numbrella;
         } else if (!strcmp(k, "pier") && nt == 5 && D.npier < 8) {
             if (nums(tok, nt, 1, D.pier[D.npier], 4) != 4) bad = 1; else ++D.npier;
+        } else if (!strcmp(k, "terrace") && nt == 5 && D.nterrace < 8) {
+            if (nums(tok, nt, 1, D.terrace[D.nterrace], 4) != 4) bad = 1; else ++D.nterrace;
+        } else if (!strcmp(k, "box") && nt == 11 && D.nbox < 128) {
+            if (nums(tok, nt, 1, D.box[D.nbox], 10) != 10) bad = 1; else ++D.nbox;
+        } else if (!strcmp(k, "fountain") && nt == 4 && D.nfountain < 8) {
+            if (nums(tok, nt, 1, D.fountain[D.nfountain], 3) != 3) bad = 1; else ++D.nfountain;
+        } else if (!strcmp(k, "lamp") && nt == 3 && D.nlamp < 64) {
+            if (nums(tok, nt, 1, D.lamp[D.nlamp], 2) != 2) bad = 1; else ++D.nlamp;
+        } else if (!strcmp(k, "flag") && nt == 6 && D.nflag < 16) {
+            if (nums(tok, nt, 1, D.flag[D.nflag], 5) != 5) bad = 1; else ++D.nflag;
+        } else if (!strcmp(k, "court") && nt == 5 && D.ncourt < 4) {
+            if (nums(tok, nt, 1, D.court[D.ncourt], 4) != 4) bad = 1; else ++D.ncourt;
+        } else if (!strcmp(k, "gazebo") && nt == 4 && D.ngazebo < 8) {
+            if (nums(tok, nt, 1, D.gazebo[D.ngazebo], 3) != 3) bad = 1; else ++D.ngazebo;
+        } else if (!strcmp(k, "portico") && nt == 2 && D.nportico < 8) {
+            if (nums(tok, nt, 1, v, 1) != 1) bad = 1; else D.portico[D.nportico++] = (int)v[0];
         } else bad = 1;
         if (bad) { fprintf(stderr, "design: %s line %d: cannot read '%s'\n", path, ln, k); fclose(f); return 1; }
     }
@@ -349,9 +369,130 @@ static void ground_span(const Map *m, double x0, double z0, double x1, double z1
     }
 }
 
+/* Flattens the dry ground in a rectangle to its mean height (6 m blend outside). */
+static void terrace(Map *m, const double *r)
+{
+    double sum = 0.0;
+    int n = 0;
+    for (int zi = (int)(r[1] / HM_STEP_M); zi <= (int)(r[3] / HM_STEP_M); ++zi)
+        for (int xi = (int)(r[0] / HM_STEP_M); xi <= (int)(r[2] / HM_STEP_M); ++xi)
+            if (!m->wclass[zi * HM_N + xi]) { sum += m->h[zi * HM_N + xi]; ++n; }
+    if (!n) return;
+    const double y = sum / n, blend = 6.0;
+    for (int zi = (int)((r[1] - blend) / HM_STEP_M); zi <= (int)((r[3] + blend) / HM_STEP_M) + 1; ++zi)
+        for (int xi = (int)((r[0] - blend) / HM_STEP_M); xi <= (int)((r[2] + blend) / HM_STEP_M) + 1; ++xi) {
+            if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N || m->wclass[zi * HM_N + xi]) continue;
+            const double x = xi * HM_STEP_M, z = zi * HM_STEP_M;
+            const double ex = x < r[0] ? r[0] - x : (x > r[2] ? x - r[2] : 0.0), ez = z < r[1] ? r[1] - z : (z > r[3] ? z - r[3] : 0.0);
+            const double d = sqrt(ex * ex + ez * ez);
+            if (d >= blend) continue;
+            const double w = d <= 0.0 ? 1.0 : smooth01((blend - d) / blend);
+            m->h[zi * HM_N + xi] += (y - m->h[zi * HM_N + xi]) * w;
+        }
+}
+
+/* House-local rectangle (x0..x1 along the front, z0..z1 back from the front wall centre line) -> world AABB. */
+static void house_rect(const House *h, double lx0, double lz0, double lx1, double lz1, double out[4])
+{
+    double ax, az, bx, bz;
+    house_to_world(h, lx0, lz0, &ax, &az);
+    house_to_world(h, lx1, lz1, &bx, &bz);
+    out[0] = ax < bx ? ax : bx; out[2] = ax < bx ? bx : ax;
+    out[1] = az < bz ? az : bz; out[3] = az < bz ? bz : az;
+}
+
 static void props(Map *m)
 {
     const uint8_t solid = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA;
+    for (int k = 0; k < D.nbox; ++k) {                   /* generic box: heights above the lowest ground under it */
+        const double *b = D.box[k];
+        double lo, hi;
+        ground_span(m, b[0], b[1], b[2], b[3], &lo, &hi);
+        const uint8_t fl = b[9] >= 2.0 ? (uint8_t)(solid | MAP_COLL_FLOOR) : (b[9] >= 1.0 ? solid : 0);
+        deco(m, b[0], b[1], b[2], b[3], lo + b[4], lo + b[5], b[6], b[7], b[8], fl, (b[2] - b[0]) < 1.0 || (b[3] - b[1]) < 1.0);
+    }
+    for (int k = 0; k < D.nfountain; ++k) {              /* fountain: basin, water, pedestal, bowl, spout */
+        const double x = D.fountain[k][0], z = D.fountain[k][1], r = D.fountain[k][2], t = 0.35;
+        double lo, hi;
+        ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
+        const double b0 = lo - 0.3, top = hi + 0.55;
+        deco(m, x - r, z - r, x + r, z - r + t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
+        deco(m, x - r, z + r - t, x + r, z + r, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
+        deco(m, x - r, z - r + t, x - r + t, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
+        deco(m, x + r - t, z - r + t, x + r, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
+        deco(m, x - r + t, z - r + t, x + r - t, z + r - t, b0, top - 0.12, 0x46, 0xAE, 0xCE, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+        deco(m, x - 0.35, z - 0.35, x + 0.35, z + 0.35, top - 0.12, top + 1.1, 0xE2, 0xDD, 0xD0, solid, 1);
+        deco(m, x - 0.8, z - 0.8, x + 0.8, z + 0.8, top + 1.1, top + 1.3, 0xE2, 0xDD, 0xD0, solid, 0);
+        deco(m, x - 0.6, z - 0.6, x + 0.6, z + 0.6, top + 1.3, top + 1.34, 0x5A, 0xBE, 0xDA, 0, 0);
+        deco(m, x - 0.12, z - 0.12, x + 0.12, z + 0.12, top + 1.3, top + 2.1, 0x9C, 0xD8, 0xEA, 0, 1);
+    }
+    for (int k = 0; k < D.nlamp; ++k) {                  /* lamp post */
+        const double x = D.lamp[k][0], z = D.lamp[k][1], y = h_bilinear(m, x, z);
+        deco(m, x - 0.07, z - 0.07, x + 0.07, z + 0.07, y - 0.2, y + 3.1, 0x3A, 0x3C, 0x3E, MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+        deco(m, x - 0.22, z - 0.22, x + 0.22, z + 0.22, y + 3.0, y + 3.4, 0xFF, 0xF0, 0xC8, 0, 1);
+    }
+    for (int k = 0; k < D.nflag; ++k) {                  /* flagpole + flag (along +x) */
+        const double x = D.flag[k][0], z = D.flag[k][1], y = h_bilinear(m, x, z);
+        deco(m, x - 0.06, z - 0.06, x + 0.06, z + 0.06, y - 0.2, y + 7.5, 0xE6, 0xE6, 0xE6, MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+        deco(m, x + 0.06, z - 0.03, x + 1.9, z + 0.03, y + 6.2, y + 7.4, D.flag[k][2], D.flag[k][3], D.flag[k][4], 0, 1);
+    }
+    for (int k = 0; k < D.ncourt; ++k) {                 /* tennis court: surface, lines, net (across the long side) */
+        const double *c = D.court[k];
+        double lo, hi;
+        ground_span(m, c[0], c[1], c[2], c[3], &lo, &hi);
+        const double y = hi + 0.05, lw = 0.1;
+        deco(m, c[0] - 1.0, c[1] - 1.0, c[2] + 1.0, c[3] + 1.0, lo - 0.3, y, 0x4E, 0x7E, 0x5A, 0, 0);
+        deco(m, c[0], c[1], c[2], c[1] + lw, y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);
+        deco(m, c[0], c[3] - lw, c[2], c[3], y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);
+        deco(m, c[0], c[1], c[0] + lw, c[3], y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);
+        deco(m, c[2] - lw, c[1], c[2], c[3], y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);
+        const double mx = 0.5 * (c[0] + c[2]), mz = 0.5 * (c[1] + c[3]);
+        if (c[2] - c[0] >= c[3] - c[1]) {
+            deco(m, c[0], mz - lw * 0.5, c[2], mz + lw * 0.5, y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);   /* centre service line */
+            deco(m, mx - 0.04, c[1] - 0.5, mx + 0.04, c[3] + 0.5, y, y + 1.0, 0x22, 0x24, 0x26, MAP_COLL_MOVE, 0);   /* net */
+        } else {
+            deco(m, mx - lw * 0.5, c[1], mx + lw * 0.5, c[3], y, y + 0.02, 0xF0, 0xF0, 0xF0, 0, 0);
+            deco(m, c[0] - 0.5, mz - 0.04, c[2] + 0.5, mz + 0.04, y, y + 1.0, 0x22, 0x24, 0x26, MAP_COLL_MOVE, 0);
+        }
+    }
+    for (int k = 0; k < D.ngazebo; ++k) {                /* gazebo: deck, 4 posts, stepped roof */
+        const double x = D.gazebo[k][0], z = D.gazebo[k][1], h = D.gazebo[k][2] * 0.5;
+        double lo, hi;
+        ground_span(m, x - h, z - h, x + h, z + h, &lo, &hi);
+        const double fy = hi + 0.3;
+        deco(m, x - h, z - h, x + h, z + h, lo - 0.3, fy, 0x9A, 0x74, 0x4E, (uint8_t)(solid | MAP_COLL_FLOOR), 0);
+        for (int q = 0; q < 4; ++q) {
+            const double px = x + ((q & 1) ? h - 0.3 : -h + 0.3), pz = z + ((q & 2) ? h - 0.3 : -h + 0.3);
+            deco(m, px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, fy, fy + 2.6, 0xF2, 0xEE, 0xE4, MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+        }
+        deco(m, x - h - 0.4, z - h - 0.4, x + h + 0.4, z + h + 0.4, fy + 2.6, fy + 2.8, 0x8A, 0x3F, 0x2A, solid, 0);
+        deco(m, x - h * 0.6, z - h * 0.6, x + h * 0.6, z + h * 0.6, fy + 2.8, fy + 3.2, 0x8A, 0x3F, 0x2A, 0, 0);
+        deco(m, x - h * 0.25, z - h * 0.25, x + h * 0.25, z + h * 0.25, fy + 3.2, fy + 3.5, 0x8A, 0x3F, 0x2A, 0, 1);
+    }
+    for (int k = 0; k < D.nportico; ++k) {               /* portico: columns + a walkable balcony with a balustrade */
+        const int li = D.portico[k];
+        if (li < 0 || li >= D.nhouse || D.house_index[li] < 0) continue;
+        const House *h = &m->houses[D.house_index[li]];
+        const double fz = -h->d * 0.5, deep = 3.4, half = 7.6, y0 = h->y, top = h->y + k_btypes[h->type].h;
+        double r[4];
+        for (int c = 0; c < 4; ++c) {
+            static const double cxs[4] = { -7.0, -3.4, 3.4, 7.0 };
+            house_rect(h, cxs[c] - 0.3, fz - deep + 0.3, cxs[c] + 0.3, fz - deep + 0.9, r);
+            deco(m, r[0], r[1], r[2], r[3], y0 - 0.3, top - 0.25, 0xF4, 0xF0, 0xE6, solid, 0);
+        }
+        house_rect(h, -half, fz - deep, half, fz - 0.15, r);
+        deco(m, r[0], r[1], r[2], r[3], top - 0.25, top + 0.05, 0xEC, 0xE6, 0xD8, (uint8_t)(solid | MAP_COLL_FLOOR), 0);
+        house_rect(h, -half, fz - deep, half, fz - deep + 0.18, r);           /* balustrade: front and both ends */
+        deco(m, r[0], r[1], r[2], r[3], top + 0.05, top + 1.0, 0xF4, 0xF0, 0xE6, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+        house_rect(h, -half, fz - deep, -half + 0.18, fz - 0.15, r);
+        deco(m, r[0], r[1], r[2], r[3], top + 0.05, top + 1.0, 0xF4, 0xF0, 0xE6, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+        house_rect(h, half - 0.18, fz - deep, half, fz - 0.15, r);
+        deco(m, r[0], r[1], r[2], r[3], top + 0.05, top + 1.0, 0xF4, 0xF0, 0xE6, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+        house_rect(h, -2.0, fz - deep - 2.0, 2.0, fz - deep, r);               /* entrance steps */
+        double lo, hi;
+        ground_span(m, r[0], r[1], r[2], r[3], &lo, &hi);
+        deco(m, r[0], r[1], r[2], r[3], lo - 0.3, y0 - 0.02, 0xE0, 0xDA, 0xCC, (uint8_t)(solid | MAP_COLL_FLOOR), 0);
+    }
     for (int k = 0; k < D.npool; ++k) {                  /* raised pool: tiled rim round blue water */
         const double cx = D.pool[k][0], cz = D.pool[k][1], hw = D.pool[k][2] * 0.5, hd = D.pool[k][3] * 0.5, t = 0.35;
         double lo, hi;
@@ -465,7 +606,9 @@ void design_build(Map *m)
     /* Buildings: hand-placed first (they win any overlap), then the automatic town / farm / compound fill. */
     m->nhouses = 0;
     uint64_t rs = baker_stream_seed(m->seed, FEAT_SETTLE) ^ 0x5EEDD35161ull;
+    for (int k = 0; k < D.nterrace; ++k) terrace(m, D.terrace[k]);
     for (int k = 0; k < D.nhouse; ++k) {
+        D.house_index[k] = -1;
         int site = D.house[k].site;
         if (site < 0 || site >= m->nsites) {                 /* lone building: the nearest place */
             double best = 1e30;
@@ -478,7 +621,9 @@ void design_build(Map *m)
         const double dx = D.house[k].x - st->x, dz = D.house[k].z - st->z;
         const double y = (st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z);
         if (D.house[k].type < 0 || D.house[k].type >= (int)MAP_HOUSE_TYPES) continue;
-        if (!house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
+        if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
+            D.house_index[k] = m->nhouses - 1;
+        else
             fprintf(stderr, "design: building %d at %.0f,%.0f overlaps another (skipped)\n", k, D.house[k].x, D.house[k].z);
     }
     props(m);

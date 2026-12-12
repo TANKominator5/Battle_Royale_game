@@ -94,7 +94,7 @@ typedef struct BType {
     int      storeys, roof, mat, stairs;
     double   partition_x;          /* interior wall along z at this local x (0 = none) */
     int      nopen[2][4];          /* [storey][front, back, left, right] */
-    OpenDef  open[2][4][3];
+    OpenDef  open[2][4][6];        /* up to 6 doors / windows per wall (grand hotel) */
 } BType;
 extern const BType k_btypes[MAP_HOUSE_TYPES];
 

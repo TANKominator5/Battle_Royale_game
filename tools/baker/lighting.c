@@ -87,11 +87,13 @@ void terrain_light(Map *m)
                     if (m->rocky[zi * HM_N + xi] > 128) weight = 170;
                 }
                 if (m->design && m->field[zi * HM_N + xi]) {           /* crop fields: rows 3.9 m apart */
-                    static const double crop[4][2][3] = { { { 0 } },
+                    static const double crop[5][2][3] = { { { 0 } },
                         { { 0xC4, 0xA2, 0x4A }, { 0xA8, 0x88, 0x3C } },  /* golden */
                         { { 0x86, 0x6A, 0x48 }, { 0x6E, 0x55, 0x3A } },  /* ploughed */
                         { { 0x7E, 0x93, 0x45 }, { 0x66, 0x7C, 0x38 } } };/* green */
+                    static const double pave[2][3] = { { 0xC9, 0xC1, 0xAD }, { 0xB6, 0xAD, 0x99 } };
                     const int f = m->field[zi * HM_N + xi], row = (xi >> 1) & 1;
+                    if (f == 4) { memcpy(c, pave[(xi ^ zi) & 1], sizeof c); weight = 120; } else
                     memcpy(c, crop[f][row], sizeof c);
                 }
                 if (road > 0.0) { mix3(t, c, dirt, road * 0.55); memcpy(c, t, sizeof c); }   /* road shoulder */

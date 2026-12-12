@@ -16,6 +16,9 @@
 #   footbridge X0 Z0 X1 Z1         pedestrian bridge (Lakeside island)
 #   house SITE TYPE X Z ROT        a building: 0 cottage 1 family 2 two-storey 3 flat 4 barn 5 shed 6 bunker 7 tower 8 lodge 9 cabin; door ROT 0 N 1 E 2 S 3 W
 #   pool X Z W D / lounger X Z AXIS / umbrella X Z R G B / pier X0 Z0 X1 Z1   resort props (pier: X0 Z0 on land)
+#   terrace X0 Z0 X1 Z1 (flatten) / box X0 Z0 X1 Z1 Y0 Y1 R G B SOLID (0 none, 1 solid, 2 walkable top) /
+#   fountain X Z R / lamp X Z / flag X Z R G B / court X0 Z0 X1 Z1 / gazebo X Z SIZE / portico BUILDING# (0-based house line)
+#   field KIND 4 = stone paving
 
 seed 48
 water design/water.pgm
@@ -161,15 +164,41 @@ house 3 6 866 184 0
 house 8 5 850 548 2
 house 8 5 790 604 0
 
-# ---- Lakeside resort (the lake island) ------------------------------------------------------
-house 4 8 505 416 2
-house 4 9 468 418 1
-house 4 9 548 414 3
-house 4 9 522 394 2
-pool 488 432 8 4
-lounger 485 438 0
-lounger 488 438 0
-lounger 491 438 0
-umbrella 486.5 438.5 216 72 52
-umbrella 489.5 438.5 40 120 168
+# ---- Lakeside resort (the lake island): grand hotel, wings, courtyard, pool, grounds ------------------
+terrace 484 402 530 442
+field 490 417 522 433 4
+field 494 433 518 446 4
+field 516 428 528 450 4
+house 4 10 506 410 2
+house 4 11 488 420 1
+house 4 11 524 420 3
+portico 26
+fountain 506 425 2.2
+pool 506 437.5 12 5
+lounger 497 443 0
+lounger 500 443 0
+lounger 503 443 0
+lounger 509 443 0
+lounger 512 443 0
+lounger 515 443 0
+umbrella 501.5 443.5 216 72 52
+umbrella 510.5 443.5 40 120 168
+box 493 433.5 494 441.5 0 0.9 62 112 52 1
+box 518 433.5 519 441.5 0 0.9 62 112 52 1
+lamp 492 417
+lamp 520 417
+lamp 492 432
+lamp 520 432
+lamp 497 446
+lamp 515 446
+flag 496 446.5 196 40 40
+flag 517 446.5 40 70 160
+court 531 403.5 545 411
+gazebo 468 436 4
+house 4 9 465 413 1
+house 4 9 466 426 1
+house 4 9 552 421 3
+house 4 9 530 393 2
+house 4 5 518 392 0
+house 4 5 482 438 1
 pier 510 388 510 366
