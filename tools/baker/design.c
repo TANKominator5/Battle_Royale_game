@@ -59,13 +59,14 @@ static struct {
 /* Landmark prefab keywords and their argument counts (min, max). */
 enum { PF_PLINTH, PF_CYL, PF_TANK, PF_SILO, PF_CHIMNEY, PF_HELIPAD, PF_ROOFPAD, PF_SAWTOOTH, PF_LANTERN, PF_MAST,
        PF_EXCAVATOR, PF_TRUCK, PF_CRANE, PF_CONTAINER, PF_CRATES, PF_SANDBAGS, PF_DRUMS, PF_BOAT, PF_BARRIER,
-       PF_RUIN, PF_RUINTOWER, PF_GRAVEL, PF_CONVEYOR, PF_QUAY, PF_PIPES, PF_CANOPY, PF_PILLAR, PF_COUNT };
+       PF_RUIN, PF_RUINTOWER, PF_GRAVEL, PF_CONVEYOR, PF_QUAY, PF_PIPES, PF_CANOPY, PF_PILLAR, PF_STAIRS, PF_PLANKS, PF_HELIDECK, PF_ROOFPANELS, PF_COUNT };
 static const struct { const char *name; int lo, hi; } k_pre[PF_COUNT] = {
     { "plinth", 5, 5 }, { "cyl", 10, 11 }, { "tank", 4, 4 }, { "silo", 4, 4 }, { "chimney", 4, 4 }, { "helipad", 3, 3 },
     { "roofpad", 4, 4 }, { "sawtooth", 7, 7 }, { "lantern", 1, 1 }, { "mast", 4, 4 }, { "excavator", 3, 3 },
     { "truck", 6, 6 }, { "crane", 3, 3 }, { "container", 6, 7 }, { "crates", 3, 3 }, { "sandbags", 4, 4 },
     { "drums", 3, 3 }, { "boat", 7, 7 }, { "barrier", 4, 4 }, { "ruin", 6, 6 }, { "ruintower", 4, 4 },
     { "gravel", 4, 4 }, { "conveyor", 5, 5 }, { "quay", 4, 4 }, { "pipes", 5, 5 }, { "canopy", 5, 5 }, { "pillar", 1, 1 },
+    { "stairs", 8, 11 }, { "planks", 6, 6 }, { "helideck", 5, 5 }, { "roofpanels", 7, 7 },
 };
 
 /* ---- Parsing ------------------------------------------------------------------- */
@@ -614,8 +615,8 @@ static double house_top(const House *h) { return k_btypes[h->type].h * k_btypes[
 static void helipad_at(Map *m, double x, double z, double r, double y)
 {
     cyl(m, x, z, r, r, y - 0.25, y + 0.06, RGB_(0x4E504E), 0, 0, 8);
-    cyl(m, x, z, r * 0.84, r * 0.84, y + 0.06, y + 0.08, RGB_(0xE6DEB8), 0, 0, 8);
-    cyl(m, x, z, r * 0.76, r * 0.76, y + 0.08, y + 0.10, RGB_(0x4E504E), 0, 0, 8);
+    cyl(m, x, z, r * 0.84, r * 0.84, y + 0.06, y + 0.08, RGB_(0xE6DEB8), 0, 1, 8);
+    cyl(m, x, z, r * 0.76, r * 0.76, y + 0.08, y + 0.10, RGB_(0x4E504E), 0, 1, 8);
     const double hh = r * 0.42, hw = r * 0.3, t = r * 0.09;
     deco(m, x - hw - t, z - hh, x - hw + t, z + hh, y + 0.10, y + 0.12, RGB_(0xF0F0EA), 0, 1);
     deco(m, x + hw - t, z - hh, x + hw + t, z + hh, y + 0.10, y + 0.12, RGB_(0xF0F0EA), 0, 1);
@@ -631,19 +632,73 @@ static void landmarks(Map *m)
     for (int k = 0; k < D.npre; ++k) {
         const double *v = D.pre[k].v;
         switch (D.pre[k].kind) {
-        case PF_PLINTH: {                    /* X0 Z0 X1 Z1 HOUSE#: a podium with steps all round up to that building's floor */
+        case PF_PLINTH: {                    /* X0 Z0 X1 Z1 HOUSE#: a solid podium up to that building's floor (stairs separate) */
             const House *h = layout_house(m, v[4]);
             if (!h) break;
             double lo, hi;
-            ground_span(m, v[0] - 2.0, v[1] - 2.0, v[2] + 2.0, v[3] + 2.0, &lo, &hi);
-            const double y = h->y;
-            int n = (int)((y - lo) / 0.3 + 0.999);
+            ground_span(m, v[0], v[1], v[2], v[3], &lo, &hi);
+            deco(m, v[0], v[1], v[2], v[3], lo - 0.4, h->y, RGB_(0xA4A29A), FLOOR_, 0);
+            break;
+        }
+        case PF_STAIRS: {                    /* HOUSE# LX0 LZ0 LX1 LZ1 Y0 Y1 DIR [R G B]: a flight in house-local terms, 0.2 m rises */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double r[4];
+            house_rect(h, v[1], v[2], v[3], v[4], r);
+            int n = (int)((v[6] - v[5]) / 0.2 + 0.5);
             if (n < 1) n = 1;
-            if (n > 6) n = 6;
-            for (int i = 0; i < n; ++i) {                /* outermost (lowest) step first, 0.55 m treads */
-                const double grow = 0.55 * (n - 1 - i), top = i == n - 1 ? y : lo + (y - lo) * (i + 1) / n;
-                deco(m, v[0] - grow, v[1] - grow, v[2] + grow, v[3] + grow, lo - 0.4, top, i == n - 1 ? RGB_(0xA8A69E) : RGB_(0x929088), FLOOR_, 0);
+            if (n > 255) n = 255;
+            const int big = D.pre[k].n > 10;
+            Deco *d = deco(m, r[0], r[1], r[2], r[3], h->y + v[5], h->y + v[6], big ? v[8] : 0xA2, big ? v[9] : 0x9F, big ? v[10] : 0x96,
+                           (uint8_t)(MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR), 1);
+            if (d) { d->shape = DECO_STAIR; d->nseg = (uint8_t)n; d->dir = (uint8_t)(((int)v[7] + h->rot) & 3); }
+            break;
+        }
+        case PF_PLANKS: {                    /* HOUSE# LX0 LZ0 LX1 LZ1 Y: a plank walkway, top Y above the floor */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double r[4];
+            house_rect(h, v[1], v[2], v[3], v[4], r);
+            deco(m, r[0], r[1], r[2], r[3], h->y + v[5] - 0.12, h->y + v[5], RGB_(0x86603E), FLOOR_, 1);
+            break;
+        }
+        case PF_HELIDECK: {                  /* HOUSE# LX LZ R H: round helipad deck on posts, H above the flat roof */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double x, z;
+            house_to_world(h, v[1], v[2], &x, &z);
+            const double r = v[3], roof = h->y + house_top(h) + 0.15, y = roof + v[4];
+            cyl(m, x, z, r, r, y - 0.3, y - 0.06, RGB_(0x6E6C68), 0, 0, 12 | 0x80);
+            helipad_at(m, x, z, r * 0.97, y);
+            for (int q = 0; q < 4; ++q) {                            /* posts */
+                const double px = x + ((q & 1) ? r * 0.55 : -r * 0.55), pz = z + ((q & 2) ? r * 0.55 : -r * 0.55);
+                deco(m, px - 0.18, pz - 0.18, px + 0.18, pz + 0.18, roof - 0.05, y - 0.3, RGB_(0x4A4C4E), SOLID_, 1);
             }
+            /* walkable top: a plus of two boxes and a square approximate the disc */
+            const double a = r * 0.92, b = r * 0.42, c = r * 0.7;
+            deco(m, x - a, z - b, x + a, z + b, y - 0.3, y, 0, 0, 0, 0, 1)->flags = FLOOR_;
+            deco(m, x - b, z - a, x + b, z + a, y - 0.3, y, 0, 0, 0, 0, 1)->flags = FLOOR_;
+            deco(m, x - c, z - c, x + c, z + c, y - 0.3, y, 0, 0, 0, 0, 1)->flags = FLOOR_;
+            m->decos[m->ndecos - 1].shape = DECO_HIDDEN; m->decos[m->ndecos - 2].shape = DECO_HIDDEN; m->decos[m->ndecos - 3].shape = DECO_HIDDEN;
+            break;
+        }
+        case PF_ROOFPANELS: {                /* HOUSE# LX0 LZ0 LX1 LZ1 N H: two rows of sloped roof panels rising to a middle ridge
+                                              * (a 1.6 m catwalk strip left free), N coloured segments per row, walkable */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            static const unsigned col[2][3] = { { 0xA84838, 0x45628E, 0x9A9C98 }, { 0x9A9C98, 0xA84838, 0x45628E } };
+            const int n = (int)v[5];
+            const double y0 = h->y + house_top(h) + 0.15, mid = 0.5 * (v[2] + v[4]);
+            for (int row = 0; row < 2; ++row)
+                for (int i = 0; i < n; ++i) {
+                    const double xa = v[1] + (v[3] - v[1]) * i / n, xb = v[1] + (v[3] - v[1]) * (i + 1) / n;
+                    const double za = row ? mid + 0.8 : v[2], zb = row ? v[4] : mid - 0.8;
+                    double r[4];
+                    house_rect(h, xa, za, xb, zb, r);
+                    Deco *d = deco(m, r[0], r[1], r[2], r[3], y0, y0 + v[6], RGB_(col[row][i % 3]), FLOOR_, 0);
+                    /* high edge towards the ridge: local +z for the front row, local -z for the back row */
+                    if (d) { d->shape = DECO_WEDGE; d->nseg = (uint8_t)(((row ? 0 : 2) + h->rot) & 3); }
+                }
             break;
         }
         case PF_CANOPY: {                    /* X0 Z0 X1 Z1 HOUSE#: entrance canopy 3 m above that building's floor, two columns */
@@ -1049,8 +1104,10 @@ void design_build(Map *m)
         const double dx = D.house[k].x - st->x, dz = D.house[k].z - st->z;
         const double y = ((st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z)) + D.house[k].lift;
         if (D.house[k].type < 0 || D.house[k].type >= (int)MAP_HOUSE_TYPES) continue;
-        if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
+        if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs))) {
             D.house_index[k] = m->nhouses - 1;
+            m->houses[m->nhouses - 1].lift = D.house[k].lift;
+        }
         else
             fprintf(stderr, "design: building %d at %.0f,%.0f overlaps another (skipped)\n", k, D.house[k].x, D.house[k].z);
     }

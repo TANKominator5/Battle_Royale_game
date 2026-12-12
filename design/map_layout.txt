@@ -20,7 +20,9 @@
 #                                  door ROT 0 N 1 E 2 S 3 W; LIFT raises the floor (on a plinth)
 #   walls X0 Z0 X1 Z1              the compound perimeter (gates where roads cross it)
 #   landmark props (heights in m above the ground; HOUSE# = 0-based house line):
-#     plinth X0 Z0 X1 Z1 HOUSE#  canopy X0 Z0 X1 Z1 HOUSE#  pillar HOUSE#  tank X Z R H  silo X Z R H  chimney X Z R H  helipad X Z R  roofpad HOUSE# LX LZ R
+#     plinth X0 Z0 X1 Z1 HOUSE#  stairs HOUSE# LX0 LZ0 LX1 LZ1 Y0 Y1 DIR [R G B] (house-local; DIR climbs to 0 front 1 right 2 back 3 left)
+#     planks HOUSE# LX0 LZ0 LX1 LZ1 Y  helideck HOUSE# LX LZ R H  roofpanels HOUSE# LX0 LZ0 LX1 LZ1 N H
+#     canopy X0 Z0 X1 Z1 HOUSE#  pillar HOUSE#  tank X Z R H  silo X Z R H  chimney X Z R H  helipad X Z R  roofpad HOUSE# LX LZ R
 #     sawtooth HOUSE# LX0 LZ0 LX1 LZ1 N H  lantern HOUSE#  mast HOUSE# LX LZ H  cyl X Z R0 R1 Y0 Y1 R G B SOLID [N]
 #     excavator X Z ROT  truck X Z ROT R G B  crane X Z ROT  container X Z ROT R G B [STACK]  crates X Z N
 #     sandbags X0 Z0 X1 Z1  drums X Z N  boat X Z ROT LEN R G B  barrier X Z ROT LEN  ruin X Z W D ROT H
@@ -215,36 +217,41 @@ house 0 13 98 104 1
 house 0 0 88 118 1
 lantern 30
 
-# Military Base: walled yard; HQ (five-storey tower with a rooftop helipad and radar, two joined wings, raised plaza
-# with steps all round, entrance canopy, flagpoles, comms mast), two hangars, barracks, guard posts at both gates,
-# watchtowers, bunkers
+# Military Base: walled yard; command centre (hall + three-storey tower on a podium with stair flights, sloped roof
+# panels and a plank catwalk on the hall, a stair up to a raised helipad deck on the tower, chimney row, machinery bays),
+# two hangars, barracks, guard posts at both gates, watchtowers, bunkers
 walls 92 682 232 798
-house 9 18 182 704 2 0.9
-house 9 19 162 707 2 0.9
-house 9 22 202 707 2 0.9
-plinth 146 692 218 722 32
-roofpad 32 -2.5 0 5.0
-mast 32 6.0 -6.0 4
-cyl 202 705 1.8 1.8 8.05 9.05 210 210 204 1 10
-cyl 202 705 1.8 0.3 9.05 10.65 232 232 226 1 10
-mast 33 -9 3 3
-canopy 177 712 187 716.5 32
-pillar 32
-flag 174 721 70 96 60
-flag 178.5 721 196 40 40
-flag 185.5 721 196 40 40
-flag 190 721 70 96 60
-cyl 140 694 0.25 0.12 0 26 150 154 158 1 4
-cyl 140 694 1.2 1.2 18 18.4 150 154 158 0 6
+house 9 19 146.8 702 2 0.6
+house 9 18 124.8 702 2 0.6
+plinth 113.8 690 165.8 716 32
+stairs 32 -6 -15 6 -14 -0.6 0 2
+stairs 32 -20 -3 -19 3 -0.6 0 1
+stairs 32 33 -3 34 3 -0.6 0 3
+stairs 32 2 12 6 13 -0.6 0 0
+roofpanels 32 -11.2 -7.6 14.6 7.6 3 1.0
+planks 32 -13.0 -0.8 8.4 0.8 7.47
+stairs 32 8.4 -0.8 15.0 0.8 7.47 11.75 1 134 96 62
+helideck 33 -1.5 0.5 5.5 0.8
+stairs 33 3.8 0.0 6.6 1.4 10.95 11.75 3 134 96 62
+mast 33 5.4 5.4 5
+chimney 138.8 690.5 0.9 20
+chimney 147.8 690.5 0.9 20
+chimney 156.8 690.5 0.9 20
+cyl 171.5 697 1.4 1.4 0 3.6 74 104 148 1 10
+cyl 171.5 703 1.4 1.4 0 3.6 74 104 148 1 10
+cyl 171.5 709 1.4 1.4 0 3.6 74 104 148 1 10
+pipes 172.9 703 167.5 703 3.2
+flag 139.8 720 70 96 60
+flag 153.8 720 196 40 40
 house 9 14 106 746 2
 house 9 14 128 746 2
 house 9 20 128 784 0
-house 9 20 205 784 0
+house 9 20 210 718 3
 house 9 21 226 746 3
 house 9 21 99 784 1
 house 9 7 98 688 2
 house 9 7 226 792 0
-house 9 6 226 712 3
+house 9 6 214 690 2
 house 9 6 170 790 0
 helipad 178 752 9
 sandbags 163 739 168 740
@@ -255,7 +262,7 @@ crates 150 765 4
 crates 196 778 3
 crates 112 768 5
 drums 140 766 6
-drums 224 698 4
+drums 200 700 4
 truck 152 730 0 92 98 70
 truck 196 752 90 92 98 70
 barrier 230 734 90 6
@@ -271,7 +278,7 @@ lamp 210 760
 # storage tanks, containers, docks with a gantry crane
 house 11 16 790 790 0
 house 11 17 814 786 0
-sawtooth 45 -12 -1 17 8.5 5 1.8
+sawtooth 44 -12 -1 17 8.5 5 1.8
 chimney 780 803.5 1.1 24
 chimney 788 803.5 1.1 24
 chimney 796 803.5 1.1 24

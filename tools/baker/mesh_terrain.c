@@ -630,6 +630,54 @@ static uint32_t owedge(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, 
     return tris;
 }
 
+/* Stair flight: treads, risers, both sides closed down to 0.3 m under the foot, a closed top end. */
+static uint32_t ostair(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d, const float *light,
+                       double *ymin, double *ymax)
+{
+    int ax;
+    double t0, sg, L, u0, u1;
+    stair_frame(d, &ax, &t0, &sg, &L, &u0, &u1);
+    const int n = d->nseg ? d->nseg : 1;
+    const double rise = (d->y1 - d->y0) / n, run = L / n, base = d->y0 - 0.3;
+    double fx, fz;                                       /* climb direction */
+    fx = ax ? sg : 0.0; fz = ax ? 0.0 : sg;
+    uint32_t tris = 0;
+    double rgb[3], P[4][3];
+    for (int i = 0; i < n; ++i) {
+        const double ta = run * i, tb = run * (i + 1), y = d->y0 + rise * (i + 1), yr = i == 0 ? base : y - rise;
+        double xa, za, xb, zb;
+        for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k];
+        stair_pt(ax, t0, sg, ta, u0, &xa, &za); stair_pt(ax, t0, sg, tb, u1, &xb, &zb);
+        {   const double up[3] = { 0, 1, 0 };
+            double q[4][3] = { { xa, y, za }, { 0, y, 0 }, { 0, y, 0 }, { xb, y, zb } };
+            stair_pt(ax, t0, sg, tb, u0, &q[1][0], &q[1][2]); stair_pt(ax, t0, sg, ta, u1, &q[2][0], &q[2][2]);
+            tris += oquad(vb, ib, v0, ox, oz, q, up, rgb, ymin, ymax); }
+        for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * 0.72;
+        {   const double nr[3] = { -fx, 0, -fz };
+            stair_pt(ax, t0, sg, ta, u0, &P[0][0], &P[0][2]); stair_pt(ax, t0, sg, ta, u1, &P[1][0], &P[1][2]);
+            P[2][0] = P[0][0]; P[2][2] = P[0][2]; P[3][0] = P[1][0]; P[3][2] = P[1][2];
+            P[0][1] = P[1][1] = yr; P[2][1] = P[3][1] = y;
+            tris += oquad(vb, ib, v0, ox, oz, P, nr, rgb, ymin, ymax); }
+    }
+    for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * 0.62;
+    for (int sd = 0; sd < 2; ++sd) {                     /* sides: from the base up to the nose line */
+        const double u = sd ? u1 : u0, ns[3] = { ax ? 0.0 : (sd ? 1.0 : -1.0), 0, ax ? (sd ? 1.0 : -1.0) : 0.0 };
+        stair_pt(ax, t0, sg, 0.0, u, &P[0][0], &P[0][2]); P[0][1] = base;
+        stair_pt(ax, t0, sg, L, u, &P[1][0], &P[1][2]); P[1][1] = base;
+        stair_pt(ax, t0, sg, 0.0, u, &P[2][0], &P[2][2]); P[2][1] = d->y0 + rise;
+        stair_pt(ax, t0, sg, L, u, &P[3][0], &P[3][2]); P[3][1] = d->y1;
+        tris += oquad(vb, ib, v0, ox, oz, P, ns, rgb, ymin, ymax);
+    }
+    {                                                    /* top end */
+        const double ne[3] = { fx, 0, fz };
+        stair_pt(ax, t0, sg, L, u0, &P[0][0], &P[0][2]); stair_pt(ax, t0, sg, L, u1, &P[1][0], &P[1][2]);
+        P[2][0] = P[0][0]; P[2][2] = P[0][2]; P[3][0] = P[1][0]; P[3][2] = P[1][2];
+        P[0][1] = P[1][1] = base; P[2][1] = P[3][1] = d->y1;
+        tris += oquad(vb, ib, v0, ox, oz, P, ne, rgb, ymin, ymax);
+    }
+    return tris;
+}
+
 /* Deco chunk key: its centre. */
 static void deco_centre(const Deco *d, double *mx, double *mz)
 {
@@ -660,6 +708,11 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         }
         case DECO_WEDGE:
             tris += owedge(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            break;
+        case DECO_STAIR:
+            tris += ostair(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            break;
+        case DECO_HIDDEN:
             break;
         case DECO_OBOX:
             tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);

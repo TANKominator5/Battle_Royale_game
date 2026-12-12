@@ -35,7 +35,6 @@
 #define B_(f)       { f, 1.6, 1.0, 2.4, OPEN_WINDOW }          /* window band (command centre) */
 #define GW_(f)      { f, 2.4, 1.0, 2.3, OPEN_WINDOW }          /* guard post: wide window */
 #define PS_(f)      { f, 1.6, 0.0, 2.4, OPEN_GAP }             /* passage into a joined building */
-#define R_(f)       { f, 3.6, 1.0, 2.6, OPEN_WINDOW }          /* ribbon window (HQ) */
 #define NOWALL_     { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } }
 
 const BType k_btypes[MAP_HOUSE_TYPES] = {
@@ -68,7 +67,8 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "watchtower", 4.0, 5.0, 3.0, 2, ROOF_FLAT, MAT_BUNKER, 1, 0.0,
       { { 1, 0, 0, 0 }, { 1, 1, 1, 1 } },
       { { { D_(0.6) }, { NONE_ }, { NONE_ }, { NONE_ } },
-        { { W_(0.5) }, { W_(0.5) }, { W_(0.75) }, { W_(0.5) } } } },
+        { { W_(0.5) }, { W_(0.5) }, { W_(0.75) }, { W_(0.5) } } },
+      0, 0.0, 0.0, 0.0, 12, 0.0 },
     { "lodge", 14.0, 10.0, 3.2, 2, ROOF_FLAT, MAT_PLASTER, 1, 2.0,
       { { 3, 3, 2, 2 }, { 3, 3, 2, 2 } },
       { { { LW_(0.2), D_(0.5), LW_(0.8) }, { LW_(0.2), LW_(0.5), LW_(0.8) }, { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
@@ -89,7 +89,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
           { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
           { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } },
-      1, -2.0, 2.0, 2.6, 14, 0.3 },
+      1, -2.0, 2.0, 2.6, 17, 0.28 },
     /* Hotel wings: three storeys, joined to the hotel by a passage on every storey (11: on the left wall, 12: right). */
     { "hotel wing L", 14.0, 8.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
       { { 5, 4, 1, 1 }, { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
@@ -133,7 +133,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) }, { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) },
           { FW_(0.5) }, { NONE_ } },
         NOWALL_ },
-      1, -17.75, 1.4, 0.6, 18, 0.3,
+      1, -17.75, 1.4, 0.6, 25, 0.28,
       { 0x8A, 0x5C, 0x46 }, { 0x5A, 0x5A, 0x56 }, 1, 1, 0, { 0, 0, 0 } },
     /* 17 Factory office: 12 x 10 m, three storeys, joined to the hall (passage on its left wall). */
     { "factory office", 12.0, 10.0, 3.5, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
@@ -141,27 +141,26 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { { W_(0.3), D_(0.75) }, { W_(0.3), W_(0.7) }, { PS_(0.4) }, { W_(0.5) } },
         { { W_(0.2), W_(0.5), W_(0.8) }, { W_(0.3), W_(0.7) }, { NONE_ }, { W_(0.3), W_(0.7) } },
         { { W_(0.2), W_(0.5), W_(0.8) }, { W_(0.3), W_(0.7) }, { NONE_ }, { W_(0.3), W_(0.7) } } },
-      1, 0.0, 0.0, 0.0, 13, 0.27,
+      1, 0.0, 0.0, 0.0, 16, 0.27,
       { 0xB4, 0xB0, 0xA6 }, { 0x56, 0x58, 0x58 }, 1, 1, 0, { 0, 0, 0 } },
-    /* 18 HQ tower: 16 x 16 m, five 3.5 m storeys, wide ribbon windows, stairs up to a roof with a helipad.
-     * The wings join both side walls on the two lower storeys (passages at f 0.1875 right, 0.8125 left). */
-    { "hq tower", 16.0, 16.0, 3.5, 5, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
-      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 }, { 3, 2, 2, 2 }, { 3, 2, 2, 2 }, { 3, 2, 2, 2 } },
-      { { { R_(0.18), G_(0.5, 2.6, 2.7), R_(0.82) }, { R_(0.3), R_(0.7) }, { PS_(0.8125) }, { PS_(0.1875) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { PS_(0.8125) }, { PS_(0.1875) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) }, { R_(0.3), R_(0.7) } } },
-      1, 3.0, 1.2, 7.0, 13, 0.28,
-      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
-    /* 19 HQ wing (west, joined on its left wall) and 22 (east, joined on its right wall): 24 x 10 m, two storeys,
-     * reached from the tower on both storeys (no stairs of their own). */
-    { "hq wing W", 24.0, 10.0, 3.5, 2, ROOF_FLAT, MAT_CONCRETE, 0, 0.0,
-      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 } },
-      { { { R_(0.2), D_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { PS_(0.7) }, { R_(0.5) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { PS_(0.7) }, { R_(0.5) } } },
-      0, 0.0, 0.0, 0.0, 0, 0.0,
-      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 18 Command tower: 14 x 14 m, three storeys, a raised helipad deck on the roof; joined to the hall (19) on its left wall. */
+    { "command tower", 14.0, 14.0, 3.6, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 5, 3, 1, 2 }, { 5, 3, 1, 2 }, { 5, 3, 2, 2 } },
+      { { { B_(0.15), B_(0.32), D_(0.5), B_(0.68), B_(0.85) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
+        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
+        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { B_(0.3), B_(0.7) }, { B_(0.3), B_(0.7) } } },
+      1, 4.35, 1.2, 0.6, 18, 0.28,
+      { 0x96, 0x99, 0x95 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 19 Command hall: 30 x 16 m, two storeys, sloped roof panels and a catwalk (props); the tower joins its right wall. */
+    { "command hall", 30.0, 16.0, 3.6, 2, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 7, 5, 2, 1 }, { 7, 4, 2, 1 }, { 0, 0, 0, 0 } },
+      { { { B_(0.1), D_(0.22), B_(0.36), G_(0.5, 3.0, 3.0), B_(0.64), D_(0.78), B_(0.9) },
+          { B_(0.12), B_(0.31), D_(0.5), B_(0.69), B_(0.88) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
+        { { B_(0.07), B_(0.21), B_(0.36), B_(0.5), B_(0.64), B_(0.79), B_(0.93) },
+          { B_(0.15), B_(0.38), B_(0.62), B_(0.85) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
+        NOWALL_ },
+      1, -14.75, 1.2, 0.6, 18, 0.28,
+      { 0xA6, 0xA7, 0xA1 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
     /* 20 Barracks: 22 x 8 m, one storey, long row of windows, green roof. */
     { "barracks", 22.0, 8.0, 3.2, 1, ROOF_GABLE_X, MAT_CONCRETE, 0, 0.0,
       { { 7, 6, 1, 1 }, { 0, 0, 0, 0 } },
@@ -176,12 +175,6 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { { GW_(0.5) }, { D_(0.5) }, { GW_(0.5) }, { GW_(0.5) } }, NOWALL_, NOWALL_ },
       0, 0.0, 0.0, 0.0, 0, 0.0,
       { 0xD6, 0xD2, 0xC4 }, { 0x4E, 0x50, 0x52 }, 0, 1, 0, { 0, 0, 0 } },
-    { "hq wing E", 24.0, 10.0, 3.5, 2, ROOF_FLAT, MAT_CONCRETE, 0, 0.0,
-      { { 3, 2, 1, 1 }, { 3, 2, 1, 1 } },
-      { { { R_(0.2), D_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { R_(0.5) }, { PS_(0.3) } },
-        { { R_(0.2), R_(0.5), R_(0.8) }, { R_(0.25), R_(0.75) }, { R_(0.5) }, { PS_(0.3) } } },
-      0, 0.0, 0.0, 0.0, 0, 0.0,
-      { 0xC4, 0xC2, 0xB8 }, { 0x4E, 0x50, 0x52 }, 1, 1, 0, { 0, 0, 0 } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
@@ -801,7 +794,7 @@ void house_pads(Map *m)
                 if (d >= blend) continue;
                 const double w = d <= 0.0 ? 1.0 : smooth01((blend - d) / blend);
                 double *hv = &m->h[zi * HM_N + xi];
-                *hv += (h->y - 0.02 - *hv) * w;
+                *hv += (h->y - h->lift - 0.02 - *hv) * w;   /* on a podium: the ground stays at its foot */
             }
     }
 }
@@ -1140,6 +1133,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
 {
     static const double inner_c[3] = { 0xB0, 0xA8, 0x96 }, wood[3] = { 0x6B, 0x4E, 0x32 }, voidc[3] = { 0x2B, 0x2B, 0x28 };
     static const double floor_c[3] = { 0x74, 0x58, 0x3C };
+    static const double stair_c[3] = { 0xA2, 0x9F, 0x96 };            /* concrete stairs */
     const BType *bt = &k_btypes[h->type];
     const int own_wall = bt->wall_rgb[0] + bt->wall_rgb[1] + bt->wall_rgb[2] > 0.0;
     const int own_roof = bt->roof_rgb[0] + bt->roof_rgb[1] + bt->roof_rgb[2] > 0.0;
@@ -1209,25 +1203,43 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             }
         }
         if (bt->stairs) {
+            /* Solid concrete flights (as in the reference buildings): treads + risers, both sides closed down to the
+             * floor the flight stands on, a closed back end, and a metal handrail on the open side. */
+            static const double rail_c[3] = { 0x3E, 0x40, 0x42 };
+            const double *st_c = bt->mat == MAT_WOOD ? wood : stair_c;
             StairGeo g;
             stair_geo(h, &g);
             for (int k = 0; k < flights(bt); ++k) {
-                const double dir = (k & 1) ? 1.0 : -1.0;                       /* riser normal: towards the approach */
+                const int up_z = !(k & 1);                                    /* lane 0 climbs towards +z */
+                const double dir = up_z ? -1.0 : 1.0;                        /* riser normal: towards the approach */
                 double x0 = 0, x1 = 0, z0 = 0, z1 = 0, yb = 0, yt = 0;
                 for (int i = 0; i < g.steps; ++i) {
                     stair_step(h, &g, k, i, &x0, &x1, &z0, &z1, &yb, &yt);
-                    hquad(&e, x0, x1, z0, z1, yt, 1, wood, 1, 50);
-                    const double zr = (k & 1) ? z1 : z0, yr = yt - H / g.steps;
+                    hquad(&e, x0, x1, z0, z1, yt, 1, st_c, 1, 50);
+                    const double zr = up_z ? z0 : z1, yr = yt - H / g.steps;
                     const double riser[4][3] = { { x0, yr, zr }, { x1, yr, zr }, { x1, yt, zr }, { x0, yt, zr } };
-                    quad(&e, riser, 0, 0, dir, wood, 1, 50);
+                    quad(&e, riser, 0, 0, dir, st_c, 1, 45);
                 }
                 double lx0, lx1;
                 lane_rect(&g, k & 1, &lx0, &lx1);
-                const double sx = (k & 1) ? lx0 : lx1, base = k * H;      /* open side panel (the other side is the wall or the other lane) */
-                const double za = g.z0, zb = g.z0 + g.len;
-                const double side[4][3] = { { sx, base, za }, { sx, base, zb }, { sx, (k & 1) ? base + H / g.steps : base + H, zb },
-                                            { sx, (k & 1) ? base + H : base + H / g.steps, za } };
-                quad(&e, side, (k & 1) ? -1 : 1, 0, 0, wood, 1, 50);
+                const double base = k * H, za = g.z0, zb = g.z0 + g.len, top = base + H, first = base + H / g.steps;
+                const double ylo_a = up_z ? first : top, ylo_b = up_z ? top : first;   /* nose line at za / zb */
+                for (int sd = 0; sd < 2; ++sd) {                           /* closed sides (sloped along the noses) */
+                    const double sx = sd ? lx1 : lx0, nx = sd ? 1.0 : -1.0;
+                    const double side[4][3] = { { sx, base, za }, { sx, base, zb }, { sx, ylo_b, zb }, { sx, ylo_a, za } };
+                    quad(&e, side, nx, 0, 0, st_c, 1, 40);
+                }
+                {                                                          /* back end: the high end of the flight */
+                    const double ze = up_z ? zb : za, ne = up_z ? 1.0 : -1.0;
+                    const double back[4][3] = { { lx0, base, ze }, { lx1, base, ze }, { lx1, top, ze }, { lx0, top, ze } };
+                    quad(&e, back, 0, 0, ne, st_c, 1, 40);
+                }
+                {                                                          /* handrail 0.9 m above the noses, open side */
+                    const double rx = (k & 1) ? lx0 + 0.04 : lx1 - 0.04, rn = (k & 1) ? -1.0 : 1.0;
+                    const double ra = ylo_a + 0.85, rb = ylo_b + 0.85;
+                    const double rail[4][3] = { { rx, ra, za }, { rx, rb, zb }, { rx, rb + 0.07, zb }, { rx, ra + 0.07, za } };
+                    quad(&e, rail, rn, 0, 0, rail_c, 1, 20);         /* world meshes are drawn double-sided */
+                }
             }
         }
     } else {

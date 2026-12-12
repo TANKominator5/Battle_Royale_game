@@ -83,8 +83,32 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
             const double ax = d->x0 < d->x1 ? d->x0 : d->x1, bx = d->x0 < d->x1 ? d->x1 : d->x0;
             const double az = d->z0 < d->z1 ? d->z0 : d->z1, bz = d->z0 < d->z1 ? d->z1 : d->z0;
             put_collider(coll, ax - px, d->y0, az - pz, bx + px, d->y1, bz + pz, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else if (d->shape == DECO_WEDGE && (d->flags & MAP_COLL_FLOOR)) {
+            /* walkable slope: nested boxes rising in steps of at most 0.28 m from the low edge to the high edge */
+            const int dir = d->nseg & 3, ax = dir & 1;
+            const double rise = d->y1 - d->y0, L = ax ? d->x1 - d->x0 : d->z1 - d->z0;
+            int n = (int)(rise / 0.28 + 0.999);
+            if (n < 1) n = 1;
+            for (int q = 0; q < n; ++q) {
+                const double t = L * q / n, y = d->y0 + rise * (q + 1) / n;
+                double x0 = d->x0, x1 = d->x1, z0 = d->z0, z1 = d->z1;
+                if (dir == 0) z1 = d->z1 - t; else if (dir == 2) z0 = d->z0 + t; else if (dir == 1) x0 = d->x0 + t; else x1 = d->x1 - t;
+                put_collider(coll, x0, d->y0 - 0.3, z0, x1, y, z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+            }
         } else if (d->shape == DECO_WEDGE) {
             put_collider(coll, d->x0, d->y0, d->z0, d->x1, 0.5 * (d->y0 + d->y1), d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else if (d->shape == DECO_STAIR) {
+            int ax;
+            double t0, sg, L, u0, u1;
+            stair_frame(d, &ax, &t0, &sg, &L, &u0, &u1);
+            const int n = d->nseg ? d->nseg : 1;
+            for (int q = 0; q < n; ++q) {                      /* one walkable box per step */
+                double xa, za, xb, zb;
+                stair_pt(ax, t0, sg, L * q / n, u0, &xa, &za);
+                stair_pt(ax, t0, sg, L * (q + 1) / n, u1, &xb, &zb);
+                put_collider(coll, xa < xb ? xa : xb, d->y0 - 0.3, za < zb ? za : zb, xa < xb ? xb : xa,
+                             d->y0 + (d->y1 - d->y0) * (q + 1) / n, za < zb ? zb : za, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+            }
         } else {
             put_collider(coll, d->x0, d->y0, d->z0, d->x1, d->y1, d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
         }

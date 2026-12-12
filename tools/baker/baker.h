@@ -48,16 +48,32 @@ typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot, pier; } Brid
 
 /* Design maps: props built from axis-aligned boxes (pool, loungers, tanks, ...). */
 #define MAX_DECOS       4096
-enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3 };
+enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3, DECO_STAIR = 4, DECO_HIDDEN = 5 };   /* hidden: collider only */
 typedef struct Deco {
     double   x0, z0, x1, z1, y0, y1;  /* BOX / WEDGE: AABB; OBOX: segment (x0,z0)-(x1,z1); CYL: centre in x0,z0 */
     double   rgb[3];                /* albedo 0..255 */
     uint8_t  flags;                 /* collider flags (0 = no collider) */
     uint8_t  small;                 /* skipped in the far (LOD1) meshes */
     uint8_t  shape;                 /* DECO_* */
-    uint8_t  nseg;                  /* CYL: sides (0 = 8); WEDGE: high edge 0 -z, 1 +x, 2 +z, 3 -x */
+    uint8_t  nseg;                  /* CYL: sides (0 = 8); WEDGE: high edge 0 -z, 1 +x, 2 +z, 3 -x; STAIR: steps */
+    uint8_t  dir;                   /* STAIR: climbs towards 0 -z, 1 +x, 2 +z, 3 -x (y0 foot, y1 top tread) */
     double   r0, r1;                /* CYL: bottom / top radius; OBOX: half width in r0 */
 } Deco;
+
+/* Stair deco geometry: t runs from the foot edge (0) to the top edge (len) along the climb, u across it. */
+static inline void stair_frame(const Deco *d, int *along_x, double *t0, double *sgn, double *len, double *u0, double *u1)
+{
+    *along_x = d->dir & 1;
+    *sgn = (d->dir == 1 || d->dir == 2) ? 1.0 : -1.0;
+    *t0 = d->dir == 1 ? d->x0 : d->dir == 3 ? d->x1 : d->dir == 2 ? d->z0 : d->z1;
+    *len = *along_x ? d->x1 - d->x0 : d->z1 - d->z0;
+    *u0 = *along_x ? d->z0 : d->x0;
+    *u1 = *along_x ? d->z1 : d->x1;
+}
+static inline void stair_pt(int along_x, double t0, double sgn, double t, double u, double *x, double *z)
+{
+    if (along_x) { *x = t0 + sgn * t; *z = u; } else { *z = t0 + sgn * t; *x = u; }
+}
 
 /* World AABB of a deco {x0, z0, x1, z1}. */
 static inline void deco_aabb(const Deco *d, double out[4])
@@ -96,7 +112,7 @@ typedef struct Rock {
 #define HOUSE_PARAPET   0.6        /* flat roofs */
 #define ARCH_RISE       0.28       /* barrel roof rise per metre of span */
 #define COMP_WALL_HALF  40.0       /* compound perimeter: half side of the walled square */
-#define STAIR_STEPS     12
+#define STAIR_STEPS     15         /* 0.2 m rises on 3 m storeys (reference buildings: 0.20 m rise, 0.28-0.30 m tread) */
 #define STAIR_RUN       0.28
 #define STAIR_W         1.0
 
@@ -134,6 +150,7 @@ typedef struct House {
     int      wall_style, roof_style;
     double   door_x, door_z;       /* waypoint 1.5 m outside the main door */
     double   var;                  /* tint 0.94..1.06 */
+    double   lift;                 /* design maps: floor raised this far above its pad (stands on a podium) */
 } House;
 
 /* House-local (x right along the front, z back; front wall at -d/2) -> world. */

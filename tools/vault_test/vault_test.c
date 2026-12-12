@@ -72,7 +72,7 @@ static World s_world;
 static GameState s_game;
 static const char *k_type[MAP_HOUSE_TYPES] = { "cottage", "family", "two-storey", "flat", "barn", "shed", "bunker", "tower",
                                                "lodge", "cabin", "hotel", "wingL", "wingR", "lighthse", "hangar", "warehse",
-                                               "factory", "office", "hqtower", "hqwingW", "barracks", "guard", "hqwingE", "t23",
+                                               "factory", "office", "cmdtower", "cmdhall", "barracks", "guard", "t22", "t23",
                                                "t24", "t25", "t26", "t27", "t28", "t29", "t30", "t31" };
 
 static float ground_at(const World *w, float x, float y, float z)
