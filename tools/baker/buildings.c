@@ -184,13 +184,36 @@ static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86
                                                     1.00, 1.00 };   /* no bunkers or landmarks in towns */
 
 static const double k_wall_rgb[5][4][3] = {     /* [material][style] */
-    { { 0xB7, 0xAE, 0x98 }, { 0xCB, 0xC4, 0xB2 }, { 0xC2, 0xAC, 0x7E }, { 0xA9, 0xAD, 0xA7 } },   /* plaster */
+    { { 0xBE, 0xB3, 0x9A }, { 0xCB, 0xC4, 0xB2 }, { 0x7C, 0x88, 0x6E }, { 0x86, 0x92, 0x9C } },   /* plaster: beige, cream, sage green, blue-grey */
     { { 0x6B, 0x4E, 0x32 }, { 0x7A, 0x3B, 0x2C }, { 0x5E, 0x5A, 0x52 }, { 0x73, 0x55, 0x38 } },   /* wood */
     { { 0x8A, 0x8E, 0x8C }, { 0x7D, 0x8A, 0x80 }, { 0x9A, 0x8F, 0x80 }, { 0x84, 0x88, 0x90 } },   /* metal */
-    { { 0xA5, 0xA2, 0x9A }, { 0xB4, 0xB0, 0xA6 }, { 0x9C, 0x9A, 0x94 }, { 0xAD, 0xA4, 0x96 } },   /* concrete */
+    { { 0xA5, 0xA2, 0x9A }, { 0x6E, 0x56, 0x46 }, { 0xB4, 0xB0, 0xA6 }, { 0x8C, 0x94, 0x8A } },   /* concrete: grey, dark brown, light, grey-green */
     { { 0x8E, 0x8B, 0x84 }, { 0x85, 0x82, 0x78 }, { 0x7E, 0x7C, 0x76 }, { 0x8A, 0x87, 0x7E } },   /* bunker */
 };
 static const double k_roof_rgb[4][3] = { { 0xA5, 0x53, 0x2F }, { 0x5C, 0x58, 0x52 }, { 0x7E, 0x4B, 0x33 }, { 0x8A, 0x3F, 0x2A } };
+
+/* Milestone 2.5: the older types in the landmark style (docs/BUILDING_STUDY.md): two-tone base storey
+ * (2 = brick), slab / eaves trim bands, a dark concrete base course, door canopies and window sills. */
+typedef struct OldStyle { int two_tone, trim, base, details; } OldStyle;
+static const OldStyle k_old_style[13] = {
+    { 0, 1, 1, 1 },   /* cottage */
+    { 0, 1, 1, 1 },   /* family */
+    { 2, 1, 1, 1 },   /* two-storey: brick ground floor */
+    { 1, 1, 1, 1 },   /* flat block */
+    { 0, 1, 1, 0 },   /* barn */
+    { 0, 0, 0, 0 },   /* shed */
+    { 0, 0, 0, 0 },   /* bunker */
+    { 1, 1, 0, 0 },   /* watchtower */
+    { 0, 1, 1, 1 },   /* lodge */
+    { 0, 0, 0, 0 },   /* cabin (resort area is at its cap) */
+    { 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 },   /* grand hotel + wings: unchanged */
+};
+static OldStyle style_of(const BType *bt, int type)
+{
+    OldStyle o = { bt->two_tone, bt->trim, 0, 0 };
+    if (type < 13) o = k_old_style[type];
+    return o;
+}
 
 /* ---- Walls -------------------------------------------------------------------- */
 
@@ -1141,12 +1164,15 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
     const double *roof_c = own_roof ? bt->roof_rgb : k_roof_rgb[h->roof_style];
     const double *in_c = bt->mat == MAT_WOOD ? wall_c : inner_c;
     /* Per-storey facade colour: darker base storey, lighthouse stripes; trim bands lighter or darker than the wall. */
+    static const double brick_c[3] = { 0x8A, 0x5C, 0x46 }, base_c[3] = { 0x6A, 0x68, 0x62 }, sill_c[3] = { 0xC8, 0xC4, 0xB8 };
+    const OldStyle st = style_of(bt, h->type);
     double storey_c[5][3], trim_c[3];
     for (int s = 0; s < 5; ++s)
         for (int c = 0; c < 3; ++c) {
             double v = wall_c[c];
             if (bt->stripe && (s & 1)) v = bt->stripe_rgb[c];
-            if (bt->two_tone && s == 0) v *= 0.78;
+            if (st.two_tone == 1 && s == 0) v *= 0.78;
+            if (st.two_tone == 2 && s == 0) v = brick_c[c];
             storey_c[s][c] = v;
         }
     {
@@ -1171,7 +1197,42 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                 wall_spec(h, s, k, &w);
                 emit_wall(&e, &w, storey_c[s], in_c, det);
             }
-        if (bt->trim)                                                           /* slab trim bands */
+        if (st.base)                                                            /* dark concrete base course */
+            for (int k = 0; k < 4; ++k) {
+                WallSpec w;
+                wall_spec(h, 0, k, &w);
+                const double o = 0.06, yt = 0.55;
+                double p[4][3];
+                wall_pt(&w, -o, -HOUSE_SINK, -o, p[0]); wall_pt(&w, w.len + o, -HOUSE_SINK, -o, p[1]);
+                wall_pt(&w, w.len + o, yt, -o, p[2]); wall_pt(&w, -o, yt, -o, p[3]);
+                quad(&e, p, w.nx, 0, w.nz, base_c, 0, det);
+                wall_pt(&w, -o, yt, -o, p[0]); wall_pt(&w, w.len + o, yt, -o, p[1]);
+                wall_pt(&w, w.len + o, yt, 0.0, p[2]); wall_pt(&w, -o, yt, 0.0, p[3]);
+                quad(&e, p, 0, 1, 0, base_c, 0, det);
+            }
+        if (st.details)                                                         /* window sills, front-door canopies */
+            for (int s = 0; s < bt->storeys; ++s)
+                for (int k = 0; k < 4; ++k) {
+                    WallSpec w;
+                    wall_spec(h, s, k, &w);
+                    for (int i = 0; i < w.n; ++i) {
+                        double p[4][3];
+                        if (w.kind[i] == OPEN_WINDOW && w.v0[i] > s * H + 0.3) {
+                            const double u0 = w.u0[i] - 0.08, u1 = w.u1[i] + 0.08, y = w.v0[i], d = 0.13;
+                            wall_pt(&w, u0, y, -d, p[0]); wall_pt(&w, u1, y, -d, p[1]); wall_pt(&w, u1, y, 0.0, p[2]); wall_pt(&w, u0, y, 0.0, p[3]);
+                            quad(&e, p, 0, 1, 0, sill_c, 0, det);
+                            wall_pt(&w, u0, y - 0.07, -d, p[0]); wall_pt(&w, u1, y - 0.07, -d, p[1]); wall_pt(&w, u1, y, -d, p[2]); wall_pt(&w, u0, y, -d, p[3]);
+                            quad(&e, p, w.nx, 0, w.nz, sill_c, 0, det);
+                        } else if (w.kind[i] == OPEN_DOOR && s == 0 && k == 0) {
+                            const double u0 = w.u0[i] - 0.35, u1 = w.u1[i] + 0.35, y = w.v1[i] + 0.25, d = 0.75;
+                            wall_pt(&w, u0, y, -d, p[0]); wall_pt(&w, u1, y, -d, p[1]); wall_pt(&w, u1, y, 0.0, p[2]); wall_pt(&w, u0, y, 0.0, p[3]);
+                            quad(&e, p, 0, 1, 0, trim_c, 0, det);
+                            wall_pt(&w, u0, y - 0.12, -d, p[0]); wall_pt(&w, u1, y - 0.12, -d, p[1]); wall_pt(&w, u1, y, -d, p[2]); wall_pt(&w, u0, y, -d, p[3]);
+                            quad(&e, p, w.nx, 0, w.nz, trim_c, 0, det);
+                        }
+                    }
+                }
+        if (st.trim)                                                            /* slab / eaves trim bands */
             for (int s = 1; s <= bt->storeys; ++s) {
                 const double yb = s * H - 0.14, yt = s * H + 0.1, o = 0.09;
                 for (int k = 0; k < 4; ++k) {
@@ -1252,7 +1313,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
         for (int k = 0; k < 4; ++k) {                    /* closed box + dark openings */
             WallSpec w;
             wall_spec(h, 0, k, &w);
-            if (bt->two_tone || bt->stripe) {
+            if (st.two_tone || bt->stripe) {
                 for (int s = 0; s < bt->storeys; ++s)
                     wall_rect(&e, &w, 0.0, w.len, s == 0 ? -HOUSE_SINK : s * H, (s + 1) * H, 0.0, 0, storey_c[s], det);
             } else {
