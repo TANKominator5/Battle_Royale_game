@@ -128,7 +128,11 @@ int main(int argc, char **argv)
     for (int i = 0; i < g_map.nsites; ++i) st.farms += g_map.sites[i].type == MAP_SITE_FARM;
     for (int i = 0; i < g_map.nhouses; ++i) {
         st.two_storey += k_btypes[g_map.houses[i].type].storeys > 1;
-        st.bunkers += g_map.houses[i].type == 6;
+        {   /* design maps: any military building inside the compound counts as cover (bunker, tower, hangar, command, barracks, post) */
+            const int t = g_map.houses[i].type;
+            st.bunkers += t == 6 || (g_map.design && g_map.sites[g_map.houses[i].site].type == MAP_SITE_COMPOUND &&
+                                     (t == 7 || t == 14 || t == 18 || t == 19 || t == 20 || t == 21));
+        }
         st.towers += g_map.houses[i].type == 7;
     }
     st.gates = g_map.ngates;

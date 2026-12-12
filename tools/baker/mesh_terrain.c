@@ -557,20 +557,117 @@ uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *i
     return tris;
 }
 
+/* Vertical frustum (r0 at y0, r1 at y1; n sides) with a top cap when r1 > 0, shaded by facing like obox. */
+static uint32_t ocyl(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, double cx, double cz, double r0, double r1,
+                     int n, int cap, double y0, double y1, const double alb[3], const float *light, double *ymin, double *ymax)
+{
+    uint32_t tris = 0;
+    const double slope = (r0 - r1) / (y1 - y0 > 1e-6 ? y1 - y0 : 1e-6);
+    for (int i = 0; i < n; ++i) {
+        const double a0 = 6.283185307179586 * i / n, a1 = 6.283185307179586 * (i + 1) / n, am = 0.5 * (a0 + a1);
+        const double nx = cos(am), nz = sin(am), nl = sqrt(1.0 + slope * slope);
+        const double nrm[3] = { nx / nl, slope / nl, nz / nl };
+        /* facing shade: sun-ish side brighter (matches obox's 0.66..0.78 side range) */
+        const double sh = 0.70 + 0.10 * (nx * 0.6 - nz * 0.8) + 0.12 * nrm[1];
+        double rgb[3];
+        for (int k = 0; k < 3; ++k) rgb[k] = alb[k] * light[k] * sh;
+        const double P[4][3] = { { cx + r0 * cos(a0), y0, cz + r0 * sin(a0) }, { cx + r0 * cos(a1), y0, cz + r0 * sin(a1) },
+                                 { cx + r1 * cos(a0), y1, cz + r1 * sin(a0) }, { cx + r1 * cos(a1), y1, cz + r1 * sin(a1) } };
+        tris += oquad(vb, ib, v0, ox, oz, P, nrm, rgb, ymin, ymax);
+    }
+    if (cap && r1 > 0.05) {                             /* top cap as a fan of quads (pairs of rim points + centre) */
+        double rgb[3];
+        for (int k = 0; k < 3; ++k) rgb[k] = alb[k] * light[k];
+        const double up[3] = { 0, 1, 0 };
+        for (int i = 0; i < n; i += 2) {
+            const double a0 = 6.283185307179586 * i / n, a1 = 6.283185307179586 * (i + 1) / n, a2 = 6.283185307179586 * (i + 2) / n;
+            const double P[4][3] = { { cx, y1, cz }, { cx + r1 * cos(a0), y1, cz + r1 * sin(a0) },
+                                     { cx + r1 * cos(a2), y1, cz + r1 * sin(a2) }, { cx + r1 * cos(a1), y1, cz + r1 * sin(a1) } };
+            tris += oquad(vb, ib, v0, ox, oz, P, up, rgb, ymin, ymax);
+        }
+    }
+    return tris;
+}
+
+/* Wedge over an AABB: the top slopes from y1 at the high edge (dir 0 -z, 1 +x, 2 +z, 3 -x) down to y0 at the
+ * opposite edge; a vertical face on the high edge, triangles at both ends. */
+static uint32_t owedge(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d, const float *light,
+                       double *ymin, double *ymax)
+{
+    const int dir = d->nseg & 3;
+    const double x0 = d->x0, x1 = d->x1, z0 = d->z0, z1 = d->z1, y0 = d->y0, y1 = d->y1;
+    /* high edge endpoints (h0, h1) and low edge endpoints (l0, l1); outward normal of the vertical face (fx, fz) */
+    double h0[2], h1[2], l0[2], l1[2], fx = 0, fz = 0;
+    switch (dir) {
+    case 0:  h0[0] = x0; h0[1] = z0; h1[0] = x1; h1[1] = z0; l0[0] = x0; l0[1] = z1; l1[0] = x1; l1[1] = z1; fz = -1; break;
+    case 1:  h0[0] = x1; h0[1] = z0; h1[0] = x1; h1[1] = z1; l0[0] = x0; l0[1] = z0; l1[0] = x0; l1[1] = z1; fx = 1; break;
+    case 2:  h0[0] = x0; h0[1] = z1; h1[0] = x1; h1[1] = z1; l0[0] = x0; l0[1] = z0; l1[0] = x1; l1[1] = z0; fz = 1; break;
+    default: h0[0] = x0; h0[1] = z0; h1[0] = x0; h1[1] = z1; l0[0] = x1; l0[1] = z0; l1[0] = x1; l1[1] = z1; fx = -1; break;
+    }
+    const double run = (dir & 1) ? x1 - x0 : z1 - z0, rise = y1 - y0, nl = sqrt(run * run + rise * rise);
+    uint32_t tris = 0;
+    double rgb[3];
+    /* sloped top */
+    const double nt[3] = { -fx * rise / nl, run / nl, -fz * rise / nl };
+    for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * (0.82 + 0.18 * nt[1]);
+    const double T[4][3] = { { h0[0], y1, h0[1] }, { h1[0], y1, h1[1] }, { l0[0], y0, l0[1] }, { l1[0], y0, l1[1] } };
+    tris += oquad(vb, ib, v0, ox, oz, T, nt, rgb, ymin, ymax);
+    /* vertical face (the glazed side of a sawtooth bay: darker) */
+    const double nf[3] = { fx, 0, fz };
+    for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * 0.55;
+    const double F[4][3] = { { h0[0], y0, h0[1] }, { h1[0], y0, h1[1] }, { h0[0], y1, h0[1] }, { h1[0], y1, h1[1] } };
+    tris += oquad(vb, ib, v0, ox, oz, F, nf, rgb, ymin, ymax);
+    /* end triangles (degenerate quads: the low corner twice) */
+    for (int k = 0; k < 3; ++k) rgb[k] = d->rgb[k] * light[k] * 0.70;
+    {
+        const double ex = (dir & 1) ? 0.0 : -1.0, ez = (dir & 1) ? -1.0 : 0.0;
+        const double n0[3] = { ex, 0, ez }, n1[3] = { -ex, 0, -ez };
+        const double A[4][3] = { { h0[0], y0, h0[1] }, { l0[0], y0, l0[1] }, { h0[0], y1, h0[1] }, { l0[0], y0, l0[1] } };
+        const double B[4][3] = { { h1[0], y0, h1[1] }, { l1[0], y0, l1[1] }, { h1[0], y1, h1[1] }, { l1[0], y0, l1[1] } };
+        tris += oquad(vb, ib, v0, ox, oz, A, n0, rgb, ymin, ymax);
+        tris += oquad(vb, ib, v0, ox, oz, B, n1, rgb, ymin, ymax);
+    }
+    return tris;
+}
+
+/* Deco chunk key: its centre. */
+static void deco_centre(const Deco *d, double *mx, double *mz)
+{
+    if (d->shape == DECO_CYL) { *mx = d->x0; *mz = d->z0; }
+    else { *mx = 0.5 * (d->x0 + d->x1); *mz = 0.5 * (d->z0 + d->z1); }
+}
+
 uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
                     double *ymin, double *ymax)
 {
     uint32_t tris = 0;
     for (int i = 0; i < m->ndecos; ++i) {
         const Deco *d = &m->decos[i];
-        const double mx = 0.5 * (d->x0 + d->x1), mz = 0.5 * (d->z0 + d->z1);
+        double mx, mz;
+        deco_centre(d, &mx, &mz);
         if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
         if (lod == 1 && d->small) continue;
         int xi = (int)(mx / HM_STEP_M + 0.5), zi = (int)(mz / HM_STEP_M + 0.5);
         xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
         zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
-        tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb,
-                     m->light[zi * HM_N + xi], 1 | 4 | 8 | 16, ymin, ymax);
+        const float *lt = m->light[zi * HM_N + xi];
+        switch (d->shape) {
+        case DECO_CYL: {
+            int n = (d->nseg & 0x7F) ? (d->nseg & 0x7F) : 8;    /* bit 7: no top cap (a lower segment of a stack) */
+            if (lod == 1 && n > 6) n = 6;
+            tris += ocyl(vb, ib, v0, ox, oz, d->x0, d->z0, d->r0, d->r1, n, !(d->nseg & 0x80), d->y0, d->y1, d->rgb, lt, ymin, ymax);
+            break;
+        }
+        case DECO_WEDGE:
+            tris += owedge(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            break;
+        case DECO_OBOX:
+            tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);
+            break;
+        default:
+            tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);
+            break;
+        }
     }
     return tris;
 }

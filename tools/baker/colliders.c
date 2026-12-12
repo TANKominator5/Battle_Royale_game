@@ -70,7 +70,24 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
     bridge_colliders(m, coll);                                  /* design maps */
     for (int i = 0; i < m->ndecos; ++i) {
         const Deco *d = &m->decos[i];
-        if (d->flags) put_collider(coll, d->x0, d->y0, d->z0, d->x1, d->y1, d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        if (!d->flags) continue;
+        if (d->shape == DECO_CYL) {
+            /* a cone or heap blocks at its mean radius; a column at its full radius */
+            const double r = d->r1 < 0.6 * d->r0 ? 0.5 * (d->r0 + d->r1) : (d->r0 > d->r1 ? d->r0 : d->r1);
+            put_cylinder(coll, d->x0, d->z0, r, d->y0, d->y1, d->flags);
+        } else if (d->shape == DECO_OBOX) {
+            double tx = d->x1 - d->x0, tz = d->z1 - d->z0;
+            const double l = sqrt(tx * tx + tz * tz);
+            tx = l > 1e-6 ? tx / l : 1.0; tz = l > 1e-6 ? tz / l : 0.0;
+            const double px = fabs(tz) * d->r0, pz = fabs(tx) * d->r0;
+            const double ax = d->x0 < d->x1 ? d->x0 : d->x1, bx = d->x0 < d->x1 ? d->x1 : d->x0;
+            const double az = d->z0 < d->z1 ? d->z0 : d->z1, bz = d->z0 < d->z1 ? d->z1 : d->z0;
+            put_collider(coll, ax - px, d->y0, az - pz, bx + px, d->y1, bz + pz, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else if (d->shape == DECO_WEDGE) {
+            put_collider(coll, d->x0, d->y0, d->z0, d->x1, 0.5 * (d->y0 + d->y1), d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else {
+            put_collider(coll, d->x0, d->y0, d->z0, d->x1, d->y1, d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        }
     }
     *ncoll = coll->size / MAP_COLLIDER_SIZE;
     if (*ncoll > MAP_MAX_COLLIDERS) { fprintf(stderr, "too many colliders: %u\n", *ncoll); exit(10); }

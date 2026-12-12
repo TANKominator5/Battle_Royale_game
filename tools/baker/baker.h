@@ -47,13 +47,29 @@ typedef struct Road {
 typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot, pier; } Bridge;   /* pier: only the x0 end meets land */
 
 /* Design maps: props built from axis-aligned boxes (pool, loungers, tanks, ...). */
-#define MAX_DECOS       1024
+#define MAX_DECOS       4096
+enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3 };
 typedef struct Deco {
-    double   x0, z0, x1, z1, y0, y1;
+    double   x0, z0, x1, z1, y0, y1;  /* BOX / WEDGE: AABB; OBOX: segment (x0,z0)-(x1,z1); CYL: centre in x0,z0 */
     double   rgb[3];                /* albedo 0..255 */
     uint8_t  flags;                 /* collider flags (0 = no collider) */
     uint8_t  small;                 /* skipped in the far (LOD1) meshes */
+    uint8_t  shape;                 /* DECO_* */
+    uint8_t  nseg;                  /* CYL: sides (0 = 8); WEDGE: high edge 0 -z, 1 +x, 2 +z, 3 -x */
+    double   r0, r1;                /* CYL: bottom / top radius; OBOX: half width in r0 */
 } Deco;
+
+/* World AABB of a deco {x0, z0, x1, z1}. */
+static inline void deco_aabb(const Deco *d, double out[4])
+{
+    if (d->shape == DECO_CYL) {
+        const double r = d->r0 > d->r1 ? d->r0 : d->r1;
+        out[0] = d->x0 - r; out[1] = d->z0 - r; out[2] = d->x0 + r; out[3] = d->z0 + r;
+    } else if (d->shape == DECO_OBOX) {
+        out[0] = (d->x0 < d->x1 ? d->x0 : d->x1) - d->r0; out[2] = (d->x0 < d->x1 ? d->x1 : d->x0) + d->r0;
+        out[1] = (d->z0 < d->z1 ? d->z0 : d->z1) - d->r0; out[3] = (d->z0 < d->z1 ? d->z1 : d->z0) + d->r0;
+    } else { out[0] = d->x0; out[1] = d->z0; out[2] = d->x1; out[3] = d->z1; }
+}
 
 #define MAX_TREES       8000
 #define MAX_ROCKS       2000
@@ -78,12 +94,13 @@ typedef struct Rock {
 #define HOUSE_GABLE_OVER 0.3       /* roof overhang over the gable walls */
 #define HOUSE_RISE      0.45       /* roof rise per metre of half span */
 #define HOUSE_PARAPET   0.6        /* flat roofs */
+#define ARCH_RISE       0.28       /* barrel roof rise per metre of span */
 #define COMP_WALL_HALF  40.0       /* compound perimeter: half side of the walled square */
 #define STAIR_STEPS     12
 #define STAIR_RUN       0.28
 #define STAIR_W         1.0
 
-enum { ROOF_GABLE_X = 0, ROOF_GABLE_Z = 1, ROOF_FLAT = 2 };     /* ridge along local x / z */
+enum { ROOF_GABLE_X = 0, ROOF_GABLE_Z = 1, ROOF_FLAT = 2, ROOF_ARCH_Z = 3 };  /* ridge along local x / z; arch: barrel along z */
 enum { MAT_PLASTER = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_CONCRETE = 3, MAT_BUNKER = 4 };
 enum { OPEN_WINDOW = 0, OPEN_DOOR = 1, OPEN_GAP = 2 };            /* door = hinged leaf; gap = no leaf */
 
@@ -100,6 +117,13 @@ typedef struct BType {
     double   stair_z;              /* flights start this far in from the front wall (0 = 0.6 m) */
     int      stair_n;              /* steps per flight (0 = STAIR_STEPS) */
     double   stair_run;            /* tread depth (0 = STAIR_RUN) */
+    /* Landmarks (milestone 2): facade colour override, two-tone base storey, slab trim bands, storey stripes */
+    double   wall_rgb[3];          /* outer walls (all 0 = the material palette) */
+    double   roof_rgb[3];          /* roof (all 0 = the roof palette) */
+    int      two_tone;             /* ground storey 22% darker */
+    int      trim;                 /* a protruding band at every slab line and under the parapet */
+    int      stripe;               /* odd storeys in stripe_rgb (lighthouse) */
+    double   stripe_rgb[3];
 } BType;
 extern const BType k_btypes[MAP_HOUSE_TYPES];
 
@@ -177,6 +201,7 @@ typedef struct Map {
     int      nwalls, ngates;
     double   walls[96][4];
     double   wall_y;
+    double   wall_rect[4];         /* perimeter {x0, z0, x1, z1} (design maps may set it; else the square) */
 } Map;
 
 typedef struct MapStats {

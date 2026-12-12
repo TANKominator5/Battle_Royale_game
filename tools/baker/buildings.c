@@ -30,6 +30,12 @@
 #define SL_(f)      { f, 1.2, 1.3, 1.6, OPEN_WINDOW }          /* bunker firing slit */
 #define NONE_       { 0, 0, 0, 0, 0 }
 #define LW_(f)      { f, 1.8, 0.8, 2.3, OPEN_WINDOW }          /* big picture window (resort) */
+#define HW_(f)      { f, 2.0, 4.2, 5.3, OPEN_WINDOW }          /* high window (hangar, warehouse) */
+#define FW_(f)      { f, 2.0, 1.2, 3.6, OPEN_WINDOW }          /* tall factory window (5 m storeys) */
+#define B_(f)       { f, 1.6, 1.0, 2.4, OPEN_WINDOW }          /* window band (command centre) */
+#define GW_(f)      { f, 2.4, 1.0, 2.3, OPEN_WINDOW }          /* guard post: wide window */
+#define PS_(f)      { f, 1.6, 0.0, 2.4, OPEN_GAP }             /* passage into a joined building */
+#define NOWALL_     { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } }
 
 const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "cottage", 6.0, 7.0, 3.0, 1, ROOF_GABLE_X, MAT_PLASTER, 0, 0.0,
@@ -94,11 +100,87 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { { LW_(0.12), LW_(0.31), D_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { D_(0.5) }, { G_(0.5, 1.6, 2.4) } },
         { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { G_(0.5, 1.6, 2.4) } },
         { { LW_(0.12), LW_(0.31), LW_(0.5), LW_(0.69), LW_(0.88) }, { LW_(0.2), LW_(0.4), LW_(0.6), LW_(0.8) }, { LW_(0.5) }, { G_(0.5, 1.6, 2.4) } } } },
+    /* ---- Milestone 2 landmarks (proportions from docs/BUILDING_STUDY.md) ---- */
+    /* 13 Lighthouse: 6 x 6 m tower, white with a red middle storey, stairs to the roof (lantern + gallery are props). */
+    { "lighthouse", 6.0, 6.0, 3.6, 3, ROOF_FLAT, MAT_PLASTER, 1, 0.0,
+      { { 1, 1, 1, 1 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 } },
+      { { { D_(0.65) }, { W_(0.5) }, { W_(0.3) }, { W_(0.5) } },
+        { { W_(0.6) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } },
+        { { W_(0.6) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } } },
+      1, 0.0, 0.0, 0.0, 14, 0.26,
+      { 0xEE, 0xEC, 0xE4 }, { 0x4A, 0x4C, 0x4E }, 0, 1, 1, { 0xB8, 0x34, 0x2A } },
+    /* 14 Hangar: 16 x 26 m, 7.5 m high, arched metal roof, a 10 m door at the front. */
+    { "hangar", 16.0, 26.0, 7.5, 1, ROOF_ARCH_Z, MAT_METAL, 0, 0.0,
+      { { 1, 3, 4, 4 }, { 0, 0, 0, 0 } },
+      { { { G_(0.5, 10.0, 6.2) }, { HW_(0.2), D_(0.5), HW_(0.8) }, { HW_(0.2), HW_(0.4), HW_(0.6), HW_(0.8) },
+          { HW_(0.2), HW_(0.4), HW_(0.6), HW_(0.8) } }, NOWALL_, NOWALL_ },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0x6C, 0x72, 0x5A }, { 0x5C, 0x60, 0x58 }, 0, 0, 0, { 0, 0, 0 } },
+    /* 15 Warehouse: 20 x 12 m, 6 m, two roller-door openings, metal walls, gable roof. */
+    { "warehouse", 20.0, 12.0, 6.0, 1, ROOF_GABLE_X, MAT_METAL, 0, 0.0,
+      { { 3, 3, 1, 1 }, { 0, 0, 0, 0 } },
+      { { { G_(0.22, 4.5, 4.4), D_(0.5), G_(0.78, 4.5, 4.4) }, { HW_(0.2), D_(0.5), HW_(0.8) }, { HW_(0.5) }, { HW_(0.5) } },
+        NOWALL_, NOWALL_ },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0x8A, 0x98, 0xA0 }, { 0x6A, 0x70, 0x74 }, 0, 0, 0, { 0, 0, 0 } },
+    /* 16 Factory hall: 36 x 18 m, two 5 m storeys, brick, loading bays, roof reached by the stairs (sawtooth roof props).
+     * The office (17) joins its right wall: a passage at f 0.333 on the ground storey. */
+    { "factory hall", 36.0, 18.0, 5.0, 2, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 6, 6, 2, 2 }, { 5, 5, 1, 0 }, { 0, 0, 0, 0 } },
+      { { { G_(0.22, 5.0, 4.4), FW_(0.36), D_(0.47), FW_(0.6), G_(0.76, 5.0, 4.4), FW_(0.92) },
+          { FW_(0.1), D_(0.25), FW_(0.4), FW_(0.6), D_(0.75), FW_(0.9) }, { FW_(0.3), FW_(0.7) }, { PS_(0.333), FW_(0.8) } },
+        { { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) }, { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) },
+          { FW_(0.5) }, { NONE_ } },
+        NOWALL_ },
+      1, -17.75, 1.4, 0.6, 18, 0.3,
+      { 0x8A, 0x5C, 0x46 }, { 0x5A, 0x5A, 0x56 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 17 Factory office: 12 x 10 m, three storeys, joined to the hall (passage on its left wall). */
+    { "factory office", 12.0, 10.0, 3.5, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 2, 2, 1, 1 }, { 3, 2, 0, 2 }, { 3, 2, 0, 2 } },
+      { { { W_(0.3), D_(0.75) }, { W_(0.3), W_(0.7) }, { PS_(0.4) }, { W_(0.5) } },
+        { { W_(0.2), W_(0.5), W_(0.8) }, { W_(0.3), W_(0.7) }, { NONE_ }, { W_(0.3), W_(0.7) } },
+        { { W_(0.2), W_(0.5), W_(0.8) }, { W_(0.3), W_(0.7) }, { NONE_ }, { W_(0.3), W_(0.7) } } },
+      1, 0.0, 0.0, 0.0, 13, 0.27,
+      { 0xB4, 0xB0, 0xA6 }, { 0x56, 0x58, 0x58 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 18 Command tower: 14 x 14 m, three storeys, helipad on the roof; joined to the hall (19) on its left wall. */
+    { "command tower", 14.0, 14.0, 3.6, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 5, 3, 1, 2 }, { 5, 3, 1, 2 }, { 5, 3, 2, 2 } },
+      { { { B_(0.15), B_(0.32), D_(0.5), B_(0.68), B_(0.85) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
+        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
+        { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { B_(0.3), B_(0.7) }, { B_(0.3), B_(0.7) } } },
+      1, 4.35, 1.2, 0.6, 14, 0.27,
+      { 0x96, 0x99, 0x95 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 19 Command hall: 30 x 16 m, two storeys, sawtooth roof bays (props); the tower joins its right wall. */
+    { "command hall", 30.0, 16.0, 3.6, 2, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
+      { { 7, 5, 2, 1 }, { 7, 4, 2, 1 }, { 0, 0, 0, 0 } },
+      { { { B_(0.1), D_(0.22), B_(0.36), G_(0.5, 3.0, 3.0), B_(0.64), D_(0.78), B_(0.9) },
+          { B_(0.12), B_(0.31), D_(0.5), B_(0.69), B_(0.88) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
+        { { B_(0.07), B_(0.21), B_(0.36), B_(0.5), B_(0.64), B_(0.79), B_(0.93) },
+          { B_(0.15), B_(0.38), B_(0.62), B_(0.85) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
+        NOWALL_ },
+      1, -14.75, 1.2, 0.6, 14, 0.27,
+      { 0xA6, 0xA7, 0xA1 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
+    /* 20 Barracks: 22 x 8 m, one storey, long row of windows, green roof. */
+    { "barracks", 22.0, 8.0, 3.2, 1, ROOF_GABLE_X, MAT_CONCRETE, 0, 0.0,
+      { { 7, 6, 1, 1 }, { 0, 0, 0, 0 } },
+      { { { W_(0.1), D_(0.22), W_(0.36), W_(0.5), W_(0.64), D_(0.78), W_(0.9) },
+          { W_(0.1), W_(0.26), W_(0.42), W_(0.58), W_(0.74), W_(0.9) }, { D_(0.5) }, { W_(0.5) } },
+        NOWALL_, NOWALL_ },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0x8C, 0x8F, 0x76 }, { 0x4C, 0x58, 0x42 }, 1, 0, 0, { 0, 0, 0 } },
+    /* 21 Guard post: 4 x 4 m, wide windows on three sides. */
+    { "guard post", 4.0, 4.0, 3.0, 1, ROOF_FLAT, MAT_CONCRETE, 0, 0.0,
+      { { 1, 1, 1, 1 }, { 0, 0, 0, 0 } },
+      { { { GW_(0.5) }, { D_(0.5) }, { GW_(0.5) }, { GW_(0.5) } }, NOWALL_, NOWALL_ },
+      0, 0.0, 0.0, 0.0, 0, 0.0,
+      { 0xD6, 0xD2, 0xC4 }, { 0x4E, 0x50, 0x52 }, 0, 1, 0, { 0, 0, 0 } },
 };
 
 /* Town mix: cottage, family, two-storey, flat block, barn, shed (cumulative). */
 static const double k_town_mix[MAP_HOUSE_TYPES] = { 0.22, 0.44, 0.64, 0.78, 0.86, 1.00, 1.00, 1.00, 1.00, 1.00,
-                                                    1.00, 1.00, 1.00, 1.00, 1.00, 1.00 };   /* no bunkers or landmarks in towns */
+                                                    1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00,
+                                                    1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00,
+                                                    1.00, 1.00 };   /* no bunkers or landmarks in towns */
 
 static const double k_wall_rgb[5][4][3] = {     /* [material][style] */
     { { 0xB7, 0xAE, 0x98 }, { 0xCB, 0xC4, 0xB2 }, { 0xC2, 0xAC, 0x7E }, { 0xA9, 0xAD, 0xA7 } },   /* plaster */
@@ -279,6 +361,14 @@ static void set_waypoint(House *h)
 }
 
 static void compound_walls(Map *m, const Site *st);
+/* Compound perimeter: the design rectangle, or the square of half side COMP_WALL_HALF round the site. */
+static void comp_rect(const Map *m, const Site *st, double *cx, double *cz, double *hx, double *hz)
+{
+    if (m->wall_rect[2] > m->wall_rect[0]) {
+        *cx = 0.5 * (m->wall_rect[0] + m->wall_rect[2]); *cz = 0.5 * (m->wall_rect[1] + m->wall_rect[3]);
+        *hx = 0.5 * (m->wall_rect[2] - m->wall_rect[0]); *hz = 0.5 * (m->wall_rect[3] - m->wall_rect[1]);
+    } else { *cx = st->x; *cz = st->z; *hx = *hz = COMP_WALL_HALF; }
+}
 static void init_house(House *h, int type, int site, double x, double z, int rot, double y, double ustyle);
 
 /* Accepts the building if it fits the pad and clears others and the roads. */
@@ -289,7 +379,9 @@ static int try_add(Map *m, House *h, const Site *st, double pad_margin)
     house_half(h, 1, &hx, &hz);
     const double cx = fabs(h->x - st->x) + hx, cz = fabs(h->z - st->z) + hz;
     if (st->type == MAP_SITE_COMPOUND) {                     /* inside the perimeter walls */
-        if (cx > COMP_WALL_HALF - pad_margin || cz > COMP_WALL_HALF - pad_margin) return 0;
+        double ccx, ccz, chx, chz;
+        comp_rect(m, st, &ccx, &ccz, &chx, &chz);
+        if (fabs(h->x - ccx) + hx > chx - pad_margin || fabs(h->z - ccz) + hz > chz - pad_margin) return 0;
     } else if (cx * cx + cz * cz > (st->r - pad_margin) * (st->r - pad_margin)) {
         return 0;
     }
@@ -402,13 +494,16 @@ void settlements_place_more(Map *m)
             }
         } else if (st->type == MAP_SITE_COMPOUND) {
             compound_walls(m, st);
+            double ccx, ccz, chx, chz;
+            comp_rect(m, st, &ccx, &ccz, &chx, &chz);
             /* Packed-earth yard inside the walls (dirt tint; also keeps trees out). */
-            for (int zi = (int)((st->z - COMP_WALL_HALF) / HM_STEP_M); zi <= (int)((st->z + COMP_WALL_HALF) / HM_STEP_M); ++zi)
-                for (int xi = (int)((st->x - COMP_WALL_HALF) / HM_STEP_M); xi <= (int)((st->x + COMP_WALL_HALF) / HM_STEP_M); ++xi) {
+            for (int zi = (int)((ccz - chz) / HM_STEP_M); zi <= (int)((ccz + chz) / HM_STEP_M); ++zi)
+                for (int xi = (int)((ccx - chx) / HM_STEP_M); xi <= (int)((ccx + chx) / HM_STEP_M); ++xi) {
                     if (xi < 0 || zi < 0 || xi >= HM_N || zi >= HM_N) continue;
                     uint8_t *rm = &m->roadmask[zi * HM_N + xi];
                     if (*rm < 190) *rm = 190;
                 }
+            if (m->wall_rect[2] > m->wall_rect[0]) continue;       /* design: buildings are placed by hand */
             /* Bunkers on 8 slots around the yard (shuffled), doors to the centre; towers on a diagonal. */
             static const double slot[8][2] = { { -22, -22 }, { 0, -24 }, { 22, -22 }, { -24, 0 },
                                                { 24, 0 }, { -22, 22 }, { 0, 24 }, { 22, 22 } };
@@ -478,18 +573,19 @@ static void compound_walls(Map *m, const Site *st)
 {
     double gate_u[4][8];                                       /* per side: gate centres along the side */
     int ngate[4] = { 0, 0, 0, 0 };                             /* sides: 0 -z, 1 +x, 2 +z, 3 -x */
-    const double H = COMP_WALL_HALF;
+    double CX, CZ, HX, HZ;
+    comp_rect(m, st, &CX, &CZ, &HX, &HZ);
     for (int r = 0; r < m->nroads; ++r) {
         const Road *rd = &m->roads[r];
         for (int k = 0; k + 1 < rd->n; ++k) {
-            const double ax = rd->x[k] - st->x, az = rd->z[k] - st->z, bx = rd->x[k + 1] - st->x, bz = rd->z[k + 1] - st->z;
-            const int ain = fabs(ax) < H && fabs(az) < H, bin = fabs(bx) < H && fabs(bz) < H;
+            const double ax = rd->x[k] - CX, az = rd->z[k] - CZ, bx = rd->x[k + 1] - CX, bz = rd->z[k + 1] - CZ;
+            const int ain = fabs(ax) < HX && fabs(az) < HZ, bin = fabs(bx) < HX && fabs(bz) < HZ;
             if (ain == bin) continue;
             const double ox = ain ? bx : ax, oz = ain ? bz : az;       /* the outside point */
             int side;
-            double u;
-            if (fabs(ox) >= fabs(oz)) { side = ox > 0 ? 1 : 3; u = (az + bz) * 0.5; }
-            else                      { side = oz > 0 ? 2 : 0; u = (ax + bx) * 0.5; }
+            double u, H;
+            if (fabs(ox) - HX >= fabs(oz) - HZ) { side = ox > 0 ? 1 : 3; u = (az + bz) * 0.5; H = HZ; }
+            else                                { side = oz > 0 ? 2 : 0; u = (ax + bx) * 0.5; H = HX; }
             if (u < -H + COMP_GATE_W) u = -H + COMP_GATE_W;
             if (u > H - COMP_GATE_W) u = H - COMP_GATE_W;
             int dup = 0;
@@ -512,6 +608,7 @@ static void compound_walls(Map *m, const Site *st)
         for (int a = 0; a < ngate[sd]; ++a)
             for (int b = a + 1; b < ngate[sd]; ++b)
                 if (gate_u[sd][b] < gate_u[sd][a]) { const double t = gate_u[sd][a]; gate_u[sd][a] = gate_u[sd][b]; gate_u[sd][b] = t; }
+        const double H = (sd & 1) ? HZ : HX, N = (sd & 1) ? HX : HZ;      /* along the side / out to the side */
         double cur = -H - COMP_WALL_T * 0.5;
         for (int g = 0; g <= ngate[sd]; ++g) {
             const double end = g < ngate[sd] ? gate_u[sd][g] - COMP_GATE_W * 0.5 : H + COMP_WALL_T * 0.5;
@@ -521,10 +618,10 @@ static void compound_walls(Map *m, const Site *st)
                 double *w = m->walls[m->nwalls++];
                 const double t = COMP_WALL_T * 0.5;
                 switch (sd) {
-                case 0:  w[0] = st->x + u0; w[2] = st->x + u1; w[1] = st->z - H - t; w[3] = st->z - H + t; break;
-                case 2:  w[0] = st->x + u0; w[2] = st->x + u1; w[1] = st->z + H - t; w[3] = st->z + H + t; break;
-                case 1:  w[1] = st->z + u0; w[3] = st->z + u1; w[0] = st->x + H - t; w[2] = st->x + H + t; break;
-                default: w[1] = st->z + u0; w[3] = st->z + u1; w[0] = st->x - H - t; w[2] = st->x - H + t; break;
+                case 0:  w[0] = CX + u0; w[2] = CX + u1; w[1] = CZ - N - t; w[3] = CZ - N + t; break;
+                case 2:  w[0] = CX + u0; w[2] = CX + u1; w[1] = CZ + N - t; w[3] = CZ + N + t; break;
+                case 1:  w[1] = CZ + u0; w[3] = CZ + u1; w[0] = CX + N - t; w[2] = CX + N + t; break;
+                default: w[1] = CZ + u0; w[3] = CZ + u1; w[0] = CX - N - t; w[2] = CX - N + t; break;
                 }
                 u0 = u1;
             }
@@ -966,6 +1063,33 @@ static void emit_roof(HEmit *e, const BType *bt, int lod, const double wall_c[3]
         }
         return;
     }
+    if (bt->roof == ROOF_ARCH_Z) {                        /* barrel roof along z: a half ellipse across x */
+        const int na = lod == 0 ? 8 : 4;
+        const double R = ARCH_RISE * W, ov = 0.3, z0 = -D / 2 - ov, z1 = D / 2 + ov;
+        for (int i = 0; i < na; ++i) {
+            const double a0 = 3.14159265358979 * i / na, a1 = 3.14159265358979 * (i + 1) / na;
+            const double x0 = -(W / 2 + ov) * cos(a0), y0 = TOP - ov * 0.5 + (R + ov * 0.5) * sin(a0);
+            const double x1 = -(W / 2 + ov) * cos(a1), y1 = TOP - ov * 0.5 + (R + ov * 0.5) * sin(a1);
+            double nx = -(y1 - y0), ny = x1 - x0;
+            const double nl = sqrt(nx * nx + ny * ny);
+            nx /= nl; ny /= nl;
+            const double top[4][3] = { { x0, y0, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x0, y0, z1 } };
+            quad(e, top, nx, ny, 0, roof_c, 0, 50);
+            if (lod == 0) {
+                double un[4][3];
+                memcpy(un, top, sizeof un);
+                for (int k = 0; k < 4; ++k) un[k][1] -= 0.08;
+                quad(e, un, -nx, -ny, 0, wood_c, 1, 40);
+            }
+            for (int side = -1; side <= 1; side += 2) {     /* end walls: a fan under the arch */
+                const double z = side * D / 2, xa = -(W / 2) * cos(a0), ya = TOP + R * sin(a0);
+                const double xb = -(W / 2) * cos(a1), yb = TOP + R * sin(a1);
+                const double g[4][3] = { { 0, TOP, z }, { xa, ya, z }, { xb, yb, z }, { 0, 0, 0 } };
+                poly(e, g, 3, 0, 0, side, wall_c, 0, det);
+            }
+        }
+        return;
+    }
     const int along_x = bt->roof == ROOF_GABLE_X;         /* ridge along local x: eaves front/back */
     const double span = along_x ? D : W, len = along_x ? W : D;
     const double rise = HOUSE_RISE * span * 0.5, slope = rise / (span * 0.5);
@@ -1009,8 +1133,24 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
     static const double inner_c[3] = { 0xB0, 0xA8, 0x96 }, wood[3] = { 0x6B, 0x4E, 0x32 }, voidc[3] = { 0x2B, 0x2B, 0x28 };
     static const double floor_c[3] = { 0x74, 0x58, 0x3C };
     const BType *bt = &k_btypes[h->type];
-    const double *wall_c = k_wall_rgb[bt->mat][h->wall_style], *roof_c = k_roof_rgb[h->roof_style];
+    const int own_wall = bt->wall_rgb[0] + bt->wall_rgb[1] + bt->wall_rgb[2] > 0.0;
+    const int own_roof = bt->roof_rgb[0] + bt->roof_rgb[1] + bt->roof_rgb[2] > 0.0;
+    const double *wall_c = own_wall ? bt->wall_rgb : k_wall_rgb[bt->mat][h->wall_style];
+    const double *roof_c = own_roof ? bt->roof_rgb : k_roof_rgb[h->roof_style];
     const double *in_c = bt->mat == MAT_WOOD ? wall_c : inner_c;
+    /* Per-storey facade colour: darker base storey, lighthouse stripes; trim bands lighter or darker than the wall. */
+    double storey_c[3][3], trim_c[3];
+    for (int s = 0; s < 3; ++s)
+        for (int c = 0; c < 3; ++c) {
+            double v = wall_c[c];
+            if (bt->stripe && (s & 1)) v = bt->stripe_rgb[c];
+            if (bt->two_tone && s == 0) v *= 0.78;
+            storey_c[s][c] = v;
+        }
+    {
+        const double lum = 0.30 * wall_c[0] + 0.59 * wall_c[1] + 0.11 * wall_c[2];
+        for (int c = 0; c < 3; ++c) { const double v = wall_c[c] * (lum > 150.0 ? 0.72 : 1.28); trim_c[c] = v > 245.0 ? 245.0 : v; }
+    }
     const uint8_t det = bt->mat == MAT_METAL ? 30 : (bt->mat == MAT_WOOD ? 60 : (bt->mat == MAT_CONCRETE ? 80 : 70));
     HEmit e = { vb, ib, v0, 0, ox, oz, ymin, ymax, h, 1.0 };
     {
@@ -1027,7 +1167,22 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             for (int k = 0; k < 4; ++k) {
                 WallSpec w;
                 wall_spec(h, s, k, &w);
-                emit_wall(&e, &w, wall_c, in_c, det);
+                emit_wall(&e, &w, storey_c[s], in_c, det);
+            }
+        if (bt->trim)                                                           /* slab trim bands */
+            for (int s = 1; s <= bt->storeys; ++s) {
+                const double yb = s * H - 0.14, yt = s * H + 0.1, o = 0.09;
+                for (int k = 0; k < 4; ++k) {
+                    WallSpec w;
+                    wall_spec(h, 0, k, &w);
+                    double p[4][3];
+                    wall_pt(&w, -o, yb, -o, p[0]); wall_pt(&w, w.len + o, yb, -o, p[1]);
+                    wall_pt(&w, w.len + o, yt, -o, p[2]); wall_pt(&w, -o, yt, -o, p[3]);
+                    quad(&e, p, w.nx, 0, w.nz, trim_c, 0, det);
+                    wall_pt(&w, -o, yt, -o, p[0]); wall_pt(&w, w.len + o, yt, -o, p[1]);
+                    wall_pt(&w, w.len + o, yt, 0.0, p[2]); wall_pt(&w, -o, yt, 0.0, p[3]);
+                    quad(&e, p, 0, 1, 0, trim_c, 0, det);
+                }
             }
         WallSpec pw;
         if (partition_spec(h, &pw)) emit_wall(&e, &pw, wall_c, in_c, det);
@@ -1071,7 +1226,12 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
         for (int k = 0; k < 4; ++k) {                    /* closed box + dark openings */
             WallSpec w;
             wall_spec(h, 0, k, &w);
-            wall_rect(&e, &w, 0.0, w.len, -HOUSE_SINK, TOP, 0.0, 0, wall_c, det);
+            if (bt->two_tone || bt->stripe) {
+                for (int s = 0; s < bt->storeys; ++s)
+                    wall_rect(&e, &w, 0.0, w.len, s == 0 ? -HOUSE_SINK : s * H, (s + 1) * H, 0.0, 0, storey_c[s], det);
+            } else {
+                wall_rect(&e, &w, 0.0, w.len, -HOUSE_SINK, TOP, 0.0, 0, wall_c, det);
+            }
             for (int s = 0; s < bt->storeys; ++s) {
                 WallSpec ws;
                 wall_spec(h, s, k, &ws);
@@ -1229,6 +1389,11 @@ void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors)
                 local_box(coll, h, -W / 2, -D / 2, -W / 2 + t, D / 2, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
                 local_box(coll, h, W / 2 - t, -D / 2, W / 2, D / 2, TOP, pt, MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
             }
+        } else if (bt->roof == ROOF_ARCH_Z) {
+            const double R = ARCH_RISE * W, lw = W / 2 + 0.3, ld = D / 2 + 0.3;
+            local_box(coll, h, -lw, -ld, lw, ld, TOP, TOP + R * 0.5, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+            local_box(coll, h, -lw * 0.87, -ld, lw * 0.87, ld, TOP + R * 0.5, TOP + R * 0.87, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
+            local_box(coll, h, -lw * 0.5, -ld, lw * 0.5, ld, TOP + R * 0.87, TOP + R, MAP_COLL_SHOT | MAP_COLL_CAMERA, (uint16_t)hi);
         } else {
             const int along_x = bt->roof == ROOF_GABLE_X;
             const double span = along_x ? D : W, rise = HOUSE_RISE * span * 0.5;

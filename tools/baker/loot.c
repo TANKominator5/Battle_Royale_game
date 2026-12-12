@@ -84,7 +84,10 @@ static int pick_category(uint64_t *rs)
     return MAP_LOOT_CAT_AMMO;
 }
 
-static const int k_house_tier[MAP_HOUSE_TYPES] = { 1, 1, 2, 2, 1, 1, 3, 3, 2, 1, 2, 2, 2, 2, 2, 2 };
+/* 13 lighthouse, 14 hangar, 15 warehouse, 16 factory hall, 17 factory office, 18 command tower,
+ * 19 command hall, 20 barracks, 21 guard post (milestone 2 landmarks). */
+static const int k_house_tier[MAP_HOUSE_TYPES] = { 1, 1, 2, 2, 1, 1, 3, 3, 2, 1, 2, 2, 2,
+                                                   2, 3, 2, 2, 2, 3, 3, 3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 
 int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int cap, MapStats *st)
 {
@@ -143,8 +146,11 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
         const Site *s = &m->sites[si];
         if (s->type != MAP_SITE_COMPOUND) continue;
         for (int k = 0, got = 0; k < 80 && got < YARD_POINTS && n < cap; ++k) {
-            const double x = s->x + (rng_unit(&rs) * 2.0 - 1.0) * (COMP_WALL_HALF - 3.0);
-            const double z = s->z + (rng_unit(&rs) * 2.0 - 1.0) * (COMP_WALL_HALF - 3.0);
+            const int rect = m->wall_rect[2] > m->wall_rect[0];
+            const double ccx = rect ? 0.5 * (m->wall_rect[0] + m->wall_rect[2]) : s->x, ccz = rect ? 0.5 * (m->wall_rect[1] + m->wall_rect[3]) : s->z;
+            const double chx = rect ? 0.5 * (m->wall_rect[2] - m->wall_rect[0]) : COMP_WALL_HALF, chz = rect ? 0.5 * (m->wall_rect[3] - m->wall_rect[1]) : COMP_WALL_HALF;
+            const double x = ccx + (rng_unit(&rs) * 2.0 - 1.0) * (chx - 3.0);
+            const double z = ccz + (rng_unit(&rs) * 2.0 - 1.0) * (chz - 3.0);
             const double y = hm_bilinear(m, x, z);
             if (!clear_at(x, y, z) || !far_from(pts, n, x, y, z, 5.0)) continue;
             LootPt *p = &pts[n++];

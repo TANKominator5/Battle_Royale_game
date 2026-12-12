@@ -71,7 +71,9 @@ void log_long(const char *prefix, const char *text) { printf("%s %s\n", prefix, 
 static World s_world;
 static GameState s_game;
 static const char *k_type[MAP_HOUSE_TYPES] = { "cottage", "family", "two-storey", "flat", "barn", "shed", "bunker", "tower",
-                                               "lodge", "cabin", "hotel", "wingL", "wingR", "t13", "t14", "t15" };
+                                               "lodge", "cabin", "hotel", "wingL", "wingR", "lighthse", "hangar", "warehse",
+                                               "factory", "office", "cmdtower", "cmdhall", "barracks", "guard", "t22", "t23",
+                                               "t24", "t25", "t26", "t27", "t28", "t29", "t30", "t31" };
 
 static float ground_at(const World *w, float x, float y, float z)
 {
@@ -733,6 +735,10 @@ int main(int argc, char **argv)
     game_reset(&s_game);
     s_world.coll_off = s_game.coll_off;
     s_world.door_angle = s_game.door_angle;
+    if (getenv("VT_OPEN_DOORS")) {                        /* walk tests: every door swung open */
+        for (int i = 0; i < s_world.ndoors; ++i) s_game.door_open[i] = 1;
+        for (int k = 0; k < 120; ++k) doors_step(&s_game, &s_world, 1.0f / 60.0f);
+    }
     if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
     if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
     if (!strcmp(mode, "path") && argc > 6) {             /* path X Z  YAW SECS  YAW SECS ...: chained walk, end state per leg */

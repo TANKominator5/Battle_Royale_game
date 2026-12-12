@@ -43,7 +43,11 @@ static struct {
     int      nfoot;
     double   foot[8][4];
     int      nhouse;
-    struct { int site, type, rot; double x, z; } house[160];
+    struct { int site, type, rot; double x, z, lift; } house[160];
+    int      npre;                       /* landmark prefabs (milestone 2): keyword index + arguments */
+    struct { int kind, n; double v[12]; } pre[768];
+    int      has_walls;
+    double   walls[4];
     int      npool, nlounger, numbrella, npier;
     double   pool[8][4], lounger[32][3], umbrella[32][5], pier[8][4];
     int      nterrace, nbox, nfountain, nlamp, nflag, ncourt, ngazebo, nportico;
@@ -51,6 +55,18 @@ static struct {
     int      portico[8];
     int      house_index[160];          /* layout building k -> m->houses index (-1 skipped) */
 } D;
+
+/* Landmark prefab keywords and their argument counts (min, max). */
+enum { PF_PLINTH, PF_CYL, PF_TANK, PF_SILO, PF_CHIMNEY, PF_HELIPAD, PF_ROOFPAD, PF_SAWTOOTH, PF_LANTERN, PF_MAST,
+       PF_EXCAVATOR, PF_TRUCK, PF_CRANE, PF_CONTAINER, PF_CRATES, PF_SANDBAGS, PF_DRUMS, PF_BOAT, PF_BARRIER,
+       PF_RUIN, PF_RUINTOWER, PF_GRAVEL, PF_CONVEYOR, PF_QUAY, PF_PIPES, PF_COUNT };
+static const struct { const char *name; int lo, hi; } k_pre[PF_COUNT] = {
+    { "plinth", 5, 5 }, { "cyl", 10, 11 }, { "tank", 4, 4 }, { "silo", 4, 4 }, { "chimney", 4, 4 }, { "helipad", 3, 3 },
+    { "roofpad", 4, 4 }, { "sawtooth", 7, 7 }, { "lantern", 1, 1 }, { "mast", 4, 4 }, { "excavator", 3, 3 },
+    { "truck", 6, 6 }, { "crane", 3, 3 }, { "container", 6, 7 }, { "crates", 3, 3 }, { "sandbags", 4, 4 },
+    { "drums", 3, 3 }, { "boat", 7, 7 }, { "barrier", 4, 4 }, { "ruin", 6, 6 }, { "ruintower", 4, 4 },
+    { "gravel", 4, 4 }, { "conveyor", 5, 5 }, { "quay", 4, 4 }, { "pipes", 5, 5 },
+};
 
 /* ---- Parsing ------------------------------------------------------------------- */
 
@@ -153,13 +169,16 @@ int design_load(const char *path)
             }
         } else if (!strcmp(k, "footbridge") && nt == 5 && D.nfoot < 8) {
             if (nums(tok, nt, 1, D.foot[D.nfoot], 4) != 4) bad = 1; else ++D.nfoot;
-        } else if (!strcmp(k, "house") && nt == 6 && D.nhouse < 160) {
-            if (nums(tok, nt, 1, v, 5) != 5) bad = 1;
+        } else if (!strcmp(k, "house") && (nt == 6 || nt == 7) && D.nhouse < 160) {
+            if (nums(tok, nt, 1, v, 6) != nt - 1) bad = 1;
             else {
                 D.house[D.nhouse].site = (int)v[0]; D.house[D.nhouse].type = (int)v[1];
                 D.house[D.nhouse].x = v[2]; D.house[D.nhouse].z = v[3]; D.house[D.nhouse].rot = (int)v[4] & 3;
+                D.house[D.nhouse].lift = nt == 7 ? v[5] : 0.0;
                 ++D.nhouse;
             }
+        } else if (!strcmp(k, "walls") && nt == 5) {
+            if (nums(tok, nt, 1, D.walls, 4) != 4) bad = 1; else D.has_walls = 1;
         } else if (!strcmp(k, "pool") && nt == 5 && D.npool < 8) {
             if (nums(tok, nt, 1, D.pool[D.npool], 4) != 4) bad = 1; else ++D.npool;
         } else if (!strcmp(k, "lounger") && nt == 4 && D.nlounger < 32) {
@@ -184,7 +203,13 @@ int design_load(const char *path)
             if (nums(tok, nt, 1, D.gazebo[D.ngazebo], 3) != 3) bad = 1; else ++D.ngazebo;
         } else if (!strcmp(k, "portico") && nt == 2 && D.nportico < 8) {
             if (nums(tok, nt, 1, v, 1) != 1) bad = 1; else D.portico[D.nportico++] = (int)v[0];
-        } else bad = 1;
+        } else {
+            int pf = -1;
+            for (int q = 0; q < PF_COUNT; ++q) if (!strcmp(k, k_pre[q].name)) pf = q;
+            if (pf < 0 || nt - 1 < k_pre[pf].lo || nt - 1 > k_pre[pf].hi || D.npre >= 768) bad = 1;
+            else if (nums(tok, nt, 1, D.pre[D.npre].v, 12) != nt - 1) bad = 1;
+            else { D.pre[D.npre].kind = pf; D.pre[D.npre].n = nt - 1; ++D.npre; }
+        }
         if (bad) { fprintf(stderr, "design: %s line %d: cannot read '%s'\n", path, ln, k); fclose(f); return 1; }
     }
     fclose(f);
@@ -351,10 +376,46 @@ static Deco *deco(Map *m, double x0, double z0, double x1, double z1, double y0,
 {
     if (m->ndecos >= MAX_DECOS) return NULL;
     Deco *d = &m->decos[m->ndecos++];
+    memset(d, 0, sizeof *d);
     d->x0 = x0; d->z0 = z0; d->x1 = x1; d->z1 = z1; d->y0 = y0; d->y1 = y1;
     d->rgb[0] = r; d->rgb[1] = g; d->rgb[2] = b;
     d->flags = flags; d->small = (uint8_t)small;
     return d;
+}
+
+/* Vertical frustum deco (n sides; r1 = 0 makes a cone). */
+static Deco *cyl(Map *m, double x, double z, double r0, double r1, double y0, double y1, double r, double g, double b,
+                 uint8_t flags, int small, int n)
+{
+    Deco *d = deco(m, x, z, x, z, y0, y1, r, g, b, flags, small);
+    if (d) { d->shape = DECO_CYL; d->r0 = r0; d->r1 = r1; d->nseg = (uint8_t)n; }
+    return d;
+}
+
+/* Box in a local frame at (cx, cz) turned by rot degrees (local +x towards world +z): an axis-aligned deco when the
+ * turn is a multiple of 90 degrees, else an oriented box (its collider is the bounding box). */
+static Deco *lbox(Map *m, double cx, double cz, double rot, double lx0, double lz0, double lx1, double lz1,
+                  double y0, double y1, double r, double g, double b, uint8_t flags, int small)
+{
+    const double a = rot * 3.14159265358979 / 180.0, c = cos(a), s = sin(a);
+    const double lcx = 0.5 * (lx0 + lx1), lcz = 0.5 * (lz0 + lz1), hx = 0.5 * (lx1 - lx0), hz = 0.5 * (lz1 - lz0);
+    const double wx = cx + lcx * c - lcz * s, wz = cz + lcx * s + lcz * c;
+    if (fabs(s) < 1e-6 || fabs(c) < 1e-6) {
+        const double ex = fabs(c) > 0.5 ? hx : hz, ez = fabs(c) > 0.5 ? hz : hx;
+        return deco(m, wx - ex, wz - ez, wx + ex, wz + ez, y0, y1, r, g, b, flags, small);
+    }
+    Deco *d = deco(m, wx - hx * c, wz - hx * s, wx + hx * c, wz + hx * s, y0, y1, r, g, b, flags, small);
+    if (d) { d->shape = DECO_OBOX; d->r0 = hz; }
+    return d;
+}
+
+/* Deterministic hash in 0..1 for procedural props (ruins). */
+static double hash01(double x, double z, int k)
+{
+    uint64_t h = (uint64_t)(int64_t)(x * 16.0) * 0x9E3779B97F4A7C15ull ^ (uint64_t)(int64_t)(z * 16.0) * 0xC2B2AE3D27D4EB4Full
+                 ^ (uint64_t)(k + 1) * 0x165667B19E3779F9ull;
+    h ^= h >> 31; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 29;
+    return (double)(h >> 11) / 9007199254740992.0;
 }
 
 /* Lowest and highest ground over a rectangle (corners + centre). */
@@ -400,6 +461,8 @@ static void house_rect(const House *h, double lx0, double lz0, double lx1, doubl
     out[0] = ax < bx ? ax : bx; out[2] = ax < bx ? bx : ax;
     out[1] = az < bz ? az : bz; out[3] = az < bz ? bz : az;
 }
+
+static void landmarks(Map *m);
 
 static void props(Map *m)
 {
@@ -530,6 +593,338 @@ static void props(Map *m)
         tx /= l; tz /= l;
         for (int q = 0; q < 60 && h_bilinear(m, b->x0, b->z0) < b->y - 0.12; ++q) { b->x0 += tx * 0.5; b->z0 += tz * 0.5; }
     }
+    landmarks(m);
+}
+
+/* ---- Landmarks (milestone 2): prefabs listed in the layout ---------------------------------- */
+
+#define SOLID_  (MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA)
+#define FLOOR_  (MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_FLOOR)
+#define RGB_(c) (double)((c) >> 16 & 255), (double)((c) >> 8 & 255), (double)((c) & 255)
+
+static const House *layout_house(const Map *m, double li)
+{
+    const int k = (int)li;
+    if (k < 0 || k >= D.nhouse || D.house_index[k] < 0) return NULL;
+    return &m->houses[D.house_index[k]];
+}
+static double house_top(const House *h) { return k_btypes[h->type].h * k_btypes[h->type].storeys; }
+
+/* Helipad graphics centred at (x, z) on a surface at y (no colliders: under a step high). */
+static void helipad_at(Map *m, double x, double z, double r, double y)
+{
+    cyl(m, x, z, r, r, y - 0.25, y + 0.06, RGB_(0x4E504E), 0, 0, 8);
+    cyl(m, x, z, r * 0.84, r * 0.84, y + 0.06, y + 0.08, RGB_(0xE6DEB8), 0, 0, 8);
+    cyl(m, x, z, r * 0.76, r * 0.76, y + 0.08, y + 0.10, RGB_(0x4E504E), 0, 0, 8);
+    const double hh = r * 0.42, hw = r * 0.3, t = r * 0.09;
+    deco(m, x - hw - t, z - hh, x - hw + t, z + hh, y + 0.10, y + 0.12, RGB_(0xF0F0EA), 0, 1);
+    deco(m, x + hw - t, z - hh, x + hw + t, z + hh, y + 0.10, y + 0.12, RGB_(0xF0F0EA), 0, 1);
+    deco(m, x - hw, z - t, x + hw, z + t, y + 0.10, y + 0.12, RGB_(0xF0F0EA), 0, 1);
+    for (int q = 0; q < 4; ++q) {
+        const double px = x + ((q & 1) ? r * 0.72 : -r * 0.72), pz = z + ((q & 2) ? r * 0.72 : -r * 0.72);
+        deco(m, px - 0.15, pz - 0.15, px + 0.15, pz + 0.15, y + 0.06, y + 0.3, RGB_(0xF0A030), 0, 1);
+    }
+}
+
+static void landmarks(Map *m)
+{
+    for (int k = 0; k < D.npre; ++k) {
+        const double *v = D.pre[k].v;
+        switch (D.pre[k].kind) {
+        case PF_PLINTH: {                    /* X0 Z0 X1 Z1 HOUSE#: two concrete steps up to that building's floor */
+            const House *h = layout_house(m, v[4]);
+            if (!h) break;
+            double lo, hi;
+            ground_span(m, v[0] - 1.0, v[1] - 1.0, v[2] + 1.0, v[3] + 1.0, &lo, &hi);
+            const double y = h->y, mid = lo + 0.5 * (y - lo);
+            deco(m, v[0] - 1.0, v[1] - 1.0, v[2] + 1.0, v[3] + 1.0, lo - 0.4, mid, RGB_(0x8E8C86), FLOOR_, 0);
+            deco(m, v[0], v[1], v[2], v[3], lo - 0.4, y, RGB_(0xA4A29A), FLOOR_, 0);
+            break;
+        }
+        case PF_CYL: {                       /* X Z R0 R1 Y0 Y1 R G B SOLID [NSEG] */
+            const double g = h_bilinear(m, v[0], v[1]);
+            cyl(m, v[0], v[1], v[2], v[3], g + v[4], g + v[5], v[6], v[7], v[8], v[9] >= 1.0 ? SOLID_ : 0, 0,
+                D.pre[k].n > 10 ? (int)v[10] : 8);
+            break;
+        }
+        case PF_TANK: {                      /* X Z R H: storage tank */
+            const double x = v[0], z = v[1], r = v[2], H = v[3];
+            double lo, hi;
+            ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
+            const double b = hi + 0.3, top = b + H;
+            cyl(m, x, z, r + 0.5, r + 0.5, lo - 0.3, b, RGB_(0x9A9890), FLOOR_, 0, 12);
+            cyl(m, x, z, r, r, b, top, RGB_(0xDCDAD2), SOLID_, 0, 12 | 0x80);
+            cyl(m, x, z, r + 0.05, r + 0.05, b + H * 0.48, b + H * 0.56, RGB_(0x9AA0A4), 0, 1, 12 | 0x80);
+            cyl(m, x, z, r + 0.1, r * 0.22, top, top + r * 0.25, RGB_(0xC8C8C2), 0, 0, 12);
+            deco(m, x + r, z - 0.3, x + r + 0.12, z + 0.3, b, top + 0.2, RGB_(0x46484A), 0, 1);
+            deco(m, x - r - 1.6, z - 0.25, x - r + 0.2, z + 0.25, b + 0.3, b + 0.8, RGB_(0x6E7276), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+            break;
+        }
+        case PF_SILO: {                      /* X Z R H: farm silo */
+            const double x = v[0], z = v[1], r = v[2], H = v[3];
+            double lo, hi;
+            ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
+            const double b = hi + 0.2, top = b + H;
+            cyl(m, x, z, r + 0.3, r + 0.3, lo - 0.3, b, RGB_(0x9A9890), FLOOR_, 0, 10);
+            cyl(m, x, z, r, r, b, top, RGB_(0xB8BAB2), SOLID_, 0, 10 | 0x80);
+            cyl(m, x, z, r + 0.04, r + 0.04, b + H * 0.3, b + H * 0.33, RGB_(0x8E9088), 0, 1, 10 | 0x80);
+            cyl(m, x, z, r + 0.04, r + 0.04, b + H * 0.66, b + H * 0.69, RGB_(0x8E9088), 0, 1, 10 | 0x80);
+            cyl(m, x, z, r + 0.15, 0.35, top, top + r * 0.65, RGB_(0xA8AAA4), 0, 0, 10);
+            deco(m, x - 0.3, z - 0.3, x + 0.3, z + 0.3, top + r * 0.65, top + r * 0.65 + 0.5, RGB_(0x8A8C88), 0, 1);
+            deco(m, x + r, z - 0.25, x + r + 0.1, z + 0.25, b, top, RGB_(0x56585A), 0, 1);
+            break;
+        }
+        case PF_CHIMNEY: {                   /* X Z R H: brick stack with a white and a red band */
+            const double x = v[0], z = v[1], r = v[2], H = v[3];
+            const double g = h_bilinear(m, x, z) - 0.3, y1 = g + 0.84 * H, r1 = r * 0.76;
+            cyl(m, x, z, r, r1, g, y1, RGB_(0x8E4E3A), SOLID_, 0, 8 | 0x80);
+            cyl(m, x, z, r1, r1 * 0.97, y1, y1 + 0.07 * H, RGB_(0xE8E6E0), SOLID_, 0, 8 | 0x80);
+            cyl(m, x, z, r1 * 0.97, r1 * 0.95, y1 + 0.07 * H, g + H, RGB_(0xB8342A), SOLID_, 0, 8);
+            break;
+        }
+        case PF_HELIPAD: {                   /* X Z R */
+            double lo, hi;
+            ground_span(m, v[0] - v[2], v[1] - v[2], v[0] + v[2], v[1] + v[2], &lo, &hi);
+            helipad_at(m, v[0], v[1], v[2], hi);
+            break;
+        }
+        case PF_ROOFPAD: {                   /* HOUSE# LX LZ R: helipad on a flat roof */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double x, z;
+            house_to_world(h, v[1], v[2], &x, &z);
+            helipad_at(m, x, z, v[3], h->y + house_top(h) + 0.15 + 0.2);
+            break;
+        }
+        case PF_SAWTOOTH: {                  /* HOUSE# LX0 LZ0 LX1 LZ1 N H: roof bays (red, blue, grey) */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            static const unsigned col[3] = { 0xB04A3A, 0x4A6A9A, 0x9A9C98 };
+            const int n = (int)v[5];
+            const double y0 = h->y + house_top(h) + 0.15;
+            for (int i = 0; i < n; ++i) {
+                const double za = v[2] + (v[4] - v[2]) * i / n, zb = v[2] + (v[4] - v[2]) * (i + 1) / n;
+                double r[4];
+                house_rect(h, v[1], za, v[3], zb, r);
+                Deco *d = deco(m, r[0], r[1], r[2], r[3], y0, y0 + v[6], RGB_(col[i % 3]), SOLID_, 0);
+                if (d) { d->shape = DECO_WEDGE; d->nseg = (uint8_t)(h->rot & 3); }
+            }
+            break;
+        }
+        case PF_LANTERN: {                   /* HOUSE#: lighthouse gallery ledge, lantern room, red cap */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            const double top = h->y + house_top(h), rt = top + 0.15, ex = h->w * 0.5 + 0.8, ez = h->d * 0.5 + 0.8;
+            deco(m, h->x - ex, h->z - ez, h->x + ex, h->z + ez, top - 0.3, top - 0.05, RGB_(0x3E4042), 0, 0);
+            deco(m, h->x - ex, h->z - ez, h->x + ex, h->z - ez + 0.08, top - 0.05, top + 0.9, RGB_(0x3E4042), 0, 1);
+            deco(m, h->x - ex, h->z + ez - 0.08, h->x + ex, h->z + ez, top - 0.05, top + 0.9, RGB_(0x3E4042), 0, 1);
+            deco(m, h->x - ex, h->z - ez, h->x - ex + 0.08, h->z + ez, top - 0.05, top + 0.9, RGB_(0x3E4042), 0, 1);
+            deco(m, h->x + ex - 0.08, h->z - ez, h->x + ex, h->z + ez, top - 0.05, top + 0.9, RGB_(0x3E4042), 0, 1);
+            cyl(m, h->x + 0.6, h->z + 0.6, 1.4, 1.4, rt, rt + 0.7, RGB_(0x3A3C3E), SOLID_, 0, 8 | 0x80);
+            cyl(m, h->x + 0.6, h->z + 0.6, 1.25, 1.25, rt + 0.7, rt + 2.3, RGB_(0xFFF0B8), SOLID_, 0, 8 | 0x80);
+            cyl(m, h->x + 0.6, h->z + 0.6, 1.6, 0.15, rt + 2.3, rt + 3.5, RGB_(0xB8342A), SOLID_, 0, 8);
+            deco(m, h->x + 0.55, h->z + 0.55, h->x + 0.65, h->z + 0.65, rt + 3.5, rt + 4.3, RGB_(0x2E3032), 0, 1);
+            break;
+        }
+        case PF_MAST: {                      /* HOUSE# LX LZ H: radar mast on a roof */
+            const House *h = layout_house(m, v[0]);
+            if (!h) break;
+            double x, z;
+            house_to_world(h, v[1], v[2], &x, &z);
+            const double y = h->y + house_top(h) + 0.15, H = v[3];
+            deco(m, x - 0.2, z - 0.2, x + 0.2, z + 0.2, y, y + H, RGB_(0x5A5E62), SOLID_, 0);
+            deco(m, x - 1.8, z - 0.15, x + 1.8, z + 0.15, y + H, y + H + 0.5, RGB_(0xD8D8D2), 0, 0);
+            deco(m, x - 0.05, z - 0.05, x + 0.05, z + 0.05, y + H + 0.5, y + H + 2.5, RGB_(0x2E3032), 0, 1);
+            break;
+        }
+        case PF_EXCAVATOR: {                 /* X Z ROT */
+            const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
+            lbox(m, x, z, a, -2.3, -1.6, 2.3, -0.9, g - 0.1, g + 0.9, RGB_(0x2E3030), SOLID_, 0);
+            lbox(m, x, z, a, -2.3, 0.9, 2.3, 1.6, g - 0.1, g + 0.9, RGB_(0x2E3030), SOLID_, 0);
+            lbox(m, x, z, a, -1.6, -1.4, 1.4, 1.4, g + 0.9, g + 2.2, RGB_(0xE0B028), SOLID_, 0);
+            lbox(m, x, z, a, 0.2, -1.4, 1.5, -0.1, g + 2.2, g + 3.5, RGB_(0xE0B028), SOLID_, 0);
+            lbox(m, x, z, a, 0.25, -1.45, 1.45, -0.15, g + 2.6, g + 3.3, RGB_(0x303A44), 0, 1);
+            lbox(m, x, z, a, -2.0, -1.2, -1.6, 1.2, g + 1.0, g + 2.1, RGB_(0xB08A20), SOLID_, 1);
+            lbox(m, x, z, a, 1.4, -0.25, 2.6, 0.25, g + 2.2, g + 3.0, RGB_(0xE0B028), 0, 0);
+            lbox(m, x, z, a, 2.4, -0.25, 3.6, 0.25, g + 3.0, g + 3.8, RGB_(0xE0B028), 0, 0);
+            lbox(m, x, z, a, 3.4, -0.25, 4.6, 0.25, g + 3.8, g + 4.6, RGB_(0xE0B028), 0, 0);
+            lbox(m, x, z, a, 4.4, -0.2, 4.9, 0.2, g + 1.0, g + 4.6, RGB_(0xE0B028), 0, 1);
+            lbox(m, x, z, a, 4.2, -0.6, 5.3, 0.6, g + 0.1, g + 1.1, RGB_(0x3A3C3C), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+            break;
+        }
+        case PF_TRUCK: {                     /* X Z ROT R G B */
+            const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
+            lbox(m, x, z, a, -3.2, -1.15, 3.3, 1.15, g, g + 1.0, RGB_(0x2A2C2C), SOLID_, 0);
+            lbox(m, x, z, a, 2.0, -1.15, 3.3, 1.15, g + 1.0, g + 2.8, v[3], v[4], v[5], SOLID_, 0);
+            lbox(m, x, z, a, 3.0, -1.0, 3.32, 1.0, g + 1.9, g + 2.6, RGB_(0x303A44), 0, 1);
+            lbox(m, x, z, a, -3.2, -1.15, 1.8, 1.15, g + 1.0, g + 2.7, v[3] * 0.85, v[4] * 0.85, v[5] * 0.85, SOLID_, 0);
+            break;
+        }
+        case PF_CRANE: {                     /* X Z ROT: dock gantry crane, boom out along local +x */
+            const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
+            const unsigned c = 0xD88A2A;
+            for (int q = 0; q < 4; ++q) {
+                const double lx = (q & 1) ? 3.5 : -3.5, lz = (q & 2) ? 3.0 : -3.0;
+                lbox(m, x, z, a, lx - 0.3, lz - 0.3, lx + 0.3, lz + 0.3, g - 0.2, g + 12.0, RGB_(c), SOLID_, 0);
+            }
+            lbox(m, x, z, a, -3.8, -3.3, 3.8, -2.7, g + 12.0, g + 12.8, RGB_(c), 0, 0);
+            lbox(m, x, z, a, -3.8, 2.7, 3.8, 3.3, g + 12.0, g + 12.8, RGB_(c), 0, 0);
+            lbox(m, x, z, a, -6.0, -0.7, 16.0, 0.7, g + 12.8, g + 13.8, RGB_(c), 0, 0);
+            lbox(m, x, z, a, -3.0, -1.8, 1.2, 1.8, g + 13.8, g + 16.0, RGB_(0xE8E4D8), 0, 0);
+            lbox(m, x, z, a, -6.5, -1.4, -4.5, 1.4, g + 11.6, g + 13.8, RGB_(0x5A5C5E), 0, 1);
+            lbox(m, x, z, a, 11.9, -0.08, 12.1, 0.08, g + 6.0, g + 12.8, RGB_(0x2E3032), 0, 1);
+            break;
+        }
+        case PF_CONTAINER: {                 /* X Z ROT R G B [STACK] */
+            const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
+            const int n = D.pre[k].n > 6 ? (int)v[6] : 1;
+            for (int q = 0; q < n && q < 3; ++q) {
+                const double f = q == 1 ? 0.82 : (q == 2 ? 1.1 : 1.0);
+                lbox(m, x, z, a, -3.05, -1.22, 3.05, 1.22, g - 0.05 + q * 2.6, g + 2.55 + q * 2.6, v[3] * f, v[4] * f, v[5] * f, SOLID_, 0);
+            }
+            break;
+        }
+        case PF_CRATES: {                    /* X Z N */
+            static const double off[6][3] = { { 0, 0, 0 }, { 1.3, 0, 0 }, { 0, 1.3, 0 }, { 0.65, 0.65, 1 }, { 1.3, 1.3, 0 }, { -1.3, 0.2, 0 } };
+            const double x = v[0], z = v[1], g = h_bilinear(m, x, z);
+            for (int q = 0; q < (int)v[2] && q < 6; ++q) {
+                const double px = x + off[q][0], pz = z + off[q][1], y = g - 0.05 + off[q][2] * 1.2;
+                deco(m, px - 0.6, pz - 0.6, px + 0.6, pz + 0.6, y, y + 1.2, 0x9A - q * 4, 0x74 - q * 3, 0x48, SOLID_, 1);
+            }
+            break;
+        }
+        case PF_SANDBAGS: {                  /* X0 Z0 X1 Z1 */
+            double lo, hi;
+            ground_span(m, v[0], v[1], v[2], v[3], &lo, &hi);
+            deco(m, v[0], v[1], v[2], v[3], lo - 0.15, hi + 0.95, RGB_(0xA89870), SOLID_, 0);
+            break;
+        }
+        case PF_DRUMS: {                     /* X Z N */
+            static const unsigned col[3] = { 0x3A5A8A, 0x8A3A2E, 0x4A6A3A };
+            const double x = v[0], z = v[1];
+            for (int q = 0; q < (int)v[2] && q < 9; ++q) {
+                const double px = x + (q % 3) * 0.66, pz = z + (q / 3) * 0.66, g = h_bilinear(m, px, pz);
+                cyl(m, px, pz, 0.3, 0.3, g - 0.05, g + 0.9, RGB_(col[q % 3]), MAP_COLL_MOVE | MAP_COLL_SHOT, 1, 6);
+            }
+            break;
+        }
+        case PF_BOAT: {                      /* X Z ROT LEN R G B */
+            const double x = v[0], z = v[1], a = v[2], L = v[3], w = L * 0.17, y = MAP_SEA_LEVEL_M;
+            lbox(m, x, z, a, -L * 0.5, -w, L * 0.32, w, y - 0.5, y + 0.7, v[4], v[5], v[6], 0, 0);
+            lbox(m, x, z, a, L * 0.32, -w * 0.6, L * 0.5, w * 0.6, y - 0.4, y + 0.8, v[4], v[5], v[6], 0, 0);
+            lbox(m, x, z, a, -L * 0.3, -w * 0.7, L * 0.05, w * 0.7, y + 0.7, y + 2.0, RGB_(0xECEAE2), 0, 0);
+            lbox(m, x, z, a, -L * 0.28, -w * 0.72, L * 0.03, w * 0.72, y + 1.3, y + 1.8, RGB_(0x303A44), 0, 1);
+            break;
+        }
+        case PF_BARRIER: {                   /* X Z ROT LEN: gate boom */
+            const double x = v[0], z = v[1], a = v[2], L = v[3], g = h_bilinear(m, x, z);
+            lbox(m, x, z, a, -0.25, -0.25, 0.25, 0.25, g - 0.1, g + 1.1, RGB_(0x5A5C5E), SOLID_, 1);
+            for (int q = 0; q < 4; ++q)
+                lbox(m, x, z, a, 0.25 + q * L / 4.0, -0.06, 0.25 + (q + 1) * L / 4.0, 0.06, g + 0.9, g + 1.02,
+                     q & 1 ? 0xEE : 0xC0, q & 1 ? 0xEC : 0x30, q & 1 ? 0xE4 : 0x28, 0, 1);
+            break;
+        }
+        case PF_RUIN: {                      /* X Z W D ROT H: roofless stone shell, broken walls, rubble */
+            const double x = v[0], z = v[1], W = v[2], Dd = v[3], a = v[4], H = v[5], t = 0.6;
+            double lo, hi;
+            ground_span(m, x - W * 0.5, z - Dd * 0.5, x + W * 0.5, z + Dd * 0.5, &lo, &hi);
+            const double b = lo - 0.3;
+            for (int side = 0; side < 4; ++side) {
+                const double len = (side < 2) ? W : Dd;
+                const int ns = (int)(len / 2.2 + 0.5) < 2 ? 2 : (int)(len / 2.2 + 0.5);
+                for (int i = 0; i < ns; ++i) {
+                    const double u0 = -len * 0.5 + len * i / ns, u1 = -len * 0.5 + len * (i + 1) / ns;
+                    const double r1 = hash01(x + side * 7.0, z + i * 3.0, 1), r2 = hash01(x + side * 7.0, z + i * 3.0, 2);
+                    const double r3 = hash01(x + side * 7.0, z + i * 3.0, 3);
+                    const int corner = i == 0 || i == ns - 1, door = side == 0 && i == ns / 2;
+                    if (door || (!corner && r1 < 0.16)) continue;           /* doorway / collapsed bay */
+                    const double hseg = corner ? H : H * (0.3 + 0.7 * r2);
+                    const unsigned c = r3 < 0.5 ? 0xA49E8E : 0x968F7E;
+                    double lx0, lz0, lx1, lz1;
+                    if (side == 0)      { lx0 = u0; lx1 = u1; lz0 = -Dd * 0.5; lz1 = -Dd * 0.5 + t; }
+                    else if (side == 1) { lx0 = u0; lx1 = u1; lz0 = Dd * 0.5 - t; lz1 = Dd * 0.5; }
+                    else if (side == 2) { lz0 = u0; lz1 = u1; lx0 = -W * 0.5; lx1 = -W * 0.5 + t; }
+                    else                { lz0 = u0; lz1 = u1; lx0 = W * 0.5 - t; lx1 = W * 0.5; }
+                    const int far = corner || r2 > 0.6;                      /* far away: corners and tall stretches only */
+                    if (!corner && hseg > 2.6 && r3 > 0.55) {               /* window hole */
+                        lbox(m, x, z, a, lx0, lz0, lx1, lz1, b, lo + 1.0, RGB_(c), SOLID_, 1);
+                        lbox(m, x, z, a, lx0, lz0, lx1, lz1, lo + 2.1, lo + hseg, RGB_(c), SOLID_, !far);
+                    } else {
+                        lbox(m, x, z, a, lx0, lz0, lx1, lz1, b, lo + hseg, RGB_(c), SOLID_, !far);
+                    }
+                }
+            }
+            for (int q = 0; q < 3; ++q) {                                     /* rubble heaps inside */
+                const double px = (hash01(x, z, 10 + q) - 0.5) * (W - 3.0), pz = (hash01(x, z, 20 + q) - 0.5) * (Dd - 3.0);
+                const double s = 0.6 + 0.6 * hash01(x, z, 30 + q);
+                lbox(m, x, z, a + 23.0 * q + 11.0, px - s, pz - s * 0.7, px + s, pz + s * 0.7, b, lo + 0.35 + 0.4 * hash01(x, z, 40 + q),
+                     RGB_(0x8A8474), 0, 1);
+            }
+            break;
+        }
+        case PF_RUINTOWER: {                 /* X Z R H: round tower stub with a broken crown */
+            const double x = v[0], z = v[1], r = v[2], H = v[3];
+            const double g = h_bilinear(m, x, z) - 0.3;
+            cyl(m, x, z, r, r * 0.92, g, g + H, RGB_(0x9C9686), SOLID_, 0, 8);
+            for (int q = 0; q < 4; ++q) {
+                if (hash01(x, z, 50 + q) < 0.3) continue;
+                const double an = q * 1.5707963 + 0.4, px = x + cos(an) * r * 0.75, pz = z + sin(an) * r * 0.75;
+                deco(m, px - 0.5, pz - 0.5, px + 0.5, pz + 0.5, g + H, g + H + 0.6 + 0.8 * hash01(x, z, 60 + q), RGB_(0x9C9686), SOLID_, 1);
+            }
+            break;
+        }
+        case PF_GRAVEL: {                    /* X Z R H: gravel / sand heap */
+            const double g = h_bilinear(m, v[0], v[1]) - 0.3;
+            cyl(m, v[0], v[1], v[2], v[2] * 0.18, g, g + v[3], RGB_(0xA89C84), SOLID_, 0, 8);
+            break;
+        }
+        case PF_CONVEYOR: {                  /* X0 Z0 X1 Z1 Y: belt on legs */
+            const double dx = v[2] - v[0], dz = v[3] - v[1], l = sqrt(dx * dx + dz * dz);
+            const double g = h_bilinear(m, 0.5 * (v[0] + v[2]), 0.5 * (v[1] + v[3]));
+            Deco *d = deco(m, v[0], v[1], v[2], v[3], g + v[4] - 0.35, g + v[4], RGB_(0x3A3C3C), 0, 0);
+            if (d) { d->shape = DECO_OBOX; d->r0 = 0.6; }
+            for (double t = 1.0; t < l - 0.5; t += 5.0) {
+                const double px = v[0] + dx / l * t, pz = v[1] + dz / l * t, gy = h_bilinear(m, px, pz);
+                deco(m, px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, gy - 0.2, g + v[4] - 0.35, RGB_(0x6A6E70), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+            }
+            break;
+        }
+        case PF_QUAY: {                      /* X0 Z0 X1 Z1: concrete deck on a harbour mole (x0,z0 end on land) */
+            double lo, hi;
+            ground_span(m, v[0], v[1], v[2], v[3], &lo, &hi);
+            const double gx = v[0] < v[2] ? v[0] : v[2], gz = v[1] < v[3] ? v[1] : v[3];
+            const double hx = v[0] < v[2] ? v[2] : v[0], hz = v[1] < v[3] ? v[3] : v[1];
+            double root = hi;                                   /* above the whole mole: it meets the land at its root */
+            if (root < MAP_SEA_LEVEL_M + 0.6) root = MAP_SEA_LEVEL_M + 0.6;
+            const double top = root + 0.3, b = (lo < MAP_SEA_LEVEL_M - 1.5 ? lo : MAP_SEA_LEVEL_M - 1.5) - 0.3;
+            deco(m, gx, gz, hx, hz, b, top, RGB_(0x9C9A92), FLOOR_, 0);
+            const int along_z = (hz - gz) > (hx - gx);
+            const double len = along_z ? hz - gz : hx - gx;
+            for (double t = 3.0; t < len - 1.0; t += 7.0)
+                for (int sd = 0; sd < 2; ++sd) {
+                    const double px = along_z ? (sd ? hx - 0.4 : gx + 0.4) : gx + t, pz = along_z ? gz + t : (sd ? hz - 0.4 : gz + 0.4);
+                    deco(m, px - 0.18, pz - 0.18, px + 0.18, pz + 0.18, top, top + 0.55, RGB_(0x2E3032), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+                }
+            break;
+        }
+        case PF_PIPES: {                     /* X0 Z0 X1 Z1 Y: two pipes on H frames */
+            const double dx = v[2] - v[0], dz = v[3] - v[1], l = sqrt(dx * dx + dz * dz);
+            const double g = h_bilinear(m, 0.5 * (v[0] + v[2]), 0.5 * (v[1] + v[3]));
+            const double nx = -dz / l * 0.35, nz = dx / l * 0.35;
+            for (int q = 0; q < 2; ++q) {
+                Deco *d = deco(m, v[0] + nx * (q ? 1 : -1), v[1] + nz * (q ? 1 : -1), v[2] + nx * (q ? 1 : -1), v[3] + nz * (q ? 1 : -1),
+                               g + v[4] - 0.4, g + v[4], RGB_(q ? 0x8A8E90 : 0xB0B4B6), 0, 0);
+                if (d) { d->shape = DECO_OBOX; d->r0 = 0.2; }
+            }
+            for (double t = 0.5; t < l; t += 6.0) {
+                const double px = v[0] + dx / l * t, pz = v[1] + dz / l * t, gy = h_bilinear(m, px, pz);
+                deco(m, px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, gy - 0.2, g + v[4] - 0.4, RGB_(0x5A5E62), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
+            }
+            break;
+        }
+        default: break;
+        }
+    }
 }
 
 /* ---- Stages ------------------------------------------------------------------------ */
@@ -619,7 +1014,7 @@ void design_build(Map *m)
         }
         const Site *st = &m->sites[site];
         const double dx = D.house[k].x - st->x, dz = D.house[k].z - st->z;
-        const double y = (st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z);
+        const double y = ((st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z)) + D.house[k].lift;
         if (D.house[k].type < 0 || D.house[k].type >= (int)MAP_HOUSE_TYPES) continue;
         if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs)))
             D.house_index[k] = m->nhouses - 1;
@@ -628,6 +1023,7 @@ void design_build(Map *m)
     }
     props(m);
     /* Automatic fill: towns, the farm and the compound; special places keep only their hand-placed buildings. */
+    if (D.has_walls) memcpy(m->wall_rect, D.walls, sizeof m->wall_rect);
     {
         int keep[MAP_MAX_SITES];
         for (int s = 0; s < m->nsites; ++s) { keep[s] = m->sites[s].type; if (D.site[s].type < 0) m->sites[s].type = 0; }

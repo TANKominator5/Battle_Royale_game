@@ -131,8 +131,9 @@ static int in_footprint(const Map *m, double x, double z, double margin)
         if (fabs(x - m->houses[i].x) < hx + margin && fabs(z - m->houses[i].z) < hz + margin) return 1;
     }
     for (int i = 0; i < m->ndecos; ++i) {
-        const Deco *d = &m->decos[i];
-        if (x > d->x0 - margin && x < d->x1 + margin && z > d->z0 - margin && z < d->z1 + margin) return 1;
+        double r[4];
+        deco_aabb(&m->decos[i], r);
+        if (x > r[0] - margin && x < r[2] + margin && z > r[1] - margin && z < r[3] + margin) return 1;
     }
     return 0;
 }
