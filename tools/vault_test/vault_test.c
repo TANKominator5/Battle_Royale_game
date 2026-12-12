@@ -682,6 +682,36 @@ static int run_pose(const char *out, int armed)
     return 0;
 }
 
+/* walk X Z YAW SECONDS: walk forward from the ground at (X, Z), printing the state
+ * and, when blocked, the MOVE colliders in reach (bridge / stair debugging). */
+static int run_walk(const World *w, float x, float z, float yaw, float secs)
+{
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = x; p.z = p.pz = z; p.y = p.py = world_height(w, x, z); p.on_ground = 1;
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.move_y = -1.0f;
+    const int frames = (int)(secs * 60.0f);
+    for (int f = 0; f < frames; ++f) {
+        player_step(&p, w, &in, 1.0f / 60.0f, yaw);
+        if (f % 15 == 0 || p.blocked)
+            printf("t %5.2f pos %7.2f %6.2f %7.2f ground %d blk %d terrain %.2f floor %.2f\n", f / 60.0f, p.x, p.y, p.z,
+                   p.on_ground, p.blocked, world_height(w, p.x, p.z), collide_floor_top(w, p.x, p.z, p.y + COLL_STEP_M));
+        if (p.blocked) {
+            for (int i = 0; i < w->ncolliders; ++i) {
+                const Collider *c = &w->colliders[i];
+                if (!(c->flags & MAP_COLL_MOVE)) continue;
+                if (p.x + 0.6f < c->x0 || p.x - 0.6f > c->x1 || p.z + 0.6f < c->z0 || p.z - 0.6f > c->z1) continue;
+                if (c->y1 < p.y - 0.5f || c->y0 > p.y + 2.0f) continue;
+                printf("   coll %d type %d flags %d x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f\n", i, c->type, c->flags, c->x0, c->x1, c->y0, c->y1, c->z0, c->z1);
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "usage: vault_test <assets dir> [sweep|selftest|pose out.bmp] [-v]\n"); return 2; }
@@ -703,6 +733,7 @@ int main(int argc, char **argv)
     s_world.coll_off = s_game.coll_off;
     s_world.door_angle = s_game.door_angle;
     if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
+    if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
     if (!load_actors()) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
     run_sweep(s_verbose);
     return 0;

@@ -13,7 +13,7 @@
 #define CHUNKS (MAP_CHUNK_COUNT * MAP_CHUNK_COUNT)
 
 static uint16_t s_heights[MAP_HM_RES * MAP_HM_RES];   /* 526 KB, CPU-resident (collision, camera) */
-static Collider s_colliders[MAP_MAX_COLLIDERS];        /* 320 KB */
+static Collider s_colliders[MAP_MAX_COLLIDERS];        /* 640 KB */
 static uint16_t s_grid_first[MAP_GRID_COUNT * MAP_GRID_COUNT], s_grid_count[MAP_GRID_COUNT * MAP_GRID_COUNT];
 static uint16_t s_grid_idx[MAP_MAX_GRID_INDICES];
 static float    s_block_max[WORLD_BLOCK_N * WORLD_BLOCK_N], s_block_slope[WORLD_BLOCK_N * WORLD_BLOCK_N];

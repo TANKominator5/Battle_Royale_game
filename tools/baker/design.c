@@ -366,7 +366,16 @@ void design_build(Map *m)
     for (int k = 0; k < D.nfoot && m->nbridges < MAX_BRIDGES; ++k) {
         Bridge *b = &m->bridges[m->nbridges++];
         b->x0 = D.foot[k][0]; b->z0 = D.foot[k][1]; b->x1 = D.foot[k][2]; b->z1 = D.foot[k][3];
-        b->y = MAP_SEA_LEVEL_M + 0.75; b->half_w = 1.1; b->foot = 1;
+        b->y = MAP_SEA_LEVEL_M + 0.75; b->half_w = 1.4; b->foot = 1;
+        /* Each end runs on until it meets ground within a step of the deck (no wall at the shallow edge). */
+        double tx = b->x1 - b->x0, tz = b->z1 - b->z0;
+        const double l = sqrt(tx * tx + tz * tz);
+        tx /= l; tz /= l;
+        for (int e = 0; e < 2; ++e) {
+            double *px = e ? &b->x1 : &b->x0, *pz = e ? &b->z1 : &b->z0;
+            const double sx = e ? tx : -tx, sz = e ? tz : -tz;
+            for (int q = 0; q < 60 && h_bilinear(m, *px, *pz) < b->y - 0.12; ++q) { *px += sx * 0.5; *pz += sz * 0.5; }
+        }
     }
 
     /* Fields. */

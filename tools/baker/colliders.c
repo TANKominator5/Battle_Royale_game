@@ -136,6 +136,23 @@ void bridge_colliders(const Map *m, Bytes *coll)
             put_collider(coll, x0, top - thick, z0, x1, top, z1, MAP_COLL_BOX,
                          MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR, MAP_COLL_OWNER_NONE);
         }
+        /* Rails: thin walls along both edges. Pieces short enough that a diagonal
+         * rail's boxes reach at most 0.25 m onto the deck (one box when axis-aligned). */
+        const double rt = b->foot ? 0.08 : 0.15, rh = b->foot ? 0.95 : 1.0;
+        const double sn = fabs(tx) < fabs(tz) ? fabs(tx) : fabs(tz);
+        double plen = sn > 1e-3 ? 0.25 / sn : total;
+        if (plen < 0.5) plen = 0.5;
+        const int rp = (int)(total / plen) + 1;
+        const double qx = -tz * (b->half_w - rt), qz = tx * (b->half_w - rt);
+        for (int side = -1; side <= 1; side += 2)
+            for (int k = 0; k < rp; ++k) {
+                const double s0 = -ext + total * k / rp, s1 = -ext + total * (k + 1) / rp;
+                const double ax = b->x0 + tx * s0 + qx * side, az = b->z0 + tz * s0 + qz * side;
+                const double bx = b->x0 + tx * s1 + qx * side, bz = b->z0 + tz * s1 + qz * side;
+                const double x0 = (ax < bx ? ax : bx) - rt, x1 = (ax > bx ? ax : bx) + rt;
+                const double z0 = (az < bz ? az : bz) - rt, z1 = (az > bz ? az : bz) + rt;
+                put_collider(coll, x0, top, z0, x1, top + rh, z1, MAP_COLL_BOX, MAP_COLL_MOVE, MAP_COLL_OWNER_NONE);
+            }
     }
 }
 

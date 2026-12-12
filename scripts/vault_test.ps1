@@ -5,7 +5,7 @@
 #   scripts\vault_test.ps1 -Pose out.bmp -> side views of the vault pose (frames left to right)
 # Builds tools\vault_test with MSVC x64 together with the game's own map loader,
 # collision, player step and animation code (src\world, src\game).
-param([switch]$Verbose, [switch]$SelfTest, [string]$Pose = '')
+param([switch]$Verbose, [switch]$SelfTest, [string]$Pose = '', [string]$Walk = '')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
 
@@ -36,6 +36,7 @@ $assets = Join-Path $RepoRoot 'assets'
 $args2 = @($assets)
 if ($SelfTest) { $args2 += 'selftest' }
 elseif ($Pose -ne '') { $args2 += @('pose', $Pose) }
+elseif ($Walk -ne '') { $args2 += @('walk') + ($Walk -split ' ') }
 else { $args2 += 'sweep' }
 if ($Verbose) { $args2 += '-v' }
 Invoke-Tool $exe $args2

@@ -133,12 +133,19 @@ void player_spawn(Player *p, const World *w)
 static int step_ok(const World *w, const Player *p, float x1, float z1)
 {
     if (!on_map(x1, z1)) return 0;
+    /* A walkable floor in reach (bridge deck, upper floor) wins over the ground below it. */
+    const float ft = collide_floor_top(w, x1, z1, p->y + COLL_STEP_M);
+    if (ft > MAP_SEA_LEVEL_M - PLAYER_WADE_MAX_M && ft > p->y - 1.0f) return 1;
     const float h1 = world_height(w, x1, z1);
     if (MAP_SEA_LEVEL_M - h1 > PLAYER_WADE_MAX_M) return 0;
     if (p->on_ground) {
         const float dx = x1 - p->x, dz = z1 - p->z, d = sqrtf(dx * dx + dz * dz);
         const float h0 = world_height(w, p->x, p->z);
-        if (d > 1e-5f && (h1 - h0) / d > PLAYER_SLOPE_MAX_TAN) return 0;
+        if (p->y > h0 + 0.05f) {                      /* stepping off a floor (deck end): measured from the feet */
+            if (h1 - p->y > COLL_STEP_M) return 0;
+        } else if (d > 1e-5f && (h1 - h0) / d > PLAYER_SLOPE_MAX_TAN) {
+            return 0;
+        }
     }
     return 1;
 }

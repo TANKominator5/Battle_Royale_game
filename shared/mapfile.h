@@ -155,7 +155,7 @@ enum MapSectionId {
  * (square) bounds: centre = mid, radius = half the x extent. Buildings rotate
  * only in 90 degree steps, so boxes stay axis-aligned. Grid: 32 x 32 cells of
  * MAP_GRID_CELL_M; a collider is listed in every cell its xz bounds touch. */
-#define MAP_MAX_COLLIDERS     8192u
+#define MAP_MAX_COLLIDERS     16384u   /* hand-made map: bridges + landmarks (was 8192) */
 #define MAP_MAX_GRID_INDICES  32768u
 #define MAP_COLLIDER_SIZE     16u
 #define MAP_COLL_UNITS        16.0f

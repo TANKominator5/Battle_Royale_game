@@ -107,6 +107,21 @@ static void unit_vec(double a, double b, double *c, double *s)
 
 /* ---- Stage 8 ------------------------------------------------------------------ */
 
+/* Design maps: keep the bridge ends clear (a deck end must meet open ground). */
+static int near_bridge(const Map *m, double x, double z, double clear)
+{
+    for (int i = 0; i < m->nbridges; ++i) {
+        const Bridge *b = &m->bridges[i];
+        const double sx = b->x1 - b->x0, sz = b->z1 - b->z0, l2 = sx * sx + sz * sz;
+        double t = l2 > 0.0 ? ((x - b->x0) * sx + (z - b->z0) * sz) / l2 : 0.0;
+        const double ext = 6.0 / (sqrt(l2) + 1e-9);
+        t = clampd(t, -ext, 1.0 + ext);
+        const double dx = x - b->x0 - sx * t, dz = z - b->z0 - sz * t;
+        if (dx * dx + dz * dz < (b->half_w + clear) * (b->half_w + clear)) return 1;
+    }
+    return 0;
+}
+
 void statics_place(Map *m)
 {
     for (int i = 0; i < GRID_N * GRID_N; ++i) s_head[i] = -1;
@@ -134,6 +149,7 @@ void statics_place(Map *m)
         if (h > 40.0) dens *= 0.3;
         if (u_keep >= dens) continue;
         if (slope_at(m, x, z) > 0.7 || on_road(m, x, z) || on_pad(m, x, z, 6.0)) continue;
+        if (near_bridge(m, x, z, 3.0)) continue;
         if (too_close(x, z, TREE_SPACING, ROCK_TREE_SPACING)) continue;
         if (m->ntrees >= MAX_TREES) break;
         Tree *t = &m->trees[m->ntrees++];
@@ -162,7 +178,7 @@ void statics_place(Map *m)
             if (m->field[ix] || m->wclass[ix]) p = 0.0;
         }
         if (u_keep >= p) continue;
-        if (on_road(m, x, z) || on_pad(m, x, z, 4.0)) continue;
+        if (on_road(m, x, z) || on_pad(m, x, z, 4.0) || near_bridge(m, x, z, 2.0)) continue;
         if (too_close(x, z, ROCK_TREE_SPACING, ROCK_SPACING)) continue;
         if (m->nrocks >= MAX_ROCKS) break;
         Rock *r = &m->rocks[m->nrocks++];
