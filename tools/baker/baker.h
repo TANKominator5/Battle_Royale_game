@@ -114,7 +114,7 @@ typedef struct Rock {
 #define COMP_WALL_HALF  40.0       /* compound perimeter: half side of the walled square */
 #define STAIR_STEPS     15         /* 0.2 m rises on 3 m storeys (reference buildings: 0.20 m rise, 0.28-0.30 m tread) */
 #define STAIR_RUN       0.28
-#define STAIR_W         1.0
+#define STAIR_W         1.6        /* flights run along a side wall (reference buildings: wide flights against a wall) */
 
 enum { ROOF_GABLE_X = 0, ROOF_GABLE_Z = 1, ROOF_FLAT = 2, ROOF_ARCH_Z = 3 };  /* ridge along local x / z; arch: barrel along z */
 enum { MAT_PLASTER = 0, MAT_WOOD = 1, MAT_METAL = 2, MAT_CONCRETE = 3, MAT_BUNKER = 4 };

@@ -89,7 +89,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
           { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
           { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } },
-      1, -2.0, 2.0, 2.6, 17, 0.28 },
+      1, -17.75, 2.0, 2.6, 17, 0.28 },    /* stairs along the left wall, not in the middle of the lobby */
     /* Hotel wings: three storeys, joined to the hotel by a passage on every storey (11: on the left wall, 12: right). */
     { "hotel wing L", 14.0, 8.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
       { { 5, 4, 1, 1 }, { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
@@ -133,7 +133,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) }, { FW_(0.1), FW_(0.3), FW_(0.5), FW_(0.7), FW_(0.9) },
           { FW_(0.5) }, { NONE_ } },
         NOWALL_ },
-      1, -17.75, 1.4, 0.6, 25, 0.28,
+      1, -17.75, 2.0, 0.6, 25, 0.28,
       { 0x8A, 0x5C, 0x46 }, { 0x5A, 0x5A, 0x56 }, 1, 1, 0, { 0, 0, 0 } },
     /* 17 Factory office: 12 x 10 m, three storeys, joined to the hall (passage on its left wall). */
     { "factory office", 12.0, 10.0, 3.5, 3, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
@@ -149,7 +149,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
       { { { B_(0.15), B_(0.32), D_(0.5), B_(0.68), B_(0.85) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
         { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { PS_(0.786) }, { B_(0.3), B_(0.7) } },
         { { B_(0.1), B_(0.3), B_(0.5), B_(0.7), B_(0.9) }, { B_(0.25), B_(0.5), B_(0.75) }, { B_(0.3), B_(0.7) }, { B_(0.3), B_(0.7) } } },
-      1, 4.35, 1.2, 0.6, 18, 0.28,
+      1, 3.55, 1.6, 0.6, 18, 0.28,
       { 0x96, 0x99, 0x95 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
     /* 19 Command hall: 30 x 16 m, two storeys, sloped roof panels and a catwalk (props); the tower joins its right wall. */
     { "command hall", 30.0, 16.0, 3.6, 2, ROOF_FLAT, MAT_CONCRETE, 1, 0.0,
@@ -159,7 +159,7 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
         { { B_(0.07), B_(0.21), B_(0.36), B_(0.5), B_(0.64), B_(0.79), B_(0.93) },
           { B_(0.15), B_(0.38), B_(0.62), B_(0.85) }, { B_(0.3), B_(0.7) }, { PS_(0.25) } },
         NOWALL_ },
-      1, -14.75, 1.2, 0.6, 18, 0.28,
+      1, -14.75, 1.6, 0.6, 18, 0.28,
       { 0xA6, 0xA7, 0xA1 }, { 0x52, 0x55, 0x57 }, 1, 1, 0, { 0, 0, 0 } },
     /* 20 Barracks: 22 x 8 m, one storey, long row of windows, green roof. */
     { "barracks", 22.0, 8.0, 3.2, 1, ROOF_GABLE_X, MAT_CONCRETE, 0, 0.0,
@@ -1239,6 +1239,12 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                     const double ra = ylo_a + 0.85, rb = ylo_b + 0.85;
                     const double rail[4][3] = { { rx, ra, za }, { rx, rb, zb }, { rx, rb + 0.07, zb }, { rx, ra + 0.07, za } };
                     quad(&e, rail, rn, 0, 0, rail_c, 1, 20);         /* world meshes are drawn double-sided */
+                    const int np = (int)(g.len / 1.2) + 1;           /* posts about every 1.2 m */
+                    for (int q = 0; q <= np; ++q) {
+                        const double f = (double)q / np, pz = za + (zb - za) * f, py = ylo_a + (ylo_b - ylo_a) * f;
+                        const double post[4][3] = { { rx, py, pz - 0.03 }, { rx, py, pz + 0.03 }, { rx, py + 0.88, pz + 0.03 }, { rx, py + 0.88, pz - 0.03 } };
+                        quad(&e, post, rn, 0, 0, rail_c, 1, 20);
+                    }
                 }
             }
         }
