@@ -55,6 +55,7 @@ function Reset-Spot {
     Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp ''") | Out-Null; Start-Sleep 1.3   # let the game see the change
     Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp '500 500 0'") | Out-Null; Start-Sleep 1.5
 }
+Get-ToolOutput $Adb @('shell', "setprop debug.sr.god 1") | Out-Null      # the hunting bots (user) must not kill the test player
 $fail = 0
 function Check([bool]$ok, [string]$what, [string]$detail) {
     Write-Host ("  {0,-46} {1}  ({2})" -f $what, ($(if ($ok) { 'PASS' } else { 'FAIL' })), $detail)
@@ -111,5 +112,6 @@ Check (($s1.Inv -eq 1) -and ($moved -gt 1.5)) 'move + open inventory' ("inv {0},
 Two @(44, 436, 44, 436, 44, 436, 44, 436) 120 0 0            # close it again (BAG: bottom-left corner since the user moved it)
 
 Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp ''") | Out-Null
+Get-ToolOutput $Adb @('shell', "setprop debug.sr.god ''") | Out-Null
 if ($fail) { Write-Host "TWO-TOUCH TEST FAIL ($fail)"; exit 1 }
 Write-Host 'TWO-TOUCH TEST PASS'

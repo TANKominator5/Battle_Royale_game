@@ -157,7 +157,7 @@ PickResult inv_pickup(Inventory *v, LootState *l, int idx, const float pos[3], f
             unload_into_bag(v, s);
             take(l, idx);
             LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
-            if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }   /* the gun keeps its magazine and sight */
+            if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }   /* what did not fit in the bag stays with the gun */
         } else {
             take(l, idx);
         }
@@ -222,7 +222,7 @@ void inv_drop_weapon(Inventory *v, LootState *l, int s, const float pos[3], floa
     if (s < 0 || s > 1 || v->weapon[s] == ITEM_NONE) return;
     unload_into_bag(v, s);
     LootItem *o = drop_item(l, v->weapon[s], 1, pos, yaw_deg, 0);
-    if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }       /* the gun keeps its magazine and sight */
+    if (o) { o->rounds = v->mag[s]; o->scope = v->scope[s]; }       /* what did not fit in the bag stays with the gun */
     v->weapon[s] = ITEM_NONE;
     v->mag[s] = 0;
     v->scope[s] = 0;
@@ -346,10 +346,11 @@ int inventory_selftest(void)
         f += expect(!inv_scope_fits(ITEM_SHOTGUN, ITEM_SCOPE_4X) && inv_scope_fits(ITEM_SHOTGUN, ITEM_SCOPE_RD),
                     "shotguns take a red dot only");
         wv.mag[0] = 17;
-        const int before = l->n;
+        const int before = l->n, ammo0 = wv.count[ITEM_AMMO_MEDIUM], sc0 = wv.count[ITEM_SCOPE_2X];
         inv_drop_weapon(&wv, l, 0, pos, 0.0f);
-        f += expect(l->n == before + 1 && l->items[before].rounds == 17 && l->items[before].scope == ITEM_SCOPE_2X,
-                    "a dropped gun keeps its magazine and sight");
+        f += expect(l->n == before + 1 && l->items[before].rounds == 0 && l->items[before].scope == 0 &&
+                    wv.count[ITEM_AMMO_MEDIUM] == ammo0 + 17 && wv.count[ITEM_SCOPE_2X] == sc0 + 1,
+                    "a dropped gun's rounds and sight go into the bag (user)");
     }
     LOGI("inventory selftest: %d failure(s)", f);
     return f;

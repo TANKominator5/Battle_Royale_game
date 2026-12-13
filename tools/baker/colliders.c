@@ -111,8 +111,15 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
                 put_collider(coll, xa < xb ? xa : xb, d->y0 - 0.3, za < zb ? za : zb, xa < xb ? xb : xa,
                              d->y0 + (d->y1 - d->y0) * (q + 1) / n, za < zb ? zb : za, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
             }
-        } else {
-            put_collider(coll, d->x0, d->y0, d->z0, d->x1, d->y1, d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
+        } else {                                                   /* boxes (and collider-only boxes): sorted bounds */
+            double r[4];
+            deco_aabb(d, r);
+            if (d->shape == DECO_HIDDEN && d->r0 > 0.0) {          /* a hidden oriented box: its bounding box */
+                Deco t = *d;
+                t.shape = DECO_OBOX;
+                deco_aabb(&t, r);
+            }
+            put_collider(coll, r[0], d->y0, r[1], r[2], d->y1, r[3], MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
         }
     }
     *ncoll = coll->size / MAP_COLLIDER_SIZE;

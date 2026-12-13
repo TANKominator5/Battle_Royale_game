@@ -104,8 +104,12 @@ void invui_draw(Batch *b, int32_t w, int32_t h, const Inventory *v)
             if (tw > iw - 6.0f) cap *= (iw - 6.0f) / tw;
             text(b, &p, x + 6.0f, y + 12.0f, cap, 0xF4F4F0FFu, item_label(e[k].item));
             if (e[k].kind == INVE_SCOPE) {
-                text(b, &p, x + 6.0f, y + 36.0f, 10.0f, 0xF2C14EFFu, "ON");
-                text(b, &p, x + 24.0f, y + 36.0f, 10.0f, 0xF4F4F0C0u, item_label(v->weapon[e[k].index]));
+                char on[24];
+                StrBuf os;
+                sb_init(&os, on, (int)sizeof on);
+                sb_str(&os, "ON ");
+                sb_str(&os, item_label(v->weapon[e[k].index]));
+                text(b, &p, x + 6.0f, y + 36.0f, 10.0f, 0xF2C14EFFu, on);
             } else if (e[k].kind == INVE_STACK) {
                 char c[12];
                 StrBuf cs;
