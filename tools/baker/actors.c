@@ -330,29 +330,45 @@ static void soldier(AMesh *m, const Lod *L)
     if (L->detail)
         for (int i = -1; i <= 1; i += 2)
             box(m, ACT_VEST, i * 0.06 - 0.035, 1.10, -0.158, i * 0.06 + 0.035, 1.21, -0.128, C_GEAR);
-    /* Backpack (user after milestone 3: "looks horrible" - was a three-ring box): a rounded, slightly tapered main
-     * bag, a domed top lid, side pockets, a front pocket, a bedroll under it and shoulder straps. Gear parts are
-     * baked grey and tinted per level; the darker greys show the seams. */
-    static const double C_GEAR_D[3] = { 168, 168, 168 }, C_GEAR_S[3] = { 120, 120, 120 };
+    /* Backpack (user, second redo: "the bag looks bad" - it hung low on the hips as a grey block): a tall pack
+     * riding between the shoulder blades, wider at the bottom, a domed lid with its flap over the front, side and
+     * front pockets, near-black webbing (compression straps, buckles, shoulder and sternum straps) for contrast and
+     * a bedroll strapped under it. Gear is baked grey and tinted per level; the greys keep the contrast. */
+    static const double C_GEAR_D[3] = { 176, 176, 176 }, C_STRAP[3] = { 62, 62, 62 }, C_BUCKLE[3] = { 120, 120, 120 };
     const Ring pack[] = {
-        { 1.035, 0, 0.214, 0.112, 0.062, 2.6, C_GEAR }, { 1.080, 0, 0.220, 0.140, 0.082, 3.0, C_GEAR },
-        { 1.300, 0, 0.224, 0.146, 0.088, 3.0, C_GEAR }, { 1.385, 0, 0.220, 0.134, 0.080, 2.8, C_GEAR },
+        { 1.060, 0, 0.236, 0.122, 0.064, 2.6, C_GEAR }, { 1.100, 0, 0.242, 0.154, 0.094, 3.2, C_GEAR },
+        { 1.340, 0, 0.238, 0.150, 0.090, 3.2, C_GEAR }, { 1.470, 0, 0.228, 0.134, 0.080, 3.0, C_GEAR },
+        { 1.505, 0, 0.222, 0.116, 0.064, 2.6, C_GEAR },
     };
-    if (!L->far) tube(m, ACT_PACK, pack, 4, L->torso > 6 ? 8 : 4, 1, 0, co);
+    if (!L->far) tube(m, ACT_PACK, pack, 5, L->torso > 6 ? 10 : 4, 1, 1, co);
     if (L->detail) {
-        const Ring lid[] = { { 1.370, 0, 0.222, 0.150, 0.092, 2.6, C_GEAR_D }, { 1.430, 0, 0.214, 0.132, 0.080, 2.4, C_GEAR_D },
-                             { 1.455, 0, 0.206, 0.090, 0.050, 2.0, C_GEAR_D } };
-        tube(m, ACT_PACK, lid, 3, 8, 0, 1, 0);                                                     /* domed top lid */
-        for (int sd = -1; sd <= 1; sd += 2) {                                                      /* side pockets */
-            const Ring sp[] = { { 1.070, sd * 0.150, 0.226, 0.030, 0.052, 2.6, C_GEAR_D }, { 1.220, sd * 0.152, 0.226, 0.032, 0.056, 2.6, C_GEAR_D } };
-            tube(m, ACT_PACK, sp, 2, 4, 1, 1, 0);
-            box(m, ACT_PACK, sd * 0.090 - 0.018, 1.250, 0.075, sd * 0.090 + 0.018, 1.420, 0.135, C_GEAR_S);   /* strap over the shoulder */
-            box(m, ACT_PACK, sd * 0.090 - 0.016, 1.150, -0.158, sd * 0.090 + 0.016, 1.440, -0.142, C_GEAR_S);  /* strap down the chest */
+        const Ring lid[] = { { 1.462, 0, 0.234, 0.146, 0.092, 2.8, C_GEAR_D }, { 1.530, 0, 0.230, 0.140, 0.088, 2.8, C_GEAR_D },
+                             { 1.565, 0, 0.224, 0.104, 0.062, 2.2, C_GEAR_D } };
+        tube(m, ACT_PACK, lid, 3, 10, 0, 1, 0);                                                    /* domed top lid */
+        box(m, ACT_PACK, -0.120, 1.395, 0.316, 0.120, 1.478, 0.330, C_GEAR_D);                     /* lid flap over the front */
+        for (int sd = -1; sd <= 1; sd += 2) {
+            const Ring sp[] = { { 1.110, sd * 0.158, 0.250, 0.032, 0.056, 2.6, C_GEAR_D },
+                                { 1.290, sd * 0.160, 0.250, 0.034, 0.060, 2.6, C_GEAR_D } };
+            tube(m, ACT_PACK, sp, 2, 6, 1, 1, 0);                                                  /* side pockets */
+            box(m, ACT_PACK, sd * 0.192 - 0.004, 1.230, 0.210, sd * 0.192 + 0.004, 1.250, 0.292, C_STRAP);   /* their straps */
+            box(m, ACT_PACK, sd * 0.100 - 0.013, 1.120, 0.328, sd * 0.100 + 0.013, 1.410, 0.338, C_STRAP);  /* compression */
+            box(m, ACT_PACK, sd * 0.100 - 0.017, 1.360, 0.330, sd * 0.100 + 0.017, 1.392, 0.344, C_BUCKLE); /* buckle */
+            /* shoulder strap: down the back from the pack top, over the shoulder, down the chest */
+            box(m, ACT_PACK, sd * 0.098 - 0.020, 1.420, 0.130, sd * 0.098 + 0.020, 1.492, 0.160, C_STRAP);
+            box(m, ACT_PACK, sd * 0.098 - 0.020, 1.468, -0.112, sd * 0.098 + 0.020, 1.494, 0.140, C_STRAP);
+            box(m, ACT_PACK, sd * 0.098 - 0.018, 1.400, -0.140, sd * 0.098 + 0.018, 1.480, -0.112, C_STRAP);   /* over the collarbone */
+            box(m, ACT_PACK, sd * 0.098 - 0.018, 1.220, -0.150, sd * 0.098 + 0.018, 1.420, -0.132, C_STRAP);
+            box(m, ACT_PACK, sd * 0.098 - 0.022, 1.210, -0.156, sd * 0.098 + 0.022, 1.236, -0.128, C_BUCKLE);  /* its adjuster */
         }
-        box(m, ACT_PACK, -0.090, 1.090, 0.300, 0.090, 1.230, 0.322, C_GEAR_D);                     /* front pocket */
-        box(m, ACT_PACK, -0.140, 1.255, 0.306, 0.140, 1.275, 0.316, C_GEAR_S);                     /* compression strap */
-        const double rc[3] = { 0.0, 1.000, 0.226 }, rr[3] = { 0.170, 0.046, 0.054 };
-        ellipsoid(m, ACT_PACK, rc, rr, 6, 2, 0.0, 3.14159265358979, C_GEAR_S, 0.0);                /* bedroll */
+        box(m, ACT_PACK, -0.098, 1.310, -0.152, 0.098, 1.328, -0.136, C_STRAP);                    /* sternum strap */
+        box(m, ACT_PACK, -0.020, 1.304, -0.156, 0.020, 1.334, -0.132, C_BUCKLE);                   /* its clip */
+        box(m, ACT_PACK, -0.072, 1.140, 0.326, 0.072, 1.300, 0.350, C_GEAR_D);                     /* front pocket */
+        box(m, ACT_PACK, -0.076, 1.270, 0.332, 0.076, 1.306, 0.356, C_STRAP);                      /* its flap */
+        box(m, ACT_PACK, -0.024, 1.565, 0.200, 0.024, 1.592, 0.214, C_STRAP);                      /* haul loop */
+        const double rc[3] = { 0.0, 1.022, 0.250 }, rr[3] = { 0.176, 0.050, 0.056 };
+        ellipsoid(m, ACT_PACK, rc, rr, 8, 2, 0.0, 3.14159265358979, C_BUCKLE, 0.0);                /* bedroll */
+        for (int sd = -1; sd <= 1; sd += 2)
+            box(m, ACT_PACK, sd * 0.110 - 0.010, 0.966, 0.190, sd * 0.110 + 0.010, 1.078, 0.310, C_STRAP);   /* its straps */
     }
     if (L->detail) {
         /* Collar, backpack straps over the shoulders, belt pouches, radio pouch. */
