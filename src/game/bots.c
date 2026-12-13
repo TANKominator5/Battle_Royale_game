@@ -332,8 +332,9 @@ static void fire(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx *c
     const float rl = sqrtf(rt[0] * rt[0] + rt[2] * rt[2]);
     if (rl > 1e-4f) { rt[0] /= rl; rt[2] /= rl; } else { rt[0] = 1.0f; }
     const float up[3] = { f[1] * rt[2] - f[2] * rt[1], f[2] * rt[0] - f[0] * rt[2], f[0] * rt[1] - f[1] * rt[0] };
-    const float spread = ((dist > BOT_ADS_M ? d->spread_aim : d->spread_hip) * BOT_SPREAD_MUL * (moving ? 1.5f : 1.0f) +
-                          BOT_AIM_ERR_DEG) * 0.017453293f;
+    float sp_deg = (dist > BOT_ADS_M ? d->spread_aim : d->spread_hip) * BOT_SPREAD_MUL;
+    if (sp_deg < BOT_MIN_SPREAD_DEG) sp_deg = BOT_MIN_SPREAD_DEG;          /* user: bots killed too fast (snipers) */
+    const float spread = (sp_deg * (moving ? 1.5f : 1.0f) + BOT_AIM_ERR_DEG) * 0.017453293f;
     const float mz[3] = { o[0] + f[0] * 0.6f + rt[0] * 0.2f, o[1] - 0.2f, o[2] + f[2] * 0.6f + rt[2] * 0.2f };
     for (int k = 0; k < d->pellets; ++k) {
         const float rr = spread * sqrtf(frand(bs)), an = 6.2831853f * frand(bs);

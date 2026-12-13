@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3g"
+#define GAME_VERSION  "0.0.1-hm3h"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -253,12 +253,13 @@
 #define BOT_SEE_ALWAYS_M         12.0f  /* all round when this close */
 #define BOT_HEAR_M               120.0f
 #define BOT_EYE_Y                1.55f
-#define BOT_REACT_MIN_S          0.5f
-#define BOT_REACT_MAX_S          0.9f
+#define BOT_REACT_MIN_S          0.7f   /* user: bots killed too fast (was 0.5 - 0.9) */
+#define BOT_REACT_MAX_S          1.2f
 #define BOT_SPREAD_MUL           4.8f   /* x the gun's spread (2.5 before the guns were tightened: bots stay as accurate as before) */
 #define BOT_AIM_ERR_DEG          0.6f
 #define BOT_ADS_M                40.0f  /* aimed spread beyond this */
-#define BOT_DMG_MULT             0.7f
+#define BOT_MIN_SPREAD_DEG       2.5f   /* user: no bot is more accurate than this, whatever the gun (LONGBOW aimed = 0) */
+#define BOT_DMG_MULT             0.55f  /* user: bots killed too fast (was 0.7) */
 #define BOT_SEMI_EXTRA_S         0.18f  /* semi-auto: time between trigger pulls */
 #define BOT_PAUSE_MIN_S          0.4f   /* between bursts */
 #define BOT_PAUSE_MAX_S          0.9f

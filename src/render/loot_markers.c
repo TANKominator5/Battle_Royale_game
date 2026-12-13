@@ -38,12 +38,15 @@ typedef struct LShape { int n; LBox b[BOXES_PER_ITEM]; } LShape;
     { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, -0.112f, pr, pg, pb },     /* pouches */        \
     { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, 0.0f, pr, pg, pb },                             \
     { 0.040f, 0.026f, 0.046f, -0.090f, 0.086f, 0.112f, pr, pg, pb } } }
-#define PACK(k, r, g, b, dr, dg, db) { 5, {                                                    \
-    { 0.170f * k, 0.100f * k, 0.130f * k, 0.0f, 0.100f * k, 0.0f, r, g, b },               /* bag */  \
-    { 0.060f * k, 0.106f * k, 0.136f * k, 0.135f * k, 0.104f * k, 0.0f, dr, dg, db },      /* flap */ \
-    { 0.095f * k, 0.030f * k, 0.090f * k, -0.035f * k, 0.225f * k, 0.0f, dr, dg, db },     /* pocket */ \
-    { 0.080f * k, 0.060f * k, 0.025f * k, -0.020f * k, 0.080f * k, -0.150f * k, dr, dg, db }, \
-    { 0.080f * k, 0.060f * k, 0.025f * k, -0.020f * k, 0.080f * k, 0.150f * k, dr, dg, db } } }
+/* backpack (user: "can't see any bags in the loot"): standing upright like the one the soldier wears - tall bag,
+ * top flap, front pocket, side pockets and two dark shoulder straps, so it does not read as a vest */
+#define PACK(k, r, g, b, dr, dg, db) { 6, { \
+    { 0.140f * k, 0.200f * k, 0.090f * k, 0.0f, 0.200f * k, 0.0f, r, g, b },          /* bag */ \
+    { 0.146f * k, 0.045f * k, 0.096f * k, 0.0f, 0.375f * k, 0.0f, dr, dg, db },       /* top flap */ \
+    { 0.090f * k, 0.085f * k, 0.026f * k, 0.0f, 0.140f * k, 0.105f * k, dr, dg, db }, /* front pocket */ \
+    { 0.030f * k, 0.080f * k, 0.060f * k, -0.168f * k, 0.110f * k, 0.0f, dr, dg, db },/* side pockets */ \
+    { 0.030f * k, 0.080f * k, 0.060f * k, 0.168f * k, 0.110f * k, 0.0f, dr, dg, db }, \
+    { 0.110f * k, 0.170f * k, 0.012f * k, 0.0f, 0.220f * k, -0.098f * k, 0x26, 0x26, 0x24 } } }   /* straps */
 
 static const LShape k_shapes[ITEM_COUNT] = {
     [ITEM_AMMO_LIGHT]  = AMMO_BOX(0xD8, 0xB8, 0x3C, 0xF2, 0xE6, 0xB0),
@@ -55,9 +58,9 @@ static const LShape k_shapes[ITEM_COUNT] = {
     [ITEM_VEST1]       = VEST(0x85, 0x7A, 0x5D, 0x6E, 0x64, 0x4C),
     [ITEM_VEST2]       = VEST(0x5D, 0x6A, 0x4B, 0x4C, 0x58, 0x3E),
     [ITEM_VEST3]       = VEST(0x54, 0x58, 0x54, 0x40, 0x44, 0x40),
-    [ITEM_PACK1]       = PACK(0.88f, 0x6F, 0x5D, 0x45, 0x5A, 0x4C, 0x38),
-    [ITEM_PACK2]       = PACK(1.00f, 0x5D, 0x66, 0x4B, 0x4A, 0x52, 0x3C),
-    [ITEM_PACK3]       = PACK(1.14f, 0x58, 0x5A, 0x50, 0x46, 0x48, 0x40),
+    [ITEM_PACK1]       = PACK(0.90f, 0x8A, 0x74, 0x54, 0x6C, 0x5A, 0x42),
+    [ITEM_PACK2]       = PACK(1.00f, 0x6E, 0x7A, 0x56, 0x56, 0x60, 0x44),
+    [ITEM_PACK3]       = PACK(1.10f, 0x5A, 0x5E, 0x66, 0x44, 0x48, 0x50),
     [ITEM_BANDAGE]     = { 3, {
         { 0.050f, 0.034f, 0.055f, 0.0f, 0.050f, 0.0f, 0xEC, 0xE6, 0xD8 },    /* roll (two boxes = rounded) */
         { 0.034f, 0.050f, 0.055f, 0.0f, 0.050f, 0.0f, 0xE2, 0xDC, 0xCE },
@@ -210,9 +213,20 @@ static const LShape *item_shape(int item, LShape *tmp)
     return tmp;
 }
 
-/* The plain box of an item: its models' bounding box, in the colour of its largest part. */
-static void plain_box(const LShape *s, LBox *o)
+/* The plain box of an item: weapons (long, thin) use their models' bounding box; everything else its largest part
+ * only (user: a backpack's bounding box read as a big crate, not a bag), in that part's colour. */
+static void plain_box(const LShape *s, LBox *o, int whole)
 {
+    if (!whole) {
+        int bi = 0;
+        float big = -1.0f;
+        for (int k = 0; k < s->n; ++k) {
+            const float vol = s->b[k].hx * s->b[k].hy * s->b[k].hz;
+            if (vol > big) { big = vol; bi = k; }
+        }
+        *o = s->b[bi];
+        return;
+    }
     float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f }, big = -1.0f;
     for (int k = 0; k < s->n; ++k) {
         const LBox *b = &s->b[k];
@@ -257,7 +271,7 @@ static void build_cell(LootGL *g, const LootState *l, int c)
                 nd += sh->n;
             } else if (g->item_nbox[i]) {
                 LBox pb;
-                plain_box(sh, &pb);
+                plain_box(sh, &pb, item_weapon_index(it->item) >= 0);
                 box(s_vb + (size_t)(nd + ns) * VERTS_PER_BOX * VSTRIDE, &pb, o, ax, az);
                 g->item_sbox[i] = (uint16_t)(nd + ns);
                 ++ns;

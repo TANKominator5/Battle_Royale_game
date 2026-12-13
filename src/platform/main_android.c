@@ -941,14 +941,16 @@ static void app_poll_devprops(App *a, int64_t now)
         const Player *pl = &a->game.player;
         const float yr = a->game.yaw_deg * 0.017453293f, fx = sinf(yr), fz = -cosf(yr);
         l->n = 0;
-        for (int i = 0; i < 100; ++i) {
-            const float f = 3.0f + (float)(i / 10) * 1.3f, s = ((float)(i % 10) - 4.5f) * 1.3f;
+        const int first = atoi(v), few = first > 1;      /* lootstress N > 1: items N..N+4 in one close row */
+        for (int i = 0; i < (few ? 5 : 100); ++i) {
+            const float f = few ? 2.6f : 3.0f + (float)(i / 10) * 1.3f, s = few ? ((float)i - 2.0f) * 0.9f : ((float)(i % 10) - 4.5f) * 1.3f;
             LootItem *it = &l->items[l->n++];
+            memset(it, 0, sizeof *it);                    /* no stale death-crate link (it hid the items) */
             it->x = pl->x + fx * f - fz * s;
             it->z = pl->z + fz * f + fx * s;
             it->y = world_height(&a->world, it->x, it->z);
             it->yaw_deg = (float)(i * 37 % 360);
-            it->item = (uint8_t)(1 + i % (ITEM_COUNT - 1));
+            it->item = (uint8_t)(few ? 1 + (first - 1 + i) % (ITEM_COUNT - 1) : 1 + i % (ITEM_COUNT - 1));
             it->count = 1;
             it->flags = 0;
         }
