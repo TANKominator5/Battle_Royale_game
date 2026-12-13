@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3s"
+#define GAME_VERSION  "0.0.32-m32"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
