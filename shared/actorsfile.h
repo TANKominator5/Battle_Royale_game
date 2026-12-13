@@ -34,8 +34,8 @@ enum ActorsSectionId {
 enum { ACT_HELI_BODY = 0, ACT_HELI_ROTOR = 1, ACT_HELI_TAIL = 2 };
 #define ACT_HELI_ROTOR_X   0.0f      /* main rotor: vertical axis through here */
 #define ACT_HELI_ROTOR_Z   0.0f
-#define ACT_HELI_TAIL_Y    2.20f     /* tail rotor: axis along x through (y, z) */
-#define ACT_HELI_TAIL_Z    6.15f
+#define ACT_HELI_TAIL_Y    2.78f     /* tail rotor: axis along x through (y, z) */
+#define ACT_HELI_TAIL_Z    7.30f
 /* Parachute: the lines meet at the shoulders; the canopy unfolds (scales) from there. */
 #define ACT_CHUTE_ANCHOR_Y 1.45f
 

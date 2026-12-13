@@ -461,28 +461,348 @@ static void mesh_out(Bytes *out, AMesh *m, uint32_t *nv)
     *nv = m->nv;
 }
 
-/* ---- the helicopter (M20): olive body, glass, boom, fin, skids, rotors ---- */
+static void v3sub(const double a[3], const double b[3], double o[3]);
+static void v3cross(const double a[3], const double b[3], double o[3]);
+static void v3norm(double v[3]);
+static void rod(AMesh *m, int part, const double p0[3], const double p1[3], double r0, double r1, int sides, int caps, const double *rgb);
+
+/* ---- the helicopter (M20; detailed rework 2026-12-13): a generic twin-door utility transport.
+ * Lofted fuselage with a glazed cockpit and open cabin doors, engine cowling with intakes and
+ * exhausts, tapered tail boom, swept fin with the tail rotor, stabilisers with end plates and
+ * navigation lights, tubular skids, a four-blade main rotor with painted tips. Front = -z. ---- */
+typedef struct HSec { double z, cy, rx, rt, rb, e; } HSec;
+
+enum { HR_BODY = 0, HR_GLASS, HR_DARK, HR_BELLY, HR_DOOR };
+static double s_loft_deg;   /* angle round the section of the quad being coloured, 0 = +x, 90 = top */
+
+static void hsec_point(const HSec *s, double t, double p[3])
+{
+    const double c = cos(t), sn = sin(t);
+    p[0] = s->rx * spow(c, 2.0 / s->e);
+    p[1] = s->cy + (sn >= 0.0 ? s->rt : s->rb) * spow(sn, 2.0 / s->e);
+    p[2] = s->z;
+}
+
+/* Fuselage-type loft along z. Each quad gets its own four vertices so a region (glass, open
+ * door, belly) has crisp edges; normals come from the smooth grid. */
+static void loft_z(AMesh *m, int part, const HSec *sec, int ns, int sides,
+                   int (*region)(const double c[3], const double n[3]), const double pal[][3])
+{
+    static double P[24][40][3], N[24][40][3];
+    for (int i = 0; i < ns; ++i)
+        for (int j = 0; j < sides; ++j) hsec_point(&sec[i], 2.0 * 3.14159265358979 * j / sides, P[i][j]);
+    for (int i = 0; i < ns; ++i)
+        for (int j = 0; j < sides; ++j) {
+            const int ip = i > 0 ? i - 1 : i, in = i < ns - 1 ? i + 1 : i;
+            const double *a = P[i][(j + sides - 1) % sides], *b = P[i][(j + 1) % sides];
+            double dt[3], dz[3], n[3];
+            v3sub(b, a, dt);
+            v3sub(P[in][j], P[ip][j], dz);
+            v3cross(dt, dz, n);
+            /* outward: away from the section centre */
+            const double out[3] = { P[i][j][0], P[i][j][1] - sec[i].cy, 0.0 };
+            if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0.0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+            v3norm(n);
+            memcpy(N[i][j], n, sizeof n);
+        }
+    for (int i = 0; i + 1 < ns; ++i)
+        for (int j = 0; j < sides; ++j) {
+            const int j1 = (j + 1) % sides;
+            const double *q[4] = { P[i][j], P[i][j1], P[i + 1][j1], P[i + 1][j] };
+            const double *qn[4] = { N[i][j], N[i][j1], N[i + 1][j1], N[i + 1][j] };
+            double c[3] = { 0, 0, 0 }, cn[3] = { 0, 0, 0 };
+            for (int k = 0; k < 4; ++k)
+                for (int d = 0; d < 3; ++d) { c[d] += q[k][d] * 0.25; cn[d] += qn[k][d] * 0.25; }
+            v3norm(cn);
+            s_loft_deg = 360.0 * (j + 0.5) / sides;
+            const double *rgb = pal[region(c, cn)];
+            uint32_t v[4];
+            for (int k = 0; k < 4; ++k) v[k] = vtx(m, part, q[k], qn[k], rgb);
+            tri(m, v[0], v[1], v[2]);
+            tri(m, v[0], v[2], v[3]);
+        }
+    for (int e = 0; e < 2; ++e) {                     /* end caps (fans) */
+        const int i = e ? ns - 1 : 0;
+        if (sec[i].rx < 0.02) continue;
+        const double cen[3] = { 0.0, sec[i].cy, sec[i].z }, nn[3] = { 0.0, 0.0, e ? 1.0 : -1.0 };
+        const uint32_t c0 = vtx(m, part, cen, nn, pal[HR_BODY]);
+        uint32_t first = 0, prev = 0;
+        for (int j = 0; j <= sides; ++j) {
+            const uint32_t vv = j < sides ? vtx(m, part, P[i][j], nn, pal[HR_BODY]) : first;
+            if (j == 0) first = vv; else tri(m, c0, prev, vv);
+            prev = vv;
+        }
+    }
+}
+
+/* Any six-faced solid from eight corners: 0-3 bottom ring, 4-7 the top ring above them. */
+static void hexa(AMesh *m, int part, const double P[8][3], const double *rgb)
+{
+    static const int F[6][4] = { {0, 1, 2, 3}, {4, 7, 6, 5}, {0, 4, 5, 1}, {1, 5, 6, 2}, {2, 6, 7, 3}, {3, 7, 4, 0} };
+    double cen[3] = { 0, 0, 0 };
+    for (int k = 0; k < 8; ++k)
+        for (int d = 0; d < 3; ++d) cen[d] += P[k][d] / 8.0;
+    for (int f = 0; f < 6; ++f) {
+        double a[3], b[3], n[3], fc[3] = { 0, 0, 0 };
+        v3sub(P[F[f][2]], P[F[f][0]], a);
+        v3sub(P[F[f][3]], P[F[f][1]], b);
+        v3cross(a, b, n);
+        for (int k = 0; k < 4; ++k)
+            for (int d = 0; d < 3; ++d) fc[d] += P[F[f][k]][d] / 4.0;
+        if ((fc[0] - cen[0]) * n[0] + (fc[1] - cen[1]) * n[1] + (fc[2] - cen[2]) * n[2] < 0.0) { n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2]; }
+        uint32_t v[4];
+        for (int k = 0; k < 4; ++k) v[k] = vtx(m, part, P[F[f][k]], n, rgb);
+        tri(m, v[0], v[1], v[2]);
+        tri(m, v[0], v[2], v[3]);
+    }
+}
+
+/* Round rod between two points (tubes, struts, pipes, the mast). */
+static void rod(AMesh *m, int part, const double p0[3], const double p1[3], double r0, double r1, int sides, int caps, const double *rgb)
+{
+    double ax[3], u[3], w[3];
+    v3sub(p1, p0, ax);
+    v3norm(ax);
+    const double ref[3] = { fabs(ax[1]) < 0.9 ? 0.0 : 1.0, fabs(ax[1]) < 0.9 ? 1.0 : 0.0, 0.0 };
+    v3cross(ax, ref, u); v3norm(u);
+    v3cross(ax, u, w); v3norm(w);
+    const uint32_t base = m->nv;
+    for (int e = 0; e < 2; ++e)
+        for (int s = 0; s < sides; ++s) {
+            const double t = 2.0 * 3.14159265358979 * s / sides, c = cos(t), sn = sin(t), r = e ? r1 : r0;
+            const double *o = e ? p1 : p0;
+            const double n[3] = { u[0] * c + w[0] * sn, u[1] * c + w[1] * sn, u[2] * c + w[2] * sn };
+            const double p[3] = { o[0] + n[0] * r, o[1] + n[1] * r, o[2] + n[2] * r };
+            vtx(m, part, p, n, rgb);
+        }
+    for (int s = 0; s < sides; ++s) {
+        const uint32_t a = base + (uint32_t)s, b = base + (uint32_t)((s + 1) % sides);
+        tri(m, a, b, b + (uint32_t)sides);
+        tri(m, a, b + (uint32_t)sides, a + (uint32_t)sides);
+    }
+    if (caps)
+        for (int e = 0; e < 2; ++e) {
+            const double *o = e ? p1 : p0;
+            const double nn[3] = { e ? ax[0] : -ax[0], e ? ax[1] : -ax[1], e ? ax[2] : -ax[2] };
+            const uint32_t c0 = vtx(m, part, o, nn, rgb);
+            uint32_t first = 0, prev = 0;
+            for (int s = 0; s <= sides; ++s) {
+                uint32_t vv = first;
+                if (s < sides) {
+                    const double t = 2.0 * 3.14159265358979 * s / sides, c = cos(t), sn = sin(t), r = e ? r1 : r0;
+                    const double p[3] = { o[0] + (u[0] * c + w[0] * sn) * r, o[1] + (u[1] * c + w[1] * sn) * r, o[2] + (u[2] * c + w[2] * sn) * r };
+                    vv = vtx(m, part, p, nn, rgb);
+                }
+                if (s == 0) first = vv; else tri(m, c0, prev, vv);
+                prev = vv;
+            }
+        }
+}
+
+static int heli_region(const double c[3], const double n[3])
+{
+    const double ax = fabs(c[0]);
+    const double t = s_loft_deg;
+    if (c[2] < -1.70 && c[2] > -3.05 && t > 15.0 && t < 165.0) return HR_GLASS;                    /* bubble cockpit glazing */
+    if (c[2] < -2.55 && c[2] > -3.05 && c[1] > 1.18 && c[1] < 1.36 && ax < 0.55) return HR_DARK;  /* anti-glare panel */
+    if (c[2] > -1.36 && c[2] < 0.88 && c[1] > 0.80 && c[1] < 1.98 && fabs(n[0]) > 0.6) return HR_DOOR;     /* open cabin door */
+    if (c[2] > 1.05 && c[2] < 1.75 && c[1] > 1.35 && c[1] < 1.90 && fabs(n[0]) > 0.6) return HR_GLASS;      /* rear cabin window */
+    if (n[1] < -0.55) return HR_BELLY;
+    return HR_BODY;
+}
+
+static int cowl_region(const double c[3], const double n[3])
+{
+    if (c[2] < -0.45 && c[2] > -0.85 && fabs(n[0]) > 0.5) return HR_DARK;   /* intake grilles */
+    if (c[2] > 1.25 && fabs(n[0]) > 0.45 && c[1] < 2.50) return HR_DARK;    /* exhaust soot */
+    (void)n;
+    return HR_BODY;
+}
+
+static int plain_region(const double c[3], const double n[3]) { (void)c; return n[1] < -0.6 ? HR_BELLY : HR_BODY; }
+
+/* A flat blade/vane: root and tip chords as 4 corners each side of a thin slab. Blade points
+ * along (dx, dz) in the rotor plane (main rotor), or along (dy, dz) at x (tail rotor). */
+static void main_blade(AMesh *m, double ang, double r0, double r1, double y, double c0, double c1, double th, const double *rgb)
+{
+    const double dx = cos(ang), dz = sin(ang), px = -dz, pz = dx;
+    double P[8][3];
+    const double rr[2] = { r0, r1 }, cc[2] = { c0, c1 };
+    for (int e = 0; e < 2; ++e)
+        for (int s = 0; s < 2; ++s) {
+            const double sgn = s ? 1.0 : -1.0, lead = s ? 0.35 : -0.65;   /* thicker leading edge side */
+            const double x = dx * rr[e] + px * cc[e] * sgn * 0.5, z = dz * rr[e] + pz * cc[e] * sgn * 0.5;
+            const int k = e == 0 ? (s ? 1 : 0) : (s ? 2 : 3);
+            (void)lead;
+            P[k][0] = x; P[k][1] = y - th * 0.5; P[k][2] = z;
+            P[k + 4][0] = x; P[k + 4][1] = y + th * 0.5; P[k + 4][2] = z;
+        }
+    hexa(m, ACT_HELI_ROTOR, (const double (*)[3])P, rgb);
+}
+
+static void tail_blade(AMesh *m, double ang, double r0, double r1, double x0, double x1, double cy, double cz, double c0, double c1, const double *rgb)
+{
+    const double dy = cos(ang), dz = sin(ang), py = -dz, pz = dy;
+    double P[8][3];
+    const double rr[2] = { r0, r1 }, cc[2] = { c0, c1 };
+    for (int e = 0; e < 2; ++e)
+        for (int s = 0; s < 2; ++s) {
+            const double sgn = s ? 0.5 : -0.5;
+            const int k = e == 0 ? (s ? 1 : 0) : (s ? 2 : 3);
+            const double y = cy + dy * rr[e] + py * cc[e] * sgn, z = cz + dz * rr[e] + pz * cc[e] * sgn;
+            P[k][0] = x0; P[k][1] = y; P[k][2] = z;
+            P[k + 4][0] = x1; P[k + 4][1] = y; P[k + 4][2] = z;
+        }
+    hexa(m, ACT_HELI_TAIL, (const double (*)[3])P, rgb);
+}
+
 static void helicopter(AMesh *m)
 {
-    static const double C_BODY[3] = { 85, 96, 63 }, C_DARK[3] = { 44, 46, 44 }, C_GLASS[3] = { 36, 46, 54 };
-    const double bc[3] = { 0.0, 1.45, -0.5 }, br[3] = { 1.05, 1.05, 2.05 };
-    ellipsoid(m, ACT_HELI_BODY, bc, br, 10, 6, 0.0, 3.14159265358979, C_BODY, 0.0);
-    const double gc[3] = { 0.0, 1.70, -1.30 }, gr[3] = { 0.88, 0.70, 1.05 };
-    ellipsoid(m, ACT_HELI_BODY, gc, gr, 8, 3, 0.0, 1.70, C_GLASS, 0.0);                        /* windshield */
-    box(m, ACT_HELI_BODY, -0.50, 2.30, -0.70, 0.50, 2.62, 0.95, C_BODY);                        /* engine */
-    box(m, ACT_HELI_BODY, -0.18, 1.45, 1.10, 0.18, 1.85, 6.25, C_BODY);                         /* tail boom */
-    box(m, ACT_HELI_BODY, -0.06, 1.60, 5.70, 0.06, 3.00, 6.40, C_BODY);                         /* fin */
-    box(m, ACT_HELI_BODY, -0.90, 1.60, 5.00, 0.90, 1.68, 5.50, C_BODY);                         /* stabiliser */
-    box(m, ACT_HELI_BODY, -0.08, 2.62, -0.10, 0.08, 2.86, 0.10, C_DARK);                        /* mast */
-    for (int sd = -1; sd <= 1; sd += 2) {
-        box(m, ACT_HELI_BODY, sd * 0.95 - 0.05, 0.00, -1.90, sd * 0.95 + 0.05, 0.08, 1.70, C_DARK);   /* skid */
-        box(m, ACT_HELI_BODY, sd * 0.85 - 0.04, 0.08, -1.05, sd * 0.85 + 0.04, 0.70, -0.95, C_DARK);  /* struts */
-        box(m, ACT_HELI_BODY, sd * 0.85 - 0.04, 0.08, 0.75, sd * 0.85 + 0.04, 0.70, 0.85, C_DARK);
+    static const double PAL[5][3] = {
+        { 100, 112, 72 },  /* body: olive drab */
+        { 52, 70, 78 },    /* glass */
+        { 34, 36, 34 },    /* dark: grilles, anti-glare, soot */
+        { 132, 138, 120 }, /* belly: light grey-green */
+        { 24, 26, 25 },    /* open door: dark cabin inside */
+    };
+    static const double C_METAL[3] = { 58, 60, 60 }, C_BLADE[3] = { 40, 42, 42 }, C_TIP[3] = { 196, 168, 52 };
+    static const double C_RED[3] = { 210, 40, 34 }, C_GREEN[3] = { 40, 190, 70 }, C_WHITE[3] = { 220, 220, 214 };
+    static const double C_SEAT[3] = { 52, 50, 44 };
+    s_blend_w = 0.0; s_blend_other = 0;
+
+    static const HSec fus[] = {
+        { -3.38, 1.18, 0.02, 0.02, 0.02, 2.0 },
+        { -3.30, 1.18, 0.34, 0.30, 0.30, 2.2 },
+        { -3.12, 1.20, 0.58, 0.50, 0.46, 2.4 },
+        { -2.86, 1.26, 0.76, 0.70, 0.58, 2.8 },
+        { -2.55, 1.32, 0.88, 0.84, 0.70, 3.2 },
+        { -2.20, 1.37, 0.96, 0.90, 0.78, 3.6 },
+        { -1.80, 1.40, 1.00, 0.90, 0.83, 4.0 },
+        { -1.36, 1.42, 1.03, 0.88, 0.86, 4.4 },
+        { -0.30, 1.42, 1.04, 0.87, 0.86, 4.6 },
+        {  0.88, 1.42, 1.04, 0.86, 0.86, 4.6 },
+        {  1.40, 1.48, 0.96, 0.80, 0.70, 4.2 },
+        {  1.90, 1.60, 0.78, 0.68, 0.48, 3.4 },
+        {  2.40, 1.72, 0.56, 0.52, 0.34, 2.8 },
+        {  2.85, 1.80, 0.40, 0.38, 0.26, 2.4 },
+    };
+    loft_z(m, ACT_HELI_BODY, fus, (int)(sizeof fus / sizeof fus[0]), 24, heli_region, PAL);
+    for (int i = 1; i < 6; ++i) {                     /* windscreen centre frame */
+        double a[3], b[3];
+        hsec_point(&fus[i], 3.14159265358979 * 0.5, a);
+        hsec_point(&fus[i + 1], 3.14159265358979 * 0.5, b);
+        a[1] += 0.015; b[1] += 0.015;
+        rod(m, ACT_HELI_BODY, a, b, 0.035, 0.035, 4, 0, PAL[HR_BODY]);
     }
-    box(m, ACT_HELI_ROTOR, -5.20, 2.86, -0.13, 5.20, 2.91, 0.13, C_DARK);                       /* main rotor */
-    box(m, ACT_HELI_ROTOR, -0.13, 2.86, -5.20, 0.13, 2.91, 5.20, C_DARK);
-    box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.70, 6.15 - 0.07, 0.22, 2.20 + 0.70, 6.15 + 0.07, C_DARK);   /* tail rotor */
-    box(m, ACT_HELI_TAIL, 0.18, 2.20 - 0.07, 6.15 - 0.70, 0.22, 2.20 + 0.07, 6.15 + 0.70, C_DARK);
+
+    static const HSec cowl[] = {
+        { -1.10, 2.26, 0.10, 0.06, 0.04, 2.4 },
+        { -0.95, 2.32, 0.46, 0.20, 0.10, 2.8 },
+        { -0.60, 2.36, 0.58, 0.30, 0.12, 3.2 },
+        {  0.60, 2.38, 0.60, 0.33, 0.14, 3.4 },
+        {  1.25, 2.34, 0.52, 0.28, 0.12, 3.0 },
+        {  1.80, 2.24, 0.30, 0.16, 0.08, 2.6 },
+        {  2.05, 2.16, 0.06, 0.04, 0.04, 2.4 },
+    };
+    loft_z(m, ACT_HELI_BODY, cowl, (int)(sizeof cowl / sizeof cowl[0]), 14, cowl_region, PAL);
+
+    static const HSec boom[] = {
+        { 2.40, 1.76, 0.44, 0.44, 0.44, 2.0 },
+        { 3.60, 1.84, 0.34, 0.34, 0.34, 2.0 },
+        { 5.00, 1.94, 0.25, 0.25, 0.25, 2.0 },
+        { 6.40, 2.04, 0.19, 0.19, 0.19, 2.0 },
+        { 7.40, 2.12, 0.15, 0.15, 0.15, 2.0 },
+        { 7.55, 2.13, 0.08, 0.08, 0.08, 2.0 },
+    };
+    loft_z(m, ACT_HELI_BODY, boom, (int)(sizeof boom / sizeof boom[0]), 10, plain_region, PAL);
+
+    for (int sd = -1; sd <= 1; sd += 2) {
+        /* exhaust pipes, angled out and back */
+        const double e0[3] = { sd * 0.40, 2.48, 1.10 }, e1[3] = { sd * 0.62, 2.56, 1.62 };
+        rod(m, ACT_HELI_BODY, e0, e1, 0.13, 0.12, 8, 1, PAL[HR_DARK]);
+        /* skids with upturned toes, cross tubes arching to the belly */
+        const double s0[3] = { sd * 1.10, 0.10, 1.70 }, s1[3] = { sd * 1.10, 0.10, -2.20 }, s2[3] = { sd * 1.10, 0.34, -2.62 };
+        rod(m, ACT_HELI_BODY, s0, s1, 0.065, 0.065, 8, 1, C_METAL);
+        rod(m, ACT_HELI_BODY, s1, s2, 0.065, 0.055, 8, 1, C_METAL);
+        for (int k = 0; k < 2; ++k) {
+            const double z = k ? 0.70 : -1.30;
+            const double a0[3] = { sd * 1.10, 0.10, z }, a1[3] = { sd * 0.98, 0.42, z }, a2[3] = { sd * 0.62, 0.62, z };
+            rod(m, ACT_HELI_BODY, a0, a1, 0.06, 0.06, 6, 0, C_METAL);
+            rod(m, ACT_HELI_BODY, a1, a2, 0.06, 0.06, 6, 0, C_METAL);
+        }
+        /* boarding step under the door, door rail above it */
+        box(m, ACT_HELI_BODY, sd > 0 ? 0.98 : -1.18, 0.44, -1.05, sd > 0 ? 1.18 : -0.98, 0.49, 0.55, C_METAL);
+        box(m, ACT_HELI_BODY, sd > 0 ? 1.00 : -1.05, 1.98, -1.50, sd > 0 ? 1.05 : -1.00, 2.04, 1.30, PAL[HR_DARK]);
+        /* pitot tubes on the nose */
+        const double t0[3] = { sd * 0.22, 1.55, -3.05 }, t1[3] = { sd * 0.22, 1.55, -3.55 };
+        rod(m, ACT_HELI_BODY, t0, t1, 0.018, 0.012, 4, 0, C_METAL);
+        /* seats seen through the open door */
+        box(m, ACT_HELI_BODY, sd > 0 ? 0.30 : -0.90, 0.85, 0.20, sd > 0 ? 0.90 : -0.30, 1.30, 0.70, C_SEAT);
+        /* horizontal stabiliser (tapered) with end plates and navigation lights */
+        {
+            double P[8][3] = {
+                { sd * 0.15, 2.00, 5.55 }, { sd * 1.10, 2.00, 5.85 }, { sd * 1.10, 2.00, 6.20 }, { sd * 0.15, 2.00, 6.15 },
+                { sd * 0.15, 2.08, 5.55 }, { sd * 1.10, 2.06, 5.85 }, { sd * 1.10, 2.06, 6.20 }, { sd * 0.15, 2.08, 6.15 },
+            };
+            hexa(m, ACT_HELI_BODY, (const double (*)[3])P, PAL[HR_BODY]);
+            box(m, ACT_HELI_BODY, sd > 0 ? 1.08 : -1.14, 1.86, 5.82, sd > 0 ? 1.14 : -1.08, 2.32, 6.24, PAL[HR_BODY]);
+            box(m, ACT_HELI_BODY, sd > 0 ? 1.13 : -1.17, 2.02, 5.80, sd > 0 ? 1.17 : -1.13, 2.10, 5.90, sd > 0 ? C_GREEN : C_RED);
+        }
+    }
+    /* swept vertical fin and the small ventral fin with its tail skid */
+    {
+        const double P[8][3] = {
+            { -0.06, 2.00, 6.55 }, { 0.06, 2.00, 6.55 }, { 0.06, 2.00, 7.50 }, { -0.06, 2.00, 7.50 },
+            { -0.04, 3.30, 7.25 }, { 0.04, 3.30, 7.25 }, { 0.04, 3.30, 7.72 }, { -0.04, 3.30, 7.72 },
+        };
+        hexa(m, ACT_HELI_BODY, P, PAL[HR_BODY]);
+        const double Q[8][3] = {
+            { -0.04, 1.45, 7.25 }, { 0.04, 1.45, 7.25 }, { 0.04, 1.45, 7.48 }, { -0.04, 1.45, 7.48 },
+            { -0.05, 2.06, 6.90 }, { 0.05, 2.06, 6.90 }, { 0.05, 2.06, 7.45 }, { -0.05, 2.06, 7.45 },
+        };
+        hexa(m, ACT_HELI_BODY, Q, PAL[HR_BODY]);
+        const double k0[3] = { 0.0, 1.50, 7.30 }, k1[3] = { 0.0, 1.30, 7.55 };
+        rod(m, ACT_HELI_BODY, k0, k1, 0.03, 0.03, 4, 0, C_METAL);
+        box(m, ACT_HELI_BODY, -0.05, 3.30, 7.38, 0.05, 3.40, 7.56, C_RED);     /* anti-collision light */
+        box(m, ACT_HELI_BODY, -0.04, 2.08, 7.55, 0.04, 2.16, 7.62, C_WHITE);   /* tail light */
+    }
+    /* belly anti-collision light and antennas */
+    box(m, ACT_HELI_BODY, -0.07, 0.50, 0.95, 0.07, 0.58, 1.10, C_RED);
+    {
+        const double a0[3] = { 0.0, 2.24, 1.95 }, a1[3] = { 0.0, 2.62, 2.25 };
+        rod(m, ACT_HELI_BODY, a0, a1, 0.02, 0.012, 4, 0, PAL[HR_DARK]);
+        const double b0[3] = { 0.30, 0.60, -0.80 }, b1[3] = { 0.30, 0.30, -0.65 };
+        rod(m, ACT_HELI_BODY, b0, b1, 0.015, 0.012, 4, 0, PAL[HR_DARK]);
+    }
+    /* mast and swashplate (body), rotor hub, pitch links and four blades with painted tips */
+    {
+        const double m0[3] = { 0.0, 2.60, 0.0 }, m1[3] = { 0.0, 3.02, 0.0 };
+        rod(m, ACT_HELI_BODY, m0, m1, 0.12, 0.10, 10, 0, C_METAL);
+        const double w0[3] = { 0.0, 2.74, 0.0 }, w1[3] = { 0.0, 2.80, 0.0 };
+        rod(m, ACT_HELI_BODY, w0, w1, 0.26, 0.26, 12, 1, C_METAL);
+        const double h0[3] = { 0.0, 3.00, 0.0 }, h1[3] = { 0.0, 3.16, 0.0 };
+        rod(m, ACT_HELI_ROTOR, h0, h1, 0.30, 0.26, 12, 1, C_METAL);
+        const double c0[3] = { 0.0, 3.16, 0.0 }, c1[3] = { 0.0, 3.30, 0.0 };
+        rod(m, ACT_HELI_ROTOR, c0, c1, 0.10, 0.06, 8, 1, C_METAL);
+        for (int b = 0; b < 4; ++b) {
+            const double ang = b * 3.14159265358979 * 0.5 + 0.3;
+            const double l0[3] = { cos(ang) * 0.22, 2.80, sin(ang) * 0.22 }, l1[3] = { cos(ang) * 0.30, 3.08, sin(ang) * 0.30 };
+            rod(m, ACT_HELI_ROTOR, l0, l1, 0.02, 0.02, 4, 0, C_METAL);
+            main_blade(m, ang, 0.24, 1.00, 3.08, 0.22, 0.30, 0.08, C_METAL);     /* grip */
+            main_blade(m, ang, 1.00, 5.30, 3.10, 0.34, 0.30, 0.05, C_BLADE);
+            main_blade(m, ang, 5.30, 5.70, 3.10, 0.30, 0.28, 0.05, C_TIP);
+        }
+    }
+    /* tail rotor on the right of the fin: hub and four blades with tips */
+    {
+        const double h0[3] = { 0.04, ACT_HELI_TAIL_Y, ACT_HELI_TAIL_Z }, h1[3] = { 0.30, ACT_HELI_TAIL_Y, ACT_HELI_TAIL_Z };
+        rod(m, ACT_HELI_TAIL, h0, h1, 0.07, 0.05, 8, 1, C_METAL);
+        for (int b = 0; b < 4; ++b) {
+            const double ang = b * 3.14159265358979 * 0.5;
+            tail_blade(m, ang, 0.06, 0.62, 0.22, 0.25, ACT_HELI_TAIL_Y, ACT_HELI_TAIL_Z, 0.14, 0.12, C_BLADE);
+            tail_blade(m, ang, 0.62, 0.78, 0.22, 0.25, ACT_HELI_TAIL_Y, ACT_HELI_TAIL_Z, 0.12, 0.11, C_TIP);
+        }
+    }
 }
 
 /* ---- the parachute (M21; ram-air rework after M31): canopy, cascaded lines, risers and a
