@@ -265,8 +265,8 @@ drums 140 766 6
 drums 200 700 4
 truck 152 730 0 92 98 70
 truck 196 752 90 92 98 70
-barrier 230 734 90 6
-barrier 94 768 90 6
+barrier 230 734 90 4.2
+barrier 94 768 90 4.2
 flag 143 720 70 96 60
 flag 157 720 196 40 40
 lamp 140 740

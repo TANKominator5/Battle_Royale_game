@@ -491,13 +491,15 @@ static void props(Map *m)
         double lo, hi;
         ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
         const double b0 = lo - 0.3, top = hi + 0.55;
-        deco(m, x - r, z - r, x + r, z - r + t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
-        deco(m, x - r, z + r - t, x + r, z + r, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
-        deco(m, x - r, z - r + t, x - r + t, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
-        deco(m, x + r - t, z - r + t, x + r, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, solid, 0);
-        deco(m, x - r + t, z - r + t, x + r - t, z + r - t, b0, top - 0.12, 0x46, 0xAE, 0xCE, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
-        deco(m, x - 0.35, z - 0.35, x + 0.35, z + 0.35, top - 0.12, top + 1.1, 0xE2, 0xDD, 0xD0, solid, 1);
-        deco(m, x - 0.8, z - 0.8, x + 0.8, z + 0.8, top + 1.1, top + 1.3, 0xE2, 0xDD, 0xD0, solid, 0);
+        const uint8_t stand = (uint8_t)(solid | MAP_COLL_FLOOR);   /* user: stand on the rim, pedestal and bowl */
+        deco(m, x - r, z - r, x + r, z - r + t, b0, top, 0xDA, 0xD5, 0xC6, stand, 0);
+        deco(m, x - r, z + r - t, x + r, z + r, b0, top, 0xDA, 0xD5, 0xC6, stand, 0);
+        deco(m, x - r, z - r + t, x - r + t, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, stand, 0);
+        deco(m, x + r - t, z - r + t, x + r, z + r - t, b0, top, 0xDA, 0xD5, 0xC6, stand, 0);
+        deco(m, x - r + t, z - r + t, x + r - t, z + r - t, b0, top - 0.12, 0x46, 0xAE, 0xCE, 0, 0);
+        deco(m, x - r + t, z - r + t, x + r - t, z + r - t, b0, top - 0.22, 0, 0, 0, stand, 0)->shape = DECO_HIDDEN;   /* wade: feet just under the water */
+        deco(m, x - 0.35, z - 0.35, x + 0.35, z + 0.35, top - 0.12, top + 1.1, 0xE2, 0xDD, 0xD0, stand, 1);
+        deco(m, x - 0.8, z - 0.8, x + 0.8, z + 0.8, top + 1.1, top + 1.3, 0xE2, 0xDD, 0xD0, stand, 0);
         deco(m, x - 0.6, z - 0.6, x + 0.6, z + 0.6, top + 1.3, top + 1.34, 0x5A, 0xBE, 0xDA, 0, 0);
         deco(m, x - 0.12, z - 0.12, x + 0.12, z + 0.12, top + 1.3, top + 2.1, 0x9C, 0xD8, 0xEA, 0, 1);
     }
@@ -573,11 +575,13 @@ static void props(Map *m)
         double lo, hi;
         ground_span(m, cx - hw - t, cz - hd - t, cx + hw + t, cz + hd + t, &lo, &hi);
         const double base = lo - 0.3, top = hi + 0.6;
-        deco(m, cx - hw - t, cz - hd - t, cx + hw + t, cz - hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
-        deco(m, cx - hw - t, cz + hd, cx + hw + t, cz + hd + t, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
-        deco(m, cx - hw - t, cz - hd, cx - hw, cz + hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
-        deco(m, cx + hw, cz - hd, cx + hw + t, cz + hd, base, top, 0xD8, 0xD4, 0xC8, solid, 0);
-        deco(m, cx - hw, cz - hd, cx + hw, cz + hd, base, top - 0.12, 0x3E, 0xA8, 0xC8, MAP_COLL_MOVE | MAP_COLL_SHOT, 0);
+        const uint8_t stand = (uint8_t)(solid | MAP_COLL_FLOOR);   /* user: stand on the rim and in the water */
+        deco(m, cx - hw - t, cz - hd - t, cx + hw + t, cz - hd, base, top, 0xD8, 0xD4, 0xC8, stand, 0);
+        deco(m, cx - hw - t, cz + hd, cx + hw + t, cz + hd + t, base, top, 0xD8, 0xD4, 0xC8, stand, 0);
+        deco(m, cx - hw - t, cz - hd, cx - hw, cz + hd, base, top, 0xD8, 0xD4, 0xC8, stand, 0);
+        deco(m, cx + hw, cz - hd, cx + hw + t, cz + hd, base, top, 0xD8, 0xD4, 0xC8, stand, 0);
+        deco(m, cx - hw, cz - hd, cx + hw, cz + hd, base, top - 0.12, 0x3E, 0xA8, 0xC8, 0, 0);
+        deco(m, cx - hw, cz - hd, cx + hw, cz + hd, base, top - 0.22, 0, 0, 0, stand, 0)->shape = DECO_HIDDEN;   /* wade: feet just under the water */
     }
     for (int k = 0; k < D.nlounger; ++k) {               /* sun lounger: frame + raised back (ROT 0: along z, back north) */
         const double x = D.lounger[k][0], z = D.lounger[k][1];
@@ -944,7 +948,7 @@ static void landmarks(Map *m)
             lbox(m, x, z, a, -0.25, -0.25, 0.25, 0.25, g - 0.1, g + 1.1, RGB_(0x5A5C5E), SOLID_, 1);
             for (int q = 0; q < 4; ++q)
                 lbox(m, x, z, a, 0.25 + q * L / 4.0, -0.06, 0.25 + (q + 1) * L / 4.0, 0.06, g + 0.9, g + 1.02,
-                     q & 1 ? 0xEE : 0xC0, q & 1 ? 0xEC : 0x30, q & 1 ? 0xE4 : 0x28, 0, 1);
+                     q & 1 ? 0xEE : 0xC0, q & 1 ? 0xEC : 0x30, q & 1 ? 0xE4 : 0x28, MAP_COLL_MOVE | MAP_COLL_SHOT, 1);   /* user: solid */
             break;
         }
         case PF_RUIN: {                      /* X Z W D ROT H: roofless stone shell, broken walls, rubble */
