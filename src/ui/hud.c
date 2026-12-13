@@ -607,10 +607,10 @@ void hud_menu(Batch *b, int32_t w, int32_t h)
     Px p;
     p.kx = (float)w / (float)DISPLAY_REF_W;
     p.ky = (float)h / (float)DISPLAY_REF_H;
-    rect(b, &p, 0.0f, 110.0f, 854.0f, 150.0f, 0x0C100E90u);
-    text_centre(b, &p, 427.0f, 135.0f, 44.0f, COL_TEXT, "SURVIVE ROYALE");
-    text_centre(b, &p, 427.0f, 200.0f, 15.0f, 0xF2C14EFFu, "Land. Loot. Survive the last bot.");
-    text_centre(b, &p, 427.0f, 228.0f, 11.0f, COL_DIM, "Offline - 1 km island - 20 bots");
+    /* the logo (user: the picture, no lettering) is drawn above by the app from the sights texture */
+    rect(b, &p, 0.0f, 250.0f, 854.0f, 62.0f, 0x0C100E90u);
+    text_centre(b, &p, 427.0f, 256.0f, 15.0f, 0xF2C14EFFu, "Land. Loot. Survive the last bot.");
+    text_centre(b, &p, 427.0f, 284.0f, 11.0f, COL_DIM, "Offline - 1 km island - 20 bots");
     text_centre(b, &p, 427.0f, 445.0f, 10.0f, COL_DIM, GAME_VERSION);
 }
 

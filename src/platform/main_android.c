@@ -2805,7 +2805,15 @@ static void app_frame(App *a)
         sb_str(&sb, a->pacer.mode == PACE_HALF ? "28 FPS" : (a->swap_interval == 0 ? "UNCAPPED" : "57 FPS"));
         hud_settings(&a->rend.batch, a->egl.width, a->egl.height, a->set.auto_q, now);
     }
-    if (scene == SCENE_PLAYER && a->match == MATCH_MENU && !a->settings_open) hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
+    if (scene == SCENE_PLAYER && a->match == MATCH_MENU && !a->settings_open) {
+        hud_menu(&a->rend.batch, a->egl.width, a->egl.height);
+        if (renderer_sight_use(&a->rend, SIGHT_LOGO)) {    /* the logo (user): the badge, top centre */
+            const float kx = (float)a->egl.width / (float)DISPLAY_REF_W, ky = (float)a->egl.height / (float)DISPLAY_REF_H;
+            const float s = MENU_LOGO_PX;
+            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, (427.0f - s * 0.5f) * kx,
+                        MENU_LOGO_Y * ky, s * kx, s * ky, 0.0f, 0.0f, (float)SIGHT_W, (float)SIGHT_W, 0xFFFFFFFFu);
+        }
+    }
     HudState hs_top;                                      /* hud_top: drawn after the buttons */
     int hud_top_ok = 0;
     if (scene == SCENE_PLAYER && a->match != MATCH_MENU && !a->settings_open) {      /* HUD v1 (M18); M20 phases */

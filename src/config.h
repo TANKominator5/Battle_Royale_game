@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3l"
+#define GAME_VERSION  "0.0.1-hm3m"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -386,6 +386,8 @@
 #define CTRL_OPEN                520.0f, 308.0f, 120.0f, 64.0f   /* contextual door button (M13b) */
 #define CTRL_CROUCH              812.0f, 236.0f, 36.0f           /* M19: right edge above FIRE (tap = toggle) */
 #define CTRL_PLAY                307.0f, 330.0f, 240.0f, 80.0f   /* M20 start screen */
+#define MENU_LOGO_PX             236.0f /* the logo badge on the start screen (user) */
+#define MENU_LOGO_Y              8.0f
 #define CTRL_HELI_JUMP           640.0f, 300.0f, 180.0f, 80.0f   /* M20 helicopter (PLAN section 8) */
 #define CTRL_CHUTE               610.0f, 372.0f, 190.0f, 76.0f   /* M21 freefall: open the parachute early */
 #define CTRL_RESUME              307.0f, 190.0f, 240.0f, 76.0f   /* M27 pause menu */

@@ -595,12 +595,41 @@ static void render_sight(int w, uint8_t *out)
         }
 }
 
+/* The logo (user): design/logo/logo_title.bmp from tools/logo/make_logo.py, a 32-bit bottom-up BGRA BMP of
+ * SIGHT_W x SIGHT_H, found from the output's folder (<repo>/assets/.. -> <repo>/design/logo). */
+static int load_logo(const char *out_path, uint8_t *dst)
+{
+    char p[1024];
+    snprintf(p, sizeof p, "%s", out_path);
+    char *sl = strrchr(p, '/'), *bs = strrchr(p, '\\');
+    if (bs > sl) sl = bs;
+    if (sl) sl[1] = '\0'; else p[0] = '\0';
+    strncat(p, "../design/logo/logo_title.bmp", sizeof p - strlen(p) - 1);
+    FILE *f = fopen(p, "rb");
+    if (!f) { fprintf(stderr, "sights: %s missing (run tools/logo/make_logo.py)\n", p); return 0; }
+    uint8_t hd[54];
+    int ok = fread(hd, 1, 54, f) == 54 && hd[0] == 'B' && hd[1] == 'M';
+    const int off = hd[10] | hd[11] << 8, w = hd[18] | hd[19] << 8, h = hd[22] | hd[23] << 8, bpp = hd[28];
+    ok = ok && w == SIGHT_W && h == SIGHT_H && bpp == 32 && fseek(f, off, SEEK_SET) == 0;
+    for (int y = SIGHT_H - 1; ok && y >= 0; --y)
+        for (int x = 0; x < SIGHT_W && ok; ++x) {
+            uint8_t px[4];
+            ok = fread(px, 1, 4, f) == 4;
+            uint8_t *o = dst + ((size_t)y * SIGHT_W + x) * 4;
+            o[0] = px[2]; o[1] = px[1]; o[2] = px[0]; o[3] = px[3];
+        }
+    fclose(f);
+    if (!ok) fprintf(stderr, "sights: %s is not a %dx%d 32-bit BMP\n", p, SIGHT_W, SIGHT_H);
+    return ok;
+}
+
 int sights_write(const char *path)
 {
     static uint8_t img[SIGHT_COUNT * SIGHT_BYTES];
-    for (int w = 0; w < SIGHT_COUNT; ++w) {
+    if (!load_logo(path, img + (size_t)SIGHT_LOGO * SIGHT_BYTES)) return 1;
+    for (int w = 0; w < SIGHT_LOGO; ++w) {
         render_sight(w, img + (size_t)w * SIGHT_BYTES);
-        printf("  sight %d/%d\n", w + 1, SIGHT_COUNT);
+        printf("  sight %d/%d\n", w + 1, SIGHT_LOGO);
         fflush(stdout);
     }
     const OutSection sec[1] = { { SIGSEC_IMAGES, SIGHT_COUNT, SIGHT_BYTES, sizeof img, img } };

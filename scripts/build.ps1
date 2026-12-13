@@ -66,6 +66,7 @@ $aaptArgs = @('package', '-f',
     '-M', (Join-Path $RepoRoot 'AndroidManifest.xml'),
     '-I', $PlatformJar,
     '-F', $unaligned,
+    '-S', (Join-Path $RepoRoot 'res'),             # the app icon (res/mipmap-*/ic_launcher.png, tools/logo/make_logo.py)
     '-0', 'bin')                                   # .bin assets stored uncompressed (mmap-able)
 $assets = Join-Path $RepoRoot 'assets'
 if ((Test-Path $assets) -and (Get-ChildItem $assets -File -Recurse | Select-Object -First 1)) {
