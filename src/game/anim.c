@@ -436,9 +436,11 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
     /* Legs follow the travel direction: the pelvis takes only part of the turn (the waist seam can't
      * twist far), the thighs turn at the hips for the rest; the chest keeps the facing. */
     const float hip = s->leg_yaw * ANIM_HIP_TWIST;
+    const float torso = s->leg_yaw * ANIM_TORSO_FOLLOW * (1.0f - s->aim);   /* the upper body turns a little too, not while aiming */
     r[ACT_PELVIS][0] = g.pelv_yaw * amp - hip;
-    r[ACT_CHEST][0] = g.chest_yaw * amp + hip;
+    r[ACT_CHEST][0] = g.chest_yaw * amp + hip - torso;
     r[ACT_THIGH_L][0] = r[ACT_THIGH_R][0] = -(s->leg_yaw - hip);
+    r[ACT_HEAD][0] = torso;                                           /* the head keeps looking ahead */
     r[ACT_CHEST][1] = lerpf(0.8f * breath, g.chest_pitch, amp);
 
     if (armed) {
