@@ -525,28 +525,6 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     }
     if (st->med) med_ring(b, &p, st);                     /* using a med: ring, seconds, name (CANCEL is a button) */
 
-    /* Weapon in hand (silhouette), rounds loaded / in the bag, bottom right between RELOAD and JUMP. */
-    if (st->weapon && st->weapon[0]) {
-        char n[16] = "";
-        if (st->ammo >= 0) {
-            StrBuf s2;
-            sb_init(&s2, n, (int)sizeof n);
-            sb_u32(&s2, (uint32_t)(st->mag < 0 ? 0 : st->mag));
-            sb_str(&s2, "/");
-            sb_u32(&s2, (uint32_t)st->ammo);
-        }
-        if (st->reload_k > 0.0f) {                        /* reload progress above the weapon */
-            text_centre(b, &p, 700.0f, 424.0f, 11.0f, 0xF2C14EFFu, "RELOADING");
-            rect(b, &p, 650.0f, 440.0f, 100.0f, 4.0f, 0x10141290u);
-            rect(b, &p, 650.0f, 440.0f, 100.0f * st->reload_k, 4.0f, 0xF2C14EFFu);
-        }
-        const float iw = 72.0f, wa = n[0] ? text_w(b, &p, 17.0f, n) + 6.0f : 0.0f, x = 700.0f - (iw + wa) * 0.5f;
-        rect(b, &p, x - 4.0f, 448.0f, iw + wa + 8.0f, 28.0f, 0x10141260u);
-        if (st->weapon_icon >= 0) batch_icon(b, st->weapon_icon, x * p.kx, 449.0f * p.ky, iw * p.kx, 26.0f * p.ky, 0xFFFFFFF0u);
-        else text(b, &p, x, 456.0f, 12.0f, COL_DIM, st->weapon);
-        if (n[0]) text(b, &p, x + iw + 6.0f, 453.0f, 17.0f, (st->mag > 0 || st->ammo > 0) ? COL_TEXT : COL_HP_LOW, n);
-    }
-
     /* Gear, bottom left above the round BAG (the backpack level is on BAG itself). */
     gear_icon(b, &p, 12.0f, 376.0f, "H", st->helmet);
     gear_icon(b, &p, 46.0f, 376.0f, "V", st->vest);
@@ -597,6 +575,18 @@ void hud_top(Batch *b, int32_t w, int32_t h, const HudState *st)
         }
     }
     if (st->med_open) med_column(b, &p, st);              /* the med list above MED */
+    if (st->reload_k > 0.0f && st->reload_btn) {          /* RELOAD: a ring filling clockwise, the seconds left inside */
+        const float c[3] = { CTRL_RELOAD };
+        disc(b, &p, c[0], c[1], c[2] - 1.0f, 0x10141298u);                               /* dims the icon */
+        arc(b, &p, c[0], c[1], c[2] + 1.0f, 3.0f, 1.0f, 0xF4F4F030u);
+        arc(b, &p, c[0], c[1], c[2] + 1.0f, 3.0f, st->reload_k, 0xF4F4F0F0u);
+        char t[12];
+        StrBuf sb;
+        sb_init(&sb, t, (int)sizeof t);
+        sb_fixed(&sb, st->reload_left < 0.0f ? 0.0f : st->reload_left, 1);
+        sb_char(&sb, 'S');
+        text_centre(b, &p, c[0], c[1] - 7.0f, 14.0f, COL_TEXT, t);
+    }
     if (st->bag_btn) {                                    /* BAG: load on its rim, backpack level bottom right */
         const float c[3] = { CTRL_BAG };
         const float k = st->bag_k < 0.0f ? 0.0f : (st->bag_k > 1.0f ? 1.0f : st->bag_k);

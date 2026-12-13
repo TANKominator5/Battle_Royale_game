@@ -42,6 +42,7 @@ typedef struct HudState {
     int         ammo;              /* its ammo in the bag (-1 = none) */
     int         mag;               /* M22: rounds loaded (-1 = no weapon) */
     float       reload_k;          /* 0 = not reloading, else 0..1 progress */
+    float       reload_left;       /* seconds left, shown inside RELOAD */
     int         sight;             /* M22 view through the sight: 0 none, 1 iron, 2 red dot, 3 2x, 4 4x */
     float       crosshair;         /* hip crosshair gap, reference units (<0 = dot only) */
     float       kick;              /* recoil punch (degrees): the sight jumps */
@@ -71,6 +72,7 @@ typedef struct HudState {
     int         med_sel;           /* the med on it (ITEM_*), 0 = none carried */
     int         med_sel_count, med_sel_usable;
     int         bag_btn;           /* the round BAG is shown */
+    int         reload_btn;        /* RELOAD is on screen */
     float       bag_k;             /* backpack load 0..1 (its rim) */
     int         med_open;          /* the med column above MED is shown */
     int         med_count[HUD_MEDS];   /* meds in the bag */

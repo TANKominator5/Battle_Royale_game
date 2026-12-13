@@ -326,14 +326,44 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
         else draw_label(b, px, u->x, u->y, u->label, u->value, COL_TEXT);
     } else {
         const float x = u->x * px->kx, y = u->y * px->ky, w = u->w * px->kx, h = u->h * px->ky;
-        batch_rect(b, x, y, w, h, fill);
-        batch_outline(b, x, y, w, h, 1.0f, edge);                  /* thin borders (user) */
+        if (u->icon || (u->label[0] >= '1' && u->label[0] <= '2' && !u->label[1])) {
+            /* Weapon slot (user): dark glass, the gun in hand gets a gold frame and a white silhouette, the other
+             * one stays grey; its rounds sit inside, bottom left: loaded (big) / in the bag (small). */
+            const int on = u->active != 0;
+            batch_rect(b, x, y, w, h, held ? 0x2A2E2AB0u : (on ? 0x1A1C1AA0u : 0x10121080u));
+            if (on) {
+                const float t = px->kx * 1.5f < 1.5f ? 1.5f : px->kx * 1.5f;
+                batch_outline(b, x, y, w, h, t, 0xF2C14EFFu);
+            } else {
+                batch_outline(b, x, y, w, h, 1.0f, 0xF4F4F040u);
+            }
+            if (!u->icon) {                                        /* empty slot: just its number, faint */
+                const float cap = CTRL_LABEL_CAP * px->ky;
+                batch_hud_text(b, x + (w - batch_hud_text_width(b, cap, u->label)) * 0.5f, y + (h - cap) * 0.5f, cap,
+                               0xFFFFFF50u, u->label);
+                return;
+            }
+            batch_icon(b, u->icon - 1, x + w * 0.10f, y + h * 0.07f, w * 0.80f, h * 0.56f, on ? 0xFFFFFFFFu : 0xFFFFFF78u);
+            const char *sl = u->value;
+            while (*sl && *sl != '/') ++sl;
+            if (u->value[0]) {
+                char mag[8];
+                int n = (int)(sl - u->value);
+                if (n > 7) n = 7;
+                memcpy(mag, u->value, (size_t)n);
+                mag[n] = '\0';
+                const float big = 14.0f * px->ky, small = 10.0f * px->ky;
+                const float tx = x + 5.0f * px->kx, by = y + h - 4.0f * px->ky;
+                const uint32_t mc = mag[0] == '0' && !mag[1] ? 0xE8503CFFu : (on ? COL_TEXT : 0xFFFFFFA0u);
+                batch_hud_text(b, tx, by - big, big, mc, mag);
+                if (*sl) batch_hud_text(b, tx + batch_hud_text_width(b, big, mag) + 1.0f * px->kx, by - small, small,
+                                        on ? 0xF4F4F0C0u : 0xFFFFFF80u, sl);
+            }
+        } else {
+            batch_rect(b, x, y, w, h, fill);
+            batch_outline(b, x, y, w, h, 1.0f, edge);              /* thin borders (user) */
+        }
         if (u->icon) {
-            /* Weapon slot: silhouette, name below, slot number in the corner. */
-            batch_icon(b, u->icon - 1, x + w * 0.08f, y + h * 0.08f, w * 0.84f, h * 0.52f, 0xFFFFFFF0u);
-            const float cap = CTRL_LABEL_CAP * 0.75f * px->ky;
-            batch_hud_text(b, x + (w - batch_hud_text_width(b, cap, u->value)) * 0.5f, y + h * 0.68f, cap, COL_TEXT, u->value);
-            batch_hud_text(b, x + 3.0f * px->kx, y + 3.0f * px->ky, cap, 0xFFFFFF90u, u->label);
         } else if (u->glyph && b->hud_ready) {
             draw_glyph_value(b, px, u, u->x + u->w * 0.5f, u->y + u->h * 0.5f, (u->w < u->h ? u->w : u->h) * 0.72f);
         } else {

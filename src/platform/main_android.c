@@ -1324,7 +1324,15 @@ static void app_update_inventory(App *a, const Controls *c)
             a->slot_hold[k] = 0.0f;
             a->slot_dropped[k] = 0;
         }
-        strncpy(sbn->value, v->weapon[k] ? item_label(v->weapon[k]) : "", sizeof sbn->value - 1);
+        {   /* the slot shows the gun's rounds: loaded / in the bag (user: no separate counter) */
+            StrBuf vs;
+            sb_init(&vs, sbn->value, (int)sizeof sbn->value);
+            if (v->weapon[k]) {
+                sb_u32(&vs, v->mag[k]);
+                sb_char(&vs, '/');
+                sb_u32(&vs, v->count[k_items[v->weapon[k]].ammo]);
+            }
+        }
         sbn->icon = (uint8_t)(v->weapon[k] ? item_weapon_index(v->weapon[k]) + 1 : 0);
         sbn->active = (uint8_t)(v->active == k);
     }
@@ -2819,6 +2827,7 @@ static void app_frame(App *a)
         if (wpn && a->wctl.reloading) {
             const float rs = k_weapons[item_weapon_index(wpn)].reload_s;
             hs.reload_k = 1.0f - a->wctl.reload_t / rs;
+            hs.reload_left = a->wctl.reload_t;
             if (hs.reload_k < 0.01f) hs.reload_k = 0.01f;
         }
         if (wpn && a->wctl.scope_k > 0.95f) {
@@ -2841,6 +2850,7 @@ static void app_frame(App *a)
         hs.med_sel_count = a->med_sel ? (int)v->count[a->med_sel] : 0;
         hs.med_sel_usable = a->med_sel ? health_can_use(&a->health, v, a->med_sel) : 0;
         hs.bag_btn = a->controls.btn[BTN_BAG].visible;
+        hs.reload_btn = a->controls.btn[BTN_RELOAD].visible;
         hs.bag_k = inv_capacity(v) > 0.0f ? inv_weight(v) / inv_capacity(v) : 0.0f;
         hs.hitmark = a->hitmark_t > 0.0f ? (a->hitmark_kill ? 3 : (a->hitmark_head ? 2 : 1)) : 0;
         for (int i = 0; i < 4; ++i) {
