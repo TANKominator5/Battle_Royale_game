@@ -206,6 +206,7 @@ typedef struct App {
     int res_index;                  /* ladder index, -1 = custom */
     int res_w, res_h;               /* requested buffer geometry, 0x0 = native */
     int swap_interval;
+    int swap_forced;                /* dev: debug.sr.swap value that overrides the settings (-1 = none) */
     int load_ms;                    /* dev: CPU busy-work per frame */
     int load_index;
 
@@ -443,7 +444,7 @@ static void app_apply_level(App *a)
     const int mode = l->half ? PACE_HALF : PACE_FULL;
     if (a->pacer.mode != mode) app_set_pace(a, mode);
     /* Uncapped (user): no vsync wait; the panel still shows at most one frame per refresh. */
-    const int interval = (a->set.half == 2 && !l->half) ? 0 : SWAP_INTERVAL_DEFAULT;
+    const int interval = a->swap_forced >= 0 ? a->swap_forced : ((a->set.half == 2 && !l->half) ? 0 : SWAP_INTERVAL_DEFAULT);
     if (a->swap_interval != interval) app_set_swap_interval(a, interval);
 }
 
@@ -843,8 +844,10 @@ static void app_poll_devprops(App *a, int64_t now)
             LOGW("debug.sr.res: bad value '%s'", v);
         }
     }
-    if (devprop_changed(&a->prop_swap, v))
+    if (devprop_changed(&a->prop_swap, v)) {
+        a->swap_forced = v[0] ? atoi(v) : -1;               /* kept: settings and quality changes do not undo it */
         app_set_swap_interval(a, v[0] ? atoi(v) : SWAP_INTERVAL_DEFAULT);
+    }
     if (devprop_changed(&a->prop_pace, v))
         app_set_pace(a, (strcmp(v, "half") == 0) ? PACE_HALF
                         : (v[0] == '\0' ? (PACE_HALF_DEFAULT ? PACE_HALF : PACE_FULL) : PACE_FULL));
@@ -2124,6 +2127,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         }
         list[n].bones = bones[n];
         list[n].tint = tint[n];
+        list[n].keep_detail = 1;                            /* the player always keeps the near model */
         ++n;
         if (a->match == MATCH_DROP && a->descent.chute) {   /* flies up the lines, fills, swings and banks */
             float *bn = bones[n];
@@ -2212,7 +2216,9 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
         }
     }
     (void)alpha;
-    const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, &a->rend.counters);
+    /* Governor: the room the soldiers have left under the heavy-scene cap (the scenery is drawn by now). */
+    const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (int)a->rend.counters.tris;
+    const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, room > 1 ? room : 1, &a->rend.counters);
 #if SR_DEV_TOOLS
     PF_ADD(a, PF_ACTORS, clock_thread_cpu_ns() - c0);
     a->act_cpu_acc_ns += clock_thread_cpu_ns() - c0;
@@ -2709,6 +2715,7 @@ static void app_frame(App *a)
 #endif
         terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
                        a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
+        const uint32_t scenery_tris = a->rend.counters.tris;   /* governor: loot detail in heavy views */
 #if SR_DEV_TOOLS
         uint32_t tri_mark = a->rend.counters.tris;
         a->pf_tri_frame[0] = tri_mark;
@@ -2732,7 +2739,8 @@ static void app_frame(App *a)
             const int64_t l0 = clock_thread_cpu_ns();
 #endif
             PF_TRI(3);
-            loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam, a->match == MATCH_GROUND,
+            loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam,
+                        a->match != MATCH_GROUND ? 0 : (scenery_tris > TRI_HEAVY_SCENERY ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
                         &a->rend.counters);
             PF_TRI(2);
 #if SR_DEV_TOOLS
@@ -3292,6 +3300,7 @@ void android_main(struct android_app *android)
     a->res_w = k_ladder[RES_DEFAULT_INDEX][0];
     a->res_h = k_ladder[RES_DEFAULT_INDEX][1];
     a->swap_interval = SWAP_INTERVAL_DEFAULT;
+    a->swap_forced = -1;
     a->egl.swap_interval = SWAP_INTERVAL_DEFAULT;
     a->egl.display = EGL_NO_DISPLAY;
     a->egl.context = EGL_NO_CONTEXT;

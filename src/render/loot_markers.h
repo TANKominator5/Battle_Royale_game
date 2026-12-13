@@ -48,7 +48,7 @@ int  loot_gl_init(LootGL *g);
 void loot_gl_lost(LootGL *g);
 void loot_gl_shutdown(LootGL *g);
 
-/* detail = 0: plain boxes only (from the air, M31). */
+/* detail: full models per near cell (LOOT_DETAIL_MAX; fewer in heavy views); 0 = plain boxes only (from the air, M31). */
 void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *vp, const float cam[3], int detail,
                  RenderCounters *rc);
 

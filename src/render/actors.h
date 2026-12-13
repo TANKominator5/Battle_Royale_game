@@ -43,6 +43,7 @@ typedef struct ActorDraw {
     int   two_sided;         /* no back-face culling (the parachute) */
     const float *bones;      /* ACT_PART_COUNT * 12 */
     const float *tint;       /* ACT_PART_COUNT * 4 */
+    int   keep_detail;       /* the player: never lowered by the triangle governor */
 } ActorDraw;
 
 int  actors_gl_init(ActorsGL *a, AAssetManager *am);
@@ -50,7 +51,9 @@ void actors_gl_lost(ActorsGL *a);
 void actors_gl_shutdown(ActorsGL *a);
 
 /* Picks the detail level by distance; returns the triangles drawn. */
-int  actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], RenderCounters *rc);
+/* tri_budget: triangles the soldiers may use this frame (heavy views); other soldiers drop a level,
+ * farthest first, until they fit (the player keeps the near model). <= 0: no limit. */
+int  actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, RenderCounters *rc);
 
 /* Gear tint table: level 0..3 of helmet / vest / backpack (0 = not worn). */
 void actors_gear_tint(float tint[ACT_PART_COUNT * 4], int helmet, int vest, int pack);

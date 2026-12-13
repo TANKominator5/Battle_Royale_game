@@ -10,7 +10,8 @@
 param(
     [int]$MatchCount = 3,
     [double]$MaxMinutes = 0,       # quick check: stop after this long
-    [string]$Analyze = ''
+    [string]$Analyze = '',
+    [int]$Swap = 1                 # vsync on while profiling (never measure with swap interval 0, AGENTS.md); -1 = the saved setting
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
@@ -23,7 +24,7 @@ if (-not $Analyze) {
     Assert-Device
     $component = "$PackageName/$ActivityName"
     function Invoke-Shell([string]$cmd) { return Get-ToolOutput $Adb @('shell', $cmd) }
-    foreach ($p in 'tp','give','botsnear','botdump','botfight','god','matchtime','botkill','hurt','load','res','pace','ctxlost','soak','where','lootstress','dummies','gputime') {
+    foreach ($p in 'tp','give','botsnear','botdump','botfight','god','matchtime','botkill','hurt','load','res','pace','swap','ctxlost','soak','where','lootstress','dummies','gputime') {
         Invoke-Shell "setprop debug.sr.$p ''" | Out-Null
     }
     Unlock-Phone
@@ -36,6 +37,7 @@ if (-not $Analyze) {
         -ArgumentList @('logcat', '-v', 'time', '-s', "${LogTag}:V", "${PerfTag}:V",
                         'AndroidRuntime:E', 'DEBUG:V', 'libc:F')
     Start-Sleep -Seconds 1
+    if ($Swap -ge 0) { Invoke-Shell "setprop debug.sr.swap $Swap" | Out-Null }   # the saved 'uncapped' turns vsync off
     Invoke-Shell 'setprop debug.sr.soak 1' | Out-Null
     $t0 = Get-Date
     $limit = if ($MaxMinutes -gt 0) { $MaxMinutes } else { 11.5 * $MatchCount + 1 }
@@ -53,7 +55,7 @@ if (-not $Analyze) {
         if (-not $alive) { Write-Host 'the game process is gone'; break }
         if ($m -ne $script:lastShown) { $script:lastShown = $m; Write-Host ("  {0,3} min, matches ended {1}" -f $m, $ended) }
     }
-    foreach ($p in 'soak','gputime') { Invoke-Shell "setprop debug.sr.$p ''" | Out-Null }
+    foreach ($p in 'soak','gputime','swap') { Invoke-Shell "setprop debug.sr.$p ''" | Out-Null }
     Start-Sleep -Seconds 2
     Stop-Process -Id $logProc.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 300

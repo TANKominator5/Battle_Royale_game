@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3r"
+#define GAME_VERSION  "0.0.1-hm3s"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -154,6 +154,13 @@
 /* ---- Soldier (M15) ---- */
 #define ACTOR_LOD0_M             15.0f  /* near model below this camera distance */
 #define ACTOR_LOD1_M             60.0f  /* mid model below this, far model beyond */
+#define ACTORS_MAX_DRAW          40     /* soldiers + helicopter + chutes per frame (capacity) */
+/* Triangle governor (re-profile 2026-12-13: towns peaked at 19.3k): soldiers get the room left under
+ * TRI_HEAVY_CAP after the scenery and a reserve for loot, effects and the HUD drawn later in the frame. */
+#define TRI_HEAVY_CAP            18000  /* PLAN.md section 3: heavy scenes, hard cap */
+#define TRI_LATE_RESERVE         2300   /* loot (full models) + fx + HUD, drawn after the soldiers */
+#define TRI_HEAVY_SCENERY        12000  /* scenery above this: loot keeps fewer full models */
+#define LOOT_DETAIL_MAX_HEAVY    4      /* full loot models per near cell in heavy views (else LOOT_DETAIL_MAX) */
 #define ACTOR_DRAW_DIST_M        250.0f
 #define ANIM_WALK_MAX_MPS        2.0f   /* pure walk cycle up to this speed */
 #define ANIM_RUN_MIN_MPS         4.0f   /* pure run cycle from this speed */

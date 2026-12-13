@@ -406,7 +406,7 @@ void loot_render(LootGL *g, const TerrainGL *t, const LootState *l, const Mat4 *
                     const LootItem *it = &l->items[i];
                     if (!g->item_nbox[i] || cell_of(it->x, it->z) != c) continue;
                     const float dx = it->x - cam[0], dy = it->y - cam[1], dz = it->z - cam[2];
-                    is_near = dx * dx + dy * dy + dz * dz <= d2 && near < LOOT_DETAIL_MAX;
+                    is_near = dx * dx + dy * dy + dz * dz <= d2 && near < detail;
                     sbox = g->item_sbox[i];
                 }
                 if (run_n && (i == l->n || is_near || sbox != run_first + run_n)) {   /* flush the plain run */

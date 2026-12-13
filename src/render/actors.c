@@ -106,7 +106,7 @@ void actors_gl_shutdown(ActorsGL *a)
     actors_gl_lost(a);
 }
 
-int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], RenderCounters *rc)
+int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, RenderCounters *rc)
 {
     if (!a->ready || n <= 0) return 0;
     glEnable(GL_DEPTH_TEST);
@@ -120,10 +120,17 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
     glEnableVertexAttribArray(ATTR_COLOR);
     int bound = -1, tris = 0;
     const float scale = 1.0f / ACTORS_MESH_UNITS;
+    /* Pass 1: visibility and the level by distance; the governor then lowers far soldiers first. */
+    static int8_t lvl[ACTORS_MAX_DRAW];
+    static float dst[ACTORS_MAX_DRAW];
+    if (n > ACTORS_MAX_DRAW) n = ACTORS_MAX_DRAW;
+    int want = 0;
     for (int i = 0; i < n; ++i) {
         const ActorDraw *s = &list[i];
         const float rx = s->pos[0] - cam[0], ry = s->pos[1] + 0.9f - cam[1], rz = s->pos[2] - cam[2];
         const float dist = sqrtf(rx * rx + ry * ry + rz * rz);
+        lvl[i] = -1;
+        dst[i] = dist;
         if (dist > ACTOR_DRAW_DIST_M) continue;
         /* Frustum: bounding sphere (r 1.2 m) against the clip-space side planes. */
         const float *m = vp->m;
@@ -133,7 +140,22 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
         const float rad = s->mesh == ACTOR_HELI ? 7.0f : (s->mesh == ACTOR_CHUTE ? 6.0f : 1.2f);
         const float mr = rad * (fabsf(m[0]) + fabsf(m[5]) + 1.0f);
         if (cw < -1.2f || cx > cw + mr || cx < -cw - mr || cy > cw + mr || cy < -cw - mr) continue;
-        const int l = s->mesh == ACTOR_HELI ? 3 : (s->mesh == ACTOR_CHUTE ? 4 : (dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2)));
+        lvl[i] = (int8_t)(s->mesh == ACTOR_HELI ? 3 : (s->mesh == ACTOR_CHUTE ? 4 : (dist < ACTOR_LOD0_M ? 0 : (dist < ACTOR_LOD1_M ? 1 : 2))));
+        want += lvl[i] == 3 ? a->heli_tris : (lvl[i] == 4 ? a->chute_tris : a->lod_tris[lvl[i]]);
+    }
+    while (tri_budget > 0 && want > tri_budget) {        /* heavy view: the farthest soldier that can still drop, drops a level */
+        int pick = -1;
+        for (int i = 0; i < n; ++i)
+            if (lvl[i] >= 0 && lvl[i] < 2 && !list[i].keep_detail && list[i].mesh == ACTOR_SOLDIER && (pick < 0 || dst[i] > dst[pick])) pick = i;
+        if (pick < 0) break;
+        want -= a->lod_tris[lvl[pick]] - a->lod_tris[lvl[pick] + 1];
+        ++lvl[pick];
+    }
+    for (int i = 0; i < n; ++i) {
+        const ActorDraw *s = &list[i];
+        if (lvl[i] < 0) continue;
+        const float rx = s->pos[0] - cam[0], rz = s->pos[2] - cam[2], dist = dst[i];
+        const int l = lvl[i];
         const ActorLod *lm = l == 3 ? &a->heli : (l == 4 ? &a->chute : &a->lod[l]);
         const int ltris = l == 3 ? a->heli_tris : (l == 4 ? a->chute_tris : a->lod_tris[l]);
         if (s->two_sided) glDisable(GL_CULL_FACE);
