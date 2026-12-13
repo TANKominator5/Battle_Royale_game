@@ -49,7 +49,7 @@ static double bq(Biquad *q, double x)
 
 /* ---- the sound being built -------------------------------------------------- */
 
-static float  g_buf[(int)(SND_RATE * 4.0)];
+static float  g_buf[(int)(SND_RATE * 6.0)];      /* the LMG reload is 5 s */
 static int    g_n;
 static int    g_loop;                              /* loops: no fade at the end (the seam is folded) */
 
@@ -101,6 +101,177 @@ static void crackle(double t0, double span, int n, double amp, double f_lo, doub
         noise(t0 + urnd(0, span), 0.012, amp * urnd(0.4, 1.0), 0.0002, urnd(0.0015, 0.004), 2, urnd(f_lo, f_hi), 1.4);
 }
 
+static void finish(double drive, double target);
+
+/* Mechanical clack (user: reloads sounded like tapping glass): an impulse, a noisy body band at f, a short low
+ * thump and a click on top; only a hint of ring. Real gun parts are mostly noise, not tones. */
+static void clack(double t0, double amp, double f, double dec, double bright)
+{
+    const int i0 = at(t0);
+    if (i0 >= 0 && i0 + 1 < g_n) { g_buf[i0] += (float)(amp * 0.7); g_buf[i0 + 1] -= (float)(amp * 0.4); }
+    noise(t0, dec * 8, amp, 0.0002, dec, 2, f, 1.3);
+    noise(t0, dec * 6, amp * 0.6, 0.0002, dec * 0.8, 0, f * 0.6, 0.7);
+    tone(t0, f * 0.30, f * 0.22, 0.006, amp * 0.55, 0.0004, dec * 1.2, dec * 8);
+    noise(t0, 0.006, amp * 0.5 * bright, 0, 0.0012, 1, 4200, 0.7);
+    const double ring[2] = { f * 2.3, f * 3.7 };
+    for (int k = 0; k < 2; ++k) tone(t0, ring[k], ring[k], 0, amp * 0.07 * bright, 0.0003, 0.006, 0.05);
+}
+
+/* Friction: metal or polymer sliding, a band of noise sweeping f0 -> f1 under a smooth swell. */
+static void scrape(double t0, double dur, double amp, double f0, double f1)
+{
+    Biquad q;
+    bq_init(&q, 2, f0, 2.2);
+    const int i0 = at(t0), n = at(dur);
+    for (int i = 0; i < n && i0 + i < g_n; ++i) {
+        const double u = (double)i / n;
+        if ((i & 31) == 0) bq_set(&q, 2, f0 + (f1 - f0) * u, 2.2);
+        const double env = sin(3.14159265 * u);
+        if (i0 + i >= 0) g_buf[i0 + i] += (float)(bq(&q, rnd()) * amp * env * env);
+    }
+}
+
+/* Cloth / pouch: low rustle with a few soft ticks (hand into the vest). */
+static void rustle(double t0, double dur, double amp)
+{
+    noise(t0, dur, amp, dur * 0.3, dur * 0.4, 2, 1300, 0.6);
+    noise(t0, dur, amp * 0.6, dur * 0.3, dur * 0.4, 0, 500, 0.7);
+    crackle(t0, dur * 0.8, 5, amp * 0.5, 1200, 2600);
+}
+
+/* An empty magazine or a casing hitting the ground: a dull drop and one small bounce. */
+static void drop_thud(double t0, double amp, double f)
+{
+    clack(t0, amp, f, 0.012, 0.3);
+    clack(t0 + 0.09, amp * 0.35, f * 1.1, 0.008, 0.2);
+}
+
+/* Brass casings falling (revolver): small, short, damped pings - kept low so they do not ring. */
+static void casings(double t0, int n, double amp)
+{
+    for (int k = 0; k < n; ++k) {
+        const double t = t0 + urnd(0, 0.18), f = urnd(3000, 4200);
+        tone(t, f, f, 0, amp * urnd(0.5, 1.0), 0.0003, 0.010, 0.05);
+        noise(t, 0.01, amp * 0.5, 0, 0.002, 2, f * 0.6, 1.5);
+    }
+}
+
+/* ---- reloads, one per gun (user): events at the fractions of the gun's reload time the animation uses
+ * (src/game/anim.c: 0.12 at the magazine, 0.35 at the vest, 0.6 under the gun, 0.70 slap, 0.78-0.86 handle;
+ * shotguns: four trips to the port at 0.125 / 0.375 / 0.625 / 0.875). Times mirror k_weapons[].reload_s. */
+static const double k_reload_s[11] = { 1.6, 2.4, 2.2, 1.9, 2.6, 2.8, 3.0, 5.0, 3.5, 2.8, 3.5 };
+
+/* Box magazine change: release, pull out (and drop), pouch, insert, seat; f = the gun's pitch, h = heft. */
+static void mag_change(double T, double f, double h, int drop)
+{
+    clack(0.10 * T, 0.45, f * 1.4, 0.006, 0.8);                           /* release button */
+    scrape(0.12 * T, 0.10, 0.30 * h, f * 0.9, f * 0.6);                   /* magazine slides out */
+    if (drop) drop_thud(0.12 * T + 0.32, 0.35 * h, f * 0.5);              /* it lands */
+    rustle(0.30 * T, 0.16 * T, 0.30);                                     /* the new one from the vest */
+    scrape(0.58 * T, 0.08, 0.30 * h, f * 0.6, f * 0.95);                  /* into the well */
+    clack(0.66 * T, 0.75 * h, f, 0.010, 0.7);                             /* catch */
+    clack(0.70 * T, 0.95 * h, f * 0.8, 0.014, 0.6);                       /* slapped home */
+}
+
+/* Charging handle / bolt: back (scrape + clack), forward (heavier slam). */
+static void charge(double t_back, double t_fwd, double f, double h)
+{
+    scrape(t_back - 0.04, 0.06, 0.30 * h, f * 1.2, f * 0.8);
+    clack(t_back, 0.70 * h, f * 1.2, 0.008, 0.9);
+    scrape(t_fwd - 0.03, 0.04, 0.25 * h, f * 0.8, f * 1.1);
+    clack(t_fwd, 1.00 * h, f * 0.9, 0.012, 0.8);
+}
+
+static void reload_sound(int w)
+{
+    const double T = k_reload_s[w];
+    begin(T + 0.25);
+    switch (w) {
+    case 0:   /* VIPER 9: pistol - light mag, slide release snaps forward */
+        mag_change(T, 1500, 0.7, 1);
+        clack(0.84 * T, 1.0, 1700, 0.009, 1.0);
+        break;
+    case 1:   /* COBRA: revolver - cylinder out, casings fall, speed loader, cylinder snaps shut, hammer */
+        clack(0.08 * T, 0.6, 1300, 0.010, 0.8);
+        scrape(0.10 * T, 0.08, 0.25, 1600, 1100);
+        clack(0.18 * T, 0.5, 1100, 0.008, 0.6);                             /* ejector rod */
+        casings(0.19 * T, 6, 0.10);
+        rustle(0.32 * T, 0.18 * T, 0.30);
+        scrape(0.58 * T, 0.07, 0.25, 900, 1400);
+        clack(0.63 * T, 0.6, 1000, 0.010, 0.5);                             /* rounds in */
+        clack(0.76 * T, 1.0, 1250, 0.012, 0.9);                             /* cylinder shut */
+        clack(0.88 * T, 0.55, 1900, 0.006, 1.0);                            /* hammer back */
+        break;
+    case 2:   /* HORNET: SMG - long straight mag, cocking tube slapped down */
+        mag_change(T, 1250, 0.85, 1);
+        charge(0.80 * T, 0.87 * T, 1400, 0.9);
+        break;
+    case 3:   /* MAMBA: machine pistol - mag in the grip, small bolt */
+        mag_change(T, 1600, 0.7, 1);
+        charge(0.80 * T, 0.86 * T, 1800, 0.7);
+        break;
+    case 4:   /* RAPTOR: assault rifle - curved mag rocked in, heavy charging handle */
+        mag_change(T, 1050, 1.0, 1);
+        charge(0.80 * T, 0.87 * T, 1150, 1.0);
+        break;
+    case 5:   /* FALCON: bullpup - mag behind the grip (duller), side handle */
+        mag_change(T, 900, 1.0, 1);
+        charge(0.81 * T, 0.88 * T, 1300, 0.95);
+        break;
+    case 6:   /* HAWK: marksman rifle - heavy box mag, stiff handle */
+        mag_change(T, 850, 1.1, 1);
+        charge(0.80 * T, 0.88 * T, 1000, 1.15);
+        break;
+    case 7:   /* GRIZZLY: machine gun - feed cover up, box out, belt links, cover down, handle */
+        clack(0.07 * T, 0.9, 900, 0.014, 0.7);                              /* feed cover open */
+        scrape(0.12 * T, 0.18, 0.35, 900, 600);                             /* box off */
+        crackle(0.13 * T, 0.20, 10, 0.25, 1500, 3200);                       /* belt links rattle */
+        drop_thud(0.12 * T + 0.45, 0.5, 400);
+        rustle(0.28 * T, 0.18 * T, 0.35);
+        scrape(0.52 * T, 0.12, 0.35, 600, 900);
+        clack(0.56 * T, 0.8, 800, 0.012, 0.5);                               /* box clipped on */
+        crackle(0.60 * T, 0.25, 12, 0.25, 1500, 3200);                       /* belt laid in */
+        clack(0.72 * T, 1.1, 750, 0.018, 0.7);                               /* cover slammed */
+        charge(0.83 * T, 0.89 * T, 950, 1.2);
+        break;
+    case 8:   /* BULLDOG: pump shotgun - four shells thumbed into the tube, then the pump racked */
+        for (int k = 0; k < 4; ++k) {
+            const double t = (0.125 + 0.25 * k) * T;
+            rustle(t - 0.22, 0.14, 0.18);
+            scrape(t - 0.03, 0.05, 0.25, 1100, 800);
+            clack(t, 0.75, 950, 0.010, 0.6);
+        }
+        scrape(0.93 * T, 0.10, 0.35, 700, 500);
+        clack(0.95 * T, 0.9, 800, 0.012, 0.8);                               /* pump back */
+        clack(0.95 * T + 0.14, 1.0, 950, 0.014, 0.8);                       /* and forward */
+        break;
+    case 9:   /* JACKAL: double barrel - break open, shells pop out and drop, two in, snapped shut */
+        clack(0.05 * T, 0.8, 900, 0.014, 0.7);
+        scrape(0.07 * T, 0.10, 0.25, 800, 500);
+        noise(0.12 * T, 0.03, 0.25, 0.001, 0.008, 2, 1800, 1.5);             /* extractors pop */
+        drop_thud(0.12 * T + 0.20, 0.25, 700);
+        drop_thud(0.12 * T + 0.27, 0.20, 760);
+        for (int k = 0; k < 2; ++k) {
+            const double t = (0.375 + 0.25 * k) * T;
+            rustle(t - 0.25, 0.15, 0.18);
+            scrape(t - 0.02, 0.04, 0.22, 1000, 700);
+            clack(t, 0.6, 800, 0.010, 0.4);
+        }
+        clack(0.92 * T, 1.1, 850, 0.018, 0.8);                               /* shut */
+        break;
+    default:  /* LONGBOW: bolt-action sniper - bolt up and back, mag swap, bolt forward and down */
+        clack(0.06 * T, 0.7, 1100, 0.008, 0.8);                              /* bolt handle up */
+        scrape(0.07 * T, 0.12, 0.35, 1300, 900);
+        clack(0.07 * T + 0.12, 0.8, 1000, 0.010, 0.8);                       /* back */
+        mag_change(T, 900, 1.0, 1);
+        scrape(0.83 * T, 0.12, 0.35, 900, 1300);
+        clack(0.83 * T + 0.12, 1.0, 1000, 0.012, 0.8);                       /* forward */
+        clack(0.83 * T + 0.24, 0.8, 1200, 0.009, 0.9);                       /* and down */
+        break;
+    }
+    finish(0.8, 0.85);
+}
+
 static double peak(void) { double p = 1e-9; for (int i = 0; i < g_n; ++i) p = fmax(p, fabs(g_buf[i])); return p; }
 
 /* Soft saturation for punch, then the peak to `target`. */
@@ -140,44 +311,50 @@ typedef struct GunP {
     double echo1, echo2, echo;              /* terrain reflections */
     double action;                          /* pump / bolt after the shot (s), 0 = none */
     double drive;
+    /* user: "make each one unique" */
+    double body2_f, body2;                  /* a second band: each gun's own colour */
+    double sub;                             /* very low thump (chest) */
+    double hiss;                            /* gas blast hiss (revolver gap, short barrels) */
+    double mech, mech_f, mech_t;            /* the action cycling after the shot (autos), its pitch and delay */
 } GunP;
 
 static const GunP k_guns[11] = {
-    /* VIPER 9: 9 mm pistol, sharp and short */
-    { 0.70, 0.90, 0.0030, 2500,  900, 1.2, 0.70, 0.025, 140, 0.50, 0.030, 0.25, 1500, 0.18, 0.11, 0.26, 0.16, 0,    1.6 },
-    /* COBRA: heavy revolver, deep */
-    { 0.90, 1.00, 0.0040, 1800,  600, 1.0, 0.90, 0.035,  95, 0.80, 0.050, 0.35, 1100, 0.28, 0.13, 0.31, 0.20, 0,    2.0 },
-    /* HORNET: SMG, light and quick */
-    { 0.50, 0.80, 0.0025, 3000, 1100, 1.3, 0.60, 0.020, 160, 0.40, 0.025, 0.20, 1700, 0.12, 0.10, 0.22, 0.12, 0,    1.5 },
-    /* MAMBA: machine pistol, snappy */
-    { 0.45, 0.75, 0.0025, 3400, 1300, 1.5, 0.55, 0.018, 180, 0.35, 0.020, 0.18, 1900, 0.10, 0.10, 0.21, 0.10, 0,    1.4 },
-    /* RAPTOR: assault rifle */
-    { 0.80, 1.00, 0.0030, 2000,  750, 0.9, 0.85, 0.030, 110, 0.70, 0.040, 0.35, 1300, 0.22, 0.12, 0.28, 0.20, 0,    2.2 },
-    /* FALCON: bullpup, a touch brighter */
-    { 0.75, 1.00, 0.0030, 2200,  850, 1.0, 0.80, 0.028, 120, 0.65, 0.038, 0.32, 1400, 0.20, 0.12, 0.27, 0.18, 0,    2.1 },
-    /* HAWK: marksman rifle, big report */
-    { 1.00, 1.10, 0.0035, 1800,  650, 0.9, 0.90, 0.040,  90, 0.85, 0.060, 0.45, 1100, 0.35, 0.15, 0.34, 0.22, 0,    2.4 },
-    /* GRIZZLY: light machine gun */
-    { 0.75, 1.00, 0.0030, 1900,  700, 0.8, 0.90, 0.032,  95, 0.80, 0.045, 0.38, 1200, 0.24, 0.12, 0.28, 0.20, 0,    2.4 },
-    /* BULLDOG: pump shotgun, boom + pump */
-    { 1.30, 0.80, 0.0050, 1200,  450, 0.7, 1.00, 0.050,  70, 1.00, 0.080, 0.50,  900, 0.35, 0.14, 0.33, 0.25, 0.45, 2.6 },
-    /* JACKAL: double barrel */
-    { 1.00, 0.80, 0.0050, 1300,  500, 0.7, 1.00, 0.048,  75, 1.00, 0.075, 0.48,  950, 0.32, 0.14, 0.32, 0.24, 0,    2.6 },
-    /* LONGBOW: sniper, supersonic crack, long tail, bolt */
-    { 1.60, 1.20, 0.0020, 2600,  550, 0.8, 1.00, 0.050,  70, 1.00, 0.090, 0.55, 1000, 0.50, 0.18, 0.42, 0.28, 0.70, 2.6 },
+    /* VIPER 9: 9 mm pistol - tight, snappy pop, slide clack */
+    { 0.60, 0.95, 0.0025, 3000, 1150, 1.4, 0.75, 0.022, 150, 0.45, 0.028, 0.22, 1600, 0.16, 0.10, 0.24, 0.14, 0,    1.8,
+      2400, 0.30, 0.15, 0.20, 0.30, 1900, 0.035 },
+    /* COBRA: heavy revolver - deep boom, hiss from the cylinder gap, long tail */
+    { 0.95, 1.00, 0.0045, 1600,  520, 1.0, 0.95, 0.040,  85, 0.90, 0.060, 0.38, 1000, 0.30, 0.14, 0.33, 0.22, 0,    2.3,
+      1500, 0.35, 0.45, 0.55, 0,    0,    0 },
+    /* HORNET: SMG - light quick "pap", busy bolt */
+    { 0.45, 0.70, 0.0022, 3200, 1250, 1.6, 0.55, 0.018, 170, 0.35, 0.022, 0.18, 1800, 0.11, 0.09, 0.21, 0.10, 0,    1.4,
+      2800, 0.25, 0.10, 0.10, 0.35, 2100, 0.028 },
+    /* MAMBA: machine pistol - very snappy high "tak" */
+    { 0.40, 0.70, 0.0018, 3800, 1500, 1.8, 0.50, 0.015, 200, 0.30, 0.018, 0.15, 2100, 0.09, 0.09, 0.20, 0.09, 0,    1.3,
+      3200, 0.30, 0.05, 0.15, 0.40, 2400, 0.022 },
+    /* RAPTOR: assault rifle - full crack and mid boom, bolt carrier thump */
+    { 0.85, 1.00, 0.0030, 2100,  760, 1.0, 0.85, 0.030, 105, 0.75, 0.042, 0.36, 1300, 0.22, 0.12, 0.29, 0.20, 0,    2.3,
+      1800, 0.35, 0.30, 0.20, 0.35, 1500, 0.045 },
+    /* FALCON: bullpup - brighter, harder crack near the ear, shorter bark */
+    { 0.75, 1.10, 0.0028, 2600,  950, 1.2, 0.75, 0.026, 125, 0.60, 0.036, 0.30, 1500, 0.19, 0.12, 0.27, 0.18, 0,    2.0,
+      2300, 0.40, 0.20, 0.30, 0.30, 1700, 0.040 },
+    /* HAWK: marksman rifle - heavy crack, deep boom, rolling tail */
+    { 1.10, 1.20, 0.0035, 1800,  620, 0.9, 0.95, 0.042,  85, 0.90, 0.065, 0.48, 1050, 0.38, 0.15, 0.35, 0.24, 0,    2.5,
+      1400, 0.30, 0.50, 0.25, 0.30, 1300, 0.060 },
+    /* GRIZZLY: light machine gun - chunky low report, heavy bolt */
+    { 0.80, 0.95, 0.0030, 1900,  680, 0.8, 0.95, 0.034,  92, 0.85, 0.046, 0.40, 1150, 0.25, 0.12, 0.28, 0.20, 0,    2.5,
+      1300, 0.40, 0.45, 0.15, 0.55, 1100, 0.050 },
+    /* BULLDOG: pump shotgun - wide deep blast, then the pump */
+    { 1.35, 0.75, 0.0050, 1100,  420, 0.7, 1.00, 0.055,  68, 1.00, 0.085, 0.52,  850, 0.36, 0.14, 0.33, 0.26, 0.45, 2.7,
+       900, 0.40, 0.60, 0.30, 0,    0,    0 },
+    /* JACKAL: double barrel - the deepest boom, open-air roar */
+    { 1.10, 0.80, 0.0055, 1000,  380, 0.7, 1.00, 0.060,  62, 1.00, 0.090, 0.55,  800, 0.40, 0.15, 0.34, 0.26, 0,    2.8,
+       820, 0.45, 0.70, 0.45, 0,    0,    0 },
+    /* LONGBOW: sniper - huge supersonic crack, deep boom, long echo, the bolt */
+    { 1.70, 1.30, 0.0018, 2800,  560, 0.8, 1.00, 0.050,  68, 1.00, 0.095, 0.58,  950, 0.55, 0.19, 0.44, 0.30, 0.70, 2.7,
+      1250, 0.30, 0.65, 0.20, 0,    0,    0 },
 };
 
-static void metal_slide(double t0, double amp)     /* pump / bolt / charging handle */
-{
-    static const double f1[3] = { 1900, 2700, 4100 }, f2[3] = { 1600, 2500, 3700 };
-    noise(t0, 0.07, amp * 0.5, 0.004, 0.02, 2, 2400, 1.5);
-    metal(t0 + 0.02, f1, 3, amp * 0.7, 0.018);
-    noise(t0 + 0.15, 0.06, amp * 0.5, 0.004, 0.018, 2, 2100, 1.5);
-    metal(t0 + 0.17, f2, 3, amp, 0.022);
-    tone(t0 + 0.17, 180, 180, 0, amp * 0.4, 0.0005, 0.02, 0.1);
-}
-
-static void gunshot(const GunP *g)
+static void gunshot(const GunP *g, int bolt)
 {
     begin(g->len + 0.05);
     g_buf[0] += 1.0f;
@@ -185,7 +362,10 @@ static void gunshot(const GunP *g)
     noise(0, 0.04, g->crack, 0.0001, g->crack_dec, 1, g->crack_hp, 0.7);
     noise(0, 0.25, g->body, 0.0005, g->body_dec, 2, g->body_f, g->body_q);
     noise(0, 0.25, g->body * 0.5, 0.0005, g->body_dec * 1.3, 0, g->body_f * 1.8, 0.7);
+    noise(0, 0.20, g->body2, 0.0004, g->body_dec * 0.8, 2, g->body2_f, 1.2);
     tone(0, g->boom_f * 2.2, g->boom_f, 0.012, g->boom, 0.0008, g->boom_dec, 0.4);
+    tone(0, 58, 42, 0.03, g->sub, 0.002, 0.07, 0.35);
+    if (g->hiss > 0) noise(0, 0.05, g->hiss, 0.0003, 0.012, 1, 5000, 0.7);
     noise(0.002, g->len, g->tail, 0.006, g->tail_dec, 0, g->tail_lp, 0.7);
     /* terrain echoes: low-passed copies of the first 60 ms */
     static float dry[(int)(SND_RATE * 0.06)];
@@ -199,11 +379,25 @@ static void gunshot(const GunP *g)
         for (int i = 0; i < nd + 400 && o + i < g_n; ++i) g_buf[o + i] += (float)(bq(&lp, i < nd ? dry[i] : 0.0) * a);
     }
     finish(g->drive, 0.95);
-    if (g->action > 0) {                         /* pump / bolt after the drive, at its own level */
-        const int n0 = g_n;
-        metal_slide(g->action, 0.20);
-        g_n = n0;
+    const int n0 = g_n;                          /* mechanics after the drive, at their own level */
+    if (g->mech > 0) clack(g->mech_t, g->mech * 0.25, g->mech_f, 0.007, 0.6);
+    if (g->action > 0) {
+        const double t = g->action;
+        if (bolt) {                              /* bolt: up, back, forward, down */
+            clack(t, 0.14, 1100, 0.007, 0.8);
+            scrape(t + 0.02, 0.10, 0.07, 1300, 900);
+            clack(t + 0.13, 0.16, 1000, 0.009, 0.8);
+            scrape(t + 0.22, 0.09, 0.07, 900, 1300);
+            clack(t + 0.32, 0.18, 1000, 0.010, 0.8);
+            clack(t + 0.42, 0.13, 1200, 0.007, 0.9);
+        } else {                                 /* pump: back and forward */
+            scrape(t, 0.09, 0.08, 700, 500);
+            clack(t + 0.08, 0.18, 800, 0.011, 0.8);
+            scrape(t + 0.14, 0.07, 0.07, 500, 800);
+            clack(t + 0.21, 0.20, 950, 0.013, 0.8);
+        }
     }
+    g_n = n0;
 }
 
 static void far_shot(double lp, double dec, double boom_f)
@@ -245,44 +439,23 @@ static void step_floor(int concrete)
 static void build(int id)
 {
     seed(1000 + (uint64_t)id);
-    if (id <= SND_SHOT_LONGBOW) { gunshot(&k_guns[id]); return; }
+    if (id <= SND_SHOT_LONGBOW) { gunshot(&k_guns[id], id == SND_SHOT_LONGBOW); return; }
+    if (id >= SND_RELOAD_VIPER && id <= SND_RELOAD_LONGBOW) { reload_sound(id - SND_RELOAD_VIPER); return; }
     switch (id) {
     case SND_FAR_LIGHT:  far_shot(900, 0.15, 90); break;
     case SND_FAR_MEDIUM: far_shot(650, 0.22, 75); break;
     case SND_FAR_HEAVY:  far_shot(420, 0.32, 60); break;
-    case SND_DRY: {
-        static const double f[2] = { 3200, 4700 };
-        begin(0.08);
-        metal(0, f, 2, 0.6, 0.006);
-        metal(0.03, f, 2, 0.3, 0.005);
-        finish(0, 0.8);
-        break;
-    }
-    case SND_RELOAD: {
-        static const double rel[2] = { 2300, 3600 }, ins[3] = { 1500, 2600, 3900 }, slam[2] = { 1700, 3100 };
-        begin(1.2);
-        metal(0, rel, 2, 0.5, 0.010);
-        noise(0.08, 0.14, 0.25, 0.01, 0.05, 2, 1800, 2.0);               /* magazine out */
-        noise(0.40, 0.14, 0.22, 0.02, 0.05, 2, 1700, 2.0);               /* new one in */
-        metal(0.55, ins, 3, 0.9, 0.020);
-        tone(0.55, 180, 180, 0, 0.40, 0.0005, 0.03, 0.12);
-        noise(0.85, 0.08, 0.30, 0.005, 0.025, 2, 2200, 1.5);             /* charging handle back */
-        static const double hb[2] = { 2800, 4200 };
-        metal(0.87, hb, 2, 0.5, 0.012);
-        metal(0.98, slam, 2, 0.9, 0.025);                                /* forward */
-        tone(0.98, 150, 150, 0, 0.45, 0.0005, 0.03, 0.12);
-        finish(0, 0.8);
-        break;
-    }
-    case SND_EQUIP_GUN: {
-        static const double f[2] = { 2500, 3800 };
-        begin(0.28);
-        noise(0, 0.18, 0.30, 0.03, 0.06, 2, 1200, 0.8);
-        crackle(0.02, 0.12, 6, 0.15, 1500, 3000);
-        metal(0.16, f, 2, 0.5, 0.010);
+    case SND_DRY:                                 /* hammer falls on nothing */
+        begin(0.10);
+        clack(0, 0.9, 1800, 0.006, 1.0);
         finish(0, 0.75);
         break;
-    }
+    case SND_EQUIP_GUN:                           /* sling rustle, the gun shouldered, a check of the action */
+        begin(0.32);
+        rustle(0, 0.18, 0.4);
+        clack(0.17, 0.7, 1100, 0.010, 0.6);
+        finish(0, 0.75);
+        break;
     case SND_IMPACT_DIRT:
         begin(0.25);
         noise(0, 0.20, 0.9, 0.0005, 0.04, 0, 350, 0.7);
@@ -518,7 +691,9 @@ static void write_wav(const char *path, const int16_t *pcm, int n)
 
 static const char *const k_names[SND_COUNT] = {
     "shot_viper9", "shot_cobra", "shot_hornet", "shot_mamba", "shot_raptor", "shot_falcon", "shot_hawk", "shot_grizzly",
-    "shot_bulldog", "shot_jackal", "shot_longbow", "far_light", "far_medium", "far_heavy", "dry_fire", "reload",
+    "shot_bulldog", "shot_jackal", "shot_longbow", "far_light", "far_medium", "far_heavy", "dry_fire", "reload_viper9", "reload_cobra",
+    "reload_hornet", "reload_mamba", "reload_raptor", "reload_falcon", "reload_hawk", "reload_grizzly", "reload_bulldog",
+    "reload_jackal", "reload_longbow",
     "equip_gun", "impact_dirt", "impact_hard", "bullet_whiz", "hurt", "hitmark", "headshot", "kill", "step_grass1",
     "step_grass2", "step_grass3", "step_wood", "step_concrete", "land", "heli_loop", "wind_loop", "chute_open", "pickup",
     "gear", "door", "bandage", "syringe", "ui_click", "death", "win",
@@ -526,7 +701,7 @@ static const char *const k_names[SND_COUNT] = {
 
 int sounds_write(const char *path, const char *wav_dir)
 {
-    static int16_t pcm[SND_RATE * 60];
+    static int16_t pcm[SND_RATE * 120];
     static uint8_t table[SND_COUNT * SND_REC_BYTES];
     uint32_t total = 0;
     double secs = 0.0;

@@ -1982,7 +1982,8 @@ static void app_weapon_step(App *a, float sdt)
         if (!a->melee_hit && 1.0f - a->melee_t / a->melee_len >= MELEE_HIT_U) { a->melee_hit = 1; app_melee_hit(a); }
         if (in_hand != ITEM_NONE) a->melee_t = 0.0f;
     }
-    if (a->wctl.reloading && !a->snd_reloading) sfx(a, SND_RELOAD, 0.6f, 1.0f);              /* M30 */
+    if (a->wctl.reloading && !a->snd_reloading && item_weapon_index(in_hand) >= 0)            /* each gun its own (user) */
+        sfx(a, SND_RELOAD_VIPER + item_weapon_index(in_hand), SFX_RELOAD, 1.0f);
     a->snd_reloading = a->wctl.reloading;
     if (!so.fired) {
         if (wi.fire_pressed && wi.can_fire && in_hand != ITEM_NONE && !a->wctl.reloading && a->inv.mag[a->inv.active] == 0)
