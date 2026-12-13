@@ -463,15 +463,19 @@ static void build(int id)
         crackle(0.002, 0.05, 8, 0.25, 2500, 5000);                       /* grit */
         finish(1.2, 0.9);
         break;
-    case SND_IMPACT_HARD: {
-        static const double f[3] = { 2900, 4400, 6100 };
-        begin(0.32);
-        noise(0, 0.08, 0.8, 0.0003, 0.015, 2, 2600, 1.5);
-        metal(0, f, 3, 0.5, 0.06);
-        tone(0.01, 3000, 1800, 0.12, 0.10, 0.01, 0.12, 0.3);             /* faint ricochet */
-        finish(1.0, 0.9);
+    case SND_IMPACT_HARD:                         /* user: wall hits sounded glassy - a bullet into plaster / brick / wood:
+                                                   * a hard snap, the dull body of the wall, chips and grit spraying */
+        begin(0.40);
+        g_buf[0] += 1.0f; g_buf[1] -= 0.7f;
+        noise(0, 0.02, 0.9, 0.0001, 0.0025, 1, 2200, 0.7);                 /* snap */
+        noise(0, 0.10, 0.8, 0.0003, 0.018, 2, 1100, 0.9);                  /* the wall's body */
+        noise(0, 0.12, 0.6, 0.0005, 0.025, 0, 600, 0.7);
+        tone(0, 210, 140, 0.01, 0.6, 0.0005, 0.022, 0.12);                 /* dull thud */
+        crackle(0.003, 0.05, 12, 0.35, 1800, 4200);                        /* chips flying */
+        crackle(0.06, 0.22, 10, 0.12, 900, 2200);                          /* grit pattering down */
+        noise(0.004, 0.20, 0.12, 0.01, 0.07, 0, 900, 0.7);                 /* dust */
+        finish(1.3, 0.9);
         break;
-    }
     case SND_WHIZ: {
         begin(0.30);
         const int a = at(0.0004), b = at(0.0012);
