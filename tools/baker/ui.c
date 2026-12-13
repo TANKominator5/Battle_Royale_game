@@ -260,12 +260,14 @@ static const IcShape k_btn_icons[UBI_COUNT] = {
     [UBI_CROUCH] = { 5, { DISC(0.56, 0.19, 0.115), SEG(0.54, 0.36, 0.38, 0.58, 0.10), SEG(0.38, 0.58, 0.68, 0.62, 0.09),
                           SEG(0.68, 0.62, 0.62, 0.86, 0.085), SEG(0.30, 0.92, 0.80, 0.92, 0.035) } },     /* bold, knees bent, on the ground */
     [UBI_MED]    = { 2, { BOX(0.5, 0.5, 0.30, 0.10, 0.02), BOX(0.5, 0.5, 0.10, 0.30, 0.02) } },     /* the medical cross */
-    /* backpack (user after milestone 3): rounded bag, carry handle, flap seam, side pockets, an outlined front pocket */
-    [UBI_BAG]    = { 10, { BOX(0.5, 0.58, 0.24, 0.30, 0.10), ARC(0.5, 0.28, 0.10, 0.045, 180.0, 360.0),
-                           BOX(0.225, 0.66, 0.045, 0.15, 0.035), BOX(0.775, 0.66, 0.045, 0.15, 0.035),
-                           CUT_SEG(0.29, 0.44, 0.71, 0.44, 0.022), CUT_DISC(0.5, 0.50, 0.03),
-                           CUT_SEG(0.35, 0.60, 0.65, 0.60, 0.02), CUT_SEG(0.35, 0.60, 0.35, 0.79, 0.02),
-                           CUT_SEG(0.65, 0.60, 0.65, 0.79, 0.02), CUT_SEG(0.35, 0.79, 0.65, 0.79, 0.02) } },
+    /* backpack (user, second redo): tall rounded pack, grab loop on top, top flap seam, a front pocket with its
+     * flap, and the side pockets, so it reads as a backpack, not a padlock */
+    [UBI_BAG]    = { 9, { ARC(0.5, 0.17, 0.085, 0.045, 180.0, 360.0),
+                          BOX(0.5, 0.55, 0.235, 0.35, 0.17),
+                          BOX(0.235, 0.70, 0.035, 0.13, 0.03), BOX(0.765, 0.70, 0.035, 0.13, 0.03),
+                          CUT_SEG(0.30, 0.38, 0.70, 0.38, 0.025),
+                          CUT_SEG(0.36, 0.56, 0.64, 0.56, 0.022), CUT_SEG(0.36, 0.56, 0.36, 0.80, 0.022),
+                          CUT_SEG(0.64, 0.56, 0.64, 0.80, 0.022), CUT_SEG(0.36, 0.64, 0.64, 0.64, 0.02) } },
     [UBI_PAUSE]  = { 2, { BOX(0.37, 0.5, 0.075, 0.25, 0.02), BOX(0.63, 0.5, 0.075, 0.25, 0.02) } },
     [UBI_DOOR_OPEN]  = { 5, { SEG(0.26, 0.10, 0.74, 0.10, 0.03), SEG(0.74, 0.10, 0.74, 0.90, 0.03), SEG(0.26, 0.10, 0.26, 0.90, 0.03),
                               TRI(0.29, 0.13, 0.56, 0.25, 0.56, 0.80), TRI(0.29, 0.13, 0.56, 0.80, 0.29, 0.90) } },

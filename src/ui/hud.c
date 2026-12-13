@@ -579,8 +579,11 @@ void hud_top(Batch *b, int32_t w, int32_t h, const HudState *st)
         const float r[4] = { CTRL_MED };
         const float ax = r[0] + r[2] * 0.5f, ay = r[1] + CTRL_MED_TAB_H * 0.5f, up = st->med_open ? -1.0f : 1.0f;
         rect(b, &p, r[0], r[1] + CTRL_MED_TAB_H - 1.0f, r[2], 1.0f, 0xF4F4F060u);
-        bar(b, &p, ax - 8.0f, ay + 3.5f * up, ax, ay - 3.5f * up, 1.4f, COL_TEXT);           /* "^" opens, "v" closes */
-        bar(b, &p, ax, ay - 3.5f * up, ax + 8.0f, ay + 3.5f * up, 1.4f, COL_TEXT);
+        int others = 0;                                   /* the list holds only the meds not on MED */
+        for (int i = 0; i < HUD_MEDS; ++i) others += st->med_count[i] > 0;
+        const uint32_t ac = others ? COL_TEXT : COL_DIM;
+        bar(b, &p, ax - 8.0f, ay + 3.5f * up, ax, ay - 3.5f * up, 1.4f, ac);                 /* "^" opens, "v" closes */
+        bar(b, &p, ax, ay - 3.5f * up, ax + 8.0f, ay + 3.5f * up, 1.4f, ac);
         const float sy = r[1] + CTRL_MED_TAB_H, sh = r[3] - CTRL_MED_TAB_H;
         if (st->med_sel) {
             med_icon(b, &p, st->med_sel, ax, sy + sh * 0.44f, !st->med_sel_usable);

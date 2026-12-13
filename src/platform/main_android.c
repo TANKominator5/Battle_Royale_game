@@ -1366,6 +1366,11 @@ static void app_update_inventory(App *a, const Controls *c)
             a->med_sel = 0;
             for (int i = 0; i < HUD_MEDS && !a->med_sel; ++i) if (cnt[i]) a->med_sel = k_med_items[i];
         }
+        int others = 0;                                    /* the list shows only the meds NOT on MED (user) */
+        for (int i = 0; i < HUD_MEDS; ++i) {
+            if (k_med_items[i] == a->med_sel) cnt[i] = 0;
+            others += cnt[i];
+        }
         if (c->panel_tap && a->panel_kind == PANEL_MED && a->med_open) {
             const int hit = hud_medcol_hit(a->medcol_cnt, c->tap_x, c->tap_y);
 #if SR_DEV_TOOLS
@@ -1398,13 +1403,13 @@ static void app_update_inventory(App *a, const Controls *c)
             if (a->med_btn_cancel) a->w_med = 1;           /* CANCEL */
             else if (on_tab || a->med_open) {
                 if (a->med_open) a->med_open = 0;
-                else if (total > 0) { a->med_open = 1; a->inv_open = 0; a->map_open = 0; }
+                else if (others > 0) { a->med_open = 1; a->inv_open = 0; a->map_open = 0; }
             } else if (a->med_sel && health_can_use(&a->health, v, a->med_sel)) {
                 a->w_med_item = a->med_sel;                /* the med on MED */
             }
         }
         /* the bag or the map opening (or a med starting) closes the column */
-        if (total == 0 || a->health.med || a->w_med_item || a->map_open || a->inv_open || a->match != MATCH_GROUND)
+        if (total == 0 || others == 0 || a->health.med || a->w_med_item || a->map_open || a->inv_open || a->match != MATCH_GROUND)
             a->med_open = 0;
         UiButton *mb = &a->controls.btn[BTN_MED];
         if (!a->med_btn_cancel) {                          /* the count is drawn on the square (hud_top) */
@@ -2828,7 +2833,7 @@ static void app_frame(App *a)
         hs.med_left = a->health.med ? a->health.use_len - a->health.use_t : 0.0f;
         hs.med_open = a->med_open && a->controls.btn[BTN_MED].visible;
         for (int i = 0; i < HUD_MEDS; ++i) {
-            hs.med_count[i] = (int)v->count[k_med_items[i]];
+            hs.med_count[i] = k_med_items[i] == a->med_sel ? 0 : (int)v->count[k_med_items[i]];   /* list: the others */
             hs.med_usable[i] = health_can_use(&a->health, v, k_med_items[i]);
         }
         hs.med_btn = a->controls.btn[BTN_MED].visible && !a->med_btn_cancel;
