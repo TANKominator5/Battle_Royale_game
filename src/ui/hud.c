@@ -99,7 +99,7 @@ static void gear_icon(Batch *b, const Px *p, float x, float y, const char *lette
     rect(b, p, x, y, 30.0f, 22.0f, level ? 0x101412A0u : 0x10141250u);
     rect(b, p, x, y + 20.0f, 30.0f, 2.0f, k_lv[level & 3]);
     char t[4] = { letter[0], level ? (char)('0' + level) : 0, 0, 0 };
-    text_centre(b, p, x + 15.0f, y + 4.0f, 13.0f, level ? COL_TEXT : COL_DIM, t);
+    text_centre(b, p, x + 15.0f, y + 5.0f, 12.0f, level ? COL_TEXT : COL_DIM, t);
 }
 
 /* A quarter texture (UI_MASK / UI_RING) mirrored into a full circle of radius r at (cx, cy). */
@@ -512,7 +512,7 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
 
     /* Health bar (277, 456, 300 x 14), 10 segments. */
     {
-        const float x0 = 277.0f, y0 = 461.0f, bw = 300.0f, bh = 12.0f;     /* below the weapon slots */
+        const float x0 = 326.0f, y0 = 462.0f, bw = 286.0f, bh = 8.0f;      /* below the gear and the weapon slots */
         float hp = st->hp < 0.0f ? 0.0f : (st->hp > 100.0f ? 100.0f : st->hp);
         rect(b, &p, x0 - 2.0f, y0 - 2.0f, bw + 4.0f, bh + 4.0f, 0x10141290u);
         rect(b, &p, x0, y0, bw * hp / 100.0f, bh, hp < 25.0f ? COL_HP_LOW : COL_HP);
@@ -526,8 +526,8 @@ void hud_draw(Batch *b, int32_t w, int32_t h, const HudState *st)
     if (st->med) med_ring(b, &p, st);                     /* using a med: ring, seconds, name (CANCEL is a button) */
 
     /* Gear, bottom left above the round BAG (the backpack level is on BAG itself). */
-    gear_icon(b, &p, 12.0f, 376.0f, "H", st->helmet);
-    gear_icon(b, &p, 46.0f, 376.0f, "V", st->vest);
+    gear_icon(b, &p, 326.0f, 409.0f, "H", st->helmet);    /* compact strip: between MED and the slots */
+    gear_icon(b, &p, 326.0f, 434.0f, "V", st->vest);
 }
 
 /* A ring arc (clockwise from the top) of k of a full turn, radius r, thickness t. */

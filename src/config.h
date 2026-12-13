@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3f"
+#define GAME_VERSION  "0.0.1-hm3g"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -255,7 +255,7 @@
 #define BOT_EYE_Y                1.55f
 #define BOT_REACT_MIN_S          0.5f
 #define BOT_REACT_MAX_S          0.9f
-#define BOT_SPREAD_MUL           2.5f   /* x the gun's spread */
+#define BOT_SPREAD_MUL           4.8f   /* x the gun's spread (2.5 before the guns were tightened: bots stay as accurate as before) */
 #define BOT_AIM_ERR_DEG          0.6f
 #define BOT_ADS_M                40.0f  /* aimed spread beyond this */
 #define BOT_DMG_MULT             0.7f
@@ -297,11 +297,11 @@
 #define SCOPE_RD_FOV_LESS        4.0f   /* red dot: a little tighter than the iron sights */
 #define SCOPE_EYE_Y_M            1.58f  /* eye height through the sight (standing) */
 #define SCOPE_EYE_CROUCH_M       0.45f  /* ... lower when crouched */
-#define SPREAD_MOVING_MUL        1.5f
+#define SPREAD_MOVING_MUL        1.3f   /* user: bullets too inaccurate (was 1.5) */
 #define SPREAD_AIR_MUL           2.5f
 #define SPREAD_CROUCH_MUL        0.8f
-#define BLOOM_PER_SHOT           0.12f  /* x hip spread */
-#define BLOOM_MAX                0.8f
+#define BLOOM_PER_SHOT           0.08f  /* x hip spread (was 0.12) */
+#define BLOOM_MAX                0.5f   /* was 0.8 */
 #define BLOOM_DECAY              4.0f   /* 1/s */
 #define RECOIL_RECOVER_DELAY     0.12f  /* s after the last shot */
 #define RECOIL_CROUCH_MUL        0.8f
@@ -374,11 +374,11 @@
 #define CTRL_ADS                 640.0f, 250.0f, 36.0f
 #define CTRL_RELOAD              652.0f, 410.0f, 36.0f
 #define CTRL_JUMP                790.0f, 428.0f, 36.0f
-#define CTRL_MED                 228.0f, 370.0f, 64.0f, 86.0f   /* user: a square holding a med, its list arrow on top */
-#define CTRL_MED_TAB_H           22.0f  /* the arrow strip at the top of MED: opens / closes the list */
+#define CTRL_MED                 264.0f, 396.0f, 58.0f, 62.0f   /* user: a square holding a med, its list arrow on top (compact strip) */
+#define CTRL_MED_TAB_H           18.0f  /* the arrow strip at the top of MED: opens / closes the list */
 /* M3 fix: PLAN.md's slots overlapped RELOAD and PICK UP overlapped FIRE/ADS. */
-#define CTRL_SLOT1               372.0f, 392.0f, 92.0f, 64.0f   /* M18: up, the health bar sits below; M19: 64 tall */
-#define CTRL_SLOT2               468.0f, 392.0f, 92.0f, 64.0f
+#define CTRL_SLOT1               360.0f, 408.0f, 124.0f, 50.0f  /* user: compact strip - wide, short; health bar below */
+#define CTRL_SLOT2               488.0f, 408.0f, 124.0f, 50.0f
 #define CTRL_PICKUP              330.0f, 300.0f, 170.0f, 64.0f   /* below-left of the crosshair (M17) */
 #define CTRL_BAG                 44.0f, 436.0f, 30.0f           /* user: round, bottom-left corner; its rim fills with the load */
 #define CTRL_PAUSE               16.0f, 16.0f, 64.0f, 64.0f
@@ -485,9 +485,9 @@
  * bottom, then first-aid kit, then health shot), with a collapse arrow on top.
  * While a med is in use: a progress ring with the seconds left, its name and
  * MED turned into CANCEL under it. Reference units (854x480). */
-#define MEDCOL_X                 228.0f /* column left edge: over MED */
-#define MEDCOL_BOTTOM            366.0f /* bottom of the lowest slot (MED's arrow strip starts at 370) */
-#define MEDCOL_SLOT              64.0f  /* square slots: each one touch target */
+#define MEDCOL_X                 264.0f /* column left edge: over MED */
+#define MEDCOL_BOTTOM            392.0f /* bottom of the lowest slot (MED's arrow strip starts at 396) */
+#define MEDCOL_SLOT              58.0f  /* square slots: each one touch target (as wide as MED) */
 #define MEDCOL_GAP               6.0f
 #define MEDCOL_HEAD_H            26.0f  /* the collapse arrow above the slots (tap = close) */
 #define MEDCOL_RGBA              0x101412C0u   /* slot fill */

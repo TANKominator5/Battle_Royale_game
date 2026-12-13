@@ -343,7 +343,7 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
                                0xFFFFFF50u, u->label);
                 return;
             }
-            batch_icon(b, u->icon - 1, x + w * 0.10f, y + h * 0.07f, w * 0.80f, h * 0.56f, on ? 0xFFFFFFFFu : 0xFFFFFF78u);
+            batch_icon(b, u->icon - 1, x + w * 0.40f, y + h * 0.12f, w * 0.57f, h * 0.76f, on ? 0xFFFFFFFFu : 0xFFFFFF78u);
             const char *sl = u->value;
             while (*sl && *sl != '/') ++sl;
             if (u->value[0]) {
@@ -353,7 +353,7 @@ static void draw_button(Batch *b, const Px *px, const UiButton *u)
                 memcpy(mag, u->value, (size_t)n);
                 mag[n] = '\0';
                 const float big = 14.0f * px->ky, small = 10.0f * px->ky;
-                const float tx = x + 5.0f * px->kx, by = y + h - 4.0f * px->ky;
+                const float tx = x + 5.0f * px->kx, by = y + h - 6.0f * px->ky;
                 const uint32_t mc = mag[0] == '0' && !mag[1] ? 0xE8503CFFu : (on ? COL_TEXT : 0xFFFFFFA0u);
                 batch_hud_text(b, tx, by - big, big, mc, mag);
                 if (*sl) batch_hud_text(b, tx + batch_hud_text_width(b, big, mag) + 1.0f * px->kx, by - small, small,
