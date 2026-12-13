@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3k"
+#define GAME_VERSION  "0.0.1-hm3l"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -449,7 +449,7 @@
 #define SOUND_VOL_OPTIONS        { 0.0f, 0.35f, 0.65f, 1.0f }   /* OFF, LOW, MEDIUM, HIGH */
 #define SOUND_VOL_DEFAULT        3
 #define SFX_SHOT_SELF            0.80f  /* own gun */
-#define SFX_RELOAD               0.70f  /* own reload (one sound per gun) */
+#define SFX_RELOAD               0.90f  /* own reload (one sound per gun; clicky - user) */
 #define SFX_SHOT_BOT             0.95f  /* a bot's gun at SFX_SHOT_REF_M */
 #define SFX_SHOT_REF_M           10.0f  /* full level within; 1/distance beyond */
 #define SFX_SHOT_NEAR_M          150.0f /* beyond: the distant report */

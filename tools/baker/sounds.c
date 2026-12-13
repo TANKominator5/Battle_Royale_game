@@ -103,18 +103,23 @@ static void crackle(double t0, double span, int n, double amp, double f_lo, doub
 
 static void finish(double drive, double target);
 
-/* Mechanical clack (user: reloads sounded like tapping glass): an impulse, a noisy body band at f, a short low
- * thump and a click on top; only a hint of ring. Real gun parts are mostly noise, not tones. */
-static void clack(double t0, double amp, double f, double dec, double bright)
+/* A crisp click (user: reloads must be clicky): an impulse and a 1-2 ms burst of bright noise, no tone. */
+static void click(double t0, double amp, double f)
 {
     const int i0 = at(t0);
-    if (i0 >= 0 && i0 + 1 < g_n) { g_buf[i0] += (float)(amp * 0.7); g_buf[i0 + 1] -= (float)(amp * 0.4); }
-    noise(t0, dec * 8, amp, 0.0002, dec, 2, f, 1.3);
-    noise(t0, dec * 6, amp * 0.6, 0.0002, dec * 0.8, 0, f * 0.6, 0.7);
-    tone(t0, f * 0.30, f * 0.22, 0.006, amp * 0.55, 0.0004, dec * 1.2, dec * 8);
-    noise(t0, 0.006, amp * 0.5 * bright, 0, 0.0012, 1, 4200, 0.7);
-    const double ring[2] = { f * 2.3, f * 3.7 };
-    for (int k = 0; k < 2; ++k) tone(t0, ring[k], ring[k], 0, amp * 0.07 * bright, 0.0003, 0.006, 0.05);
+    if (i0 >= 0 && i0 + 2 < g_n) { g_buf[i0] += (float)amp; g_buf[i0 + 1] -= (float)(amp * 0.8); g_buf[i0 + 2] += (float)(amp * 0.3); }
+    noise(t0, 0.008, amp * 0.9, 0, 0.0008, 1, f * 0.7, 0.7);
+    noise(t0, 0.012, amp * 0.6, 0, 0.0016, 2, f, 1.0);
+}
+
+/* Mechanical clack: a sharp click, a second smaller one a few ms later (parts seating), and a short dry body at f
+ * (bigger parts lower). Mostly transient - real gun parts click, they do not ring. */
+static void clack(double t0, double amp, double f, double dec, double bright)
+{
+    click(t0, amp * (0.7 + 0.5 * bright), 3200 + f);
+    click(t0 + 0.004 + 0.003 * bright, amp * 0.45, 2600 + f * 1.4);
+    noise(t0, dec * 5, amp * 0.45, 0.0002, dec * 0.45, 2, f, 1.4);
+    tone(t0, f * 0.25, f * 0.18, 0.004, amp * 0.25, 0.0004, dec * 0.5, dec * 5);
 }
 
 /* Friction: metal or polymer sliding, a band of noise sweeping f0 -> f1 under a smooth swell. */
@@ -134,6 +139,7 @@ static void scrape(double t0, double dur, double amp, double f0, double f1)
 /* Cloth / pouch: low rustle with a few soft ticks (hand into the vest). */
 static void rustle(double t0, double dur, double amp)
 {
+    amp *= 0.6;                                   /* user: keep the clicks in front */
     noise(t0, dur, amp, dur * 0.3, dur * 0.4, 2, 1300, 0.6);
     noise(t0, dur, amp * 0.6, dur * 0.3, dur * 0.4, 0, 500, 0.7);
     crackle(t0, dur * 0.8, 5, amp * 0.5, 1200, 2600);
@@ -269,7 +275,7 @@ static void reload_sound(int w)
         clack(0.83 * T + 0.24, 0.8, 1200, 0.009, 0.9);                       /* and down */
         break;
     }
-    finish(0.8, 0.85);
+    finish(2.2, 0.85);                            /* squeeze the click peaks so the clicks are heard */
 }
 
 static double peak(void) { double p = 1e-9; for (int i = 0; i < g_n; ++i) p = fmax(p, fabs(g_buf[i])); return p; }
@@ -603,25 +609,26 @@ static void build(int id)
         noise(0.42, 0.1, 0.4, 0.002, 0.03, 0, 400, 0.7);                 /* settles on the body */
         finish(1.0, 0.8);
         break;
-    case SND_DOOR: {
-        begin(0.90);
-        Biquad r1, r2, r3;
-        bq_init(&r1, 2, 600, 8.0);
-        bq_init(&r2, 2, 1100, 8.0);
-        bq_init(&r3, 2, 1900, 8.0);
+    case SND_DOOR: {                              /* user: fix the door - handle, a soft hinge creak, air, the stop */
+        begin(0.85);
+        click(0.00, 0.5, 3000);                                          /* handle turns */
+        clack(0.04, 0.6, 700, 0.012, 0.4);                               /* latch clears */
+        Biquad r1, r2;
+        bq_init(&r1, 2, 420, 3.0);
+        bq_init(&r2, 2, 900, 3.0);
         double ph = 0.0;
-        for (int i = 0; i < at(0.65); ++i) {     /* creak: stick-slip pulses through the door's resonances */
-            const double t = i / R;
-            const double f = 140 + 180 * sin(3.14159 * t / 0.65);
-            ph += f / R;
-            double x = 0.0;
-            if (ph >= 1.0) { ph -= 1.0; x = 1.0 + 0.3 * rnd(); }
-            const double env = (1 - exp(-t / 0.03)) * (0.6 + 0.4 * sin(3.14159 * t / 0.65));
-            g_buf[i] += (float)((bq(&r1, x) + 0.7 * bq(&r2, x) + 0.4 * bq(&r3, x)) * env * 2.0);
+        for (int i = at(0.10), e = at(0.55); i < e; ++i) {   /* hinge: slow stick-slip through the wood, low and soft */
+            const double t = i / R - 0.10, u = t / 0.45;
+            ph += (70 + 50 * sin(3.14159 * u)) / R;
+            double x = 0.15 * rnd();
+            if (ph >= 1.0) { ph -= 1.0; x += 0.8 + 0.3 * rnd(); }
+            const double env = sin(3.14159 * u) * 0.5;
+            g_buf[i] += (float)((bq(&r1, x) + 0.5 * bq(&r2, x)) * env);
         }
-        tone(0.72, 140, 140, 0, 0.6, 0.0005, 0.05, 0.15);                 /* latch */
-        clack(0.72, 0.5, 900, 0.012, 0.5);
-        finish(0, 0.8);
+        noise(0.10, 0.50, 0.25, 0.10, 0.20, 0, 350, 0.7);                /* air as it swings */
+        noise(0.62, 0.12, 0.55, 0.001, 0.022, 2, 320, 1.0);              /* wooden knock as it stops */
+        tone(0.62, 110, 85, 0.01, 0.45, 0.001, 0.035, 0.15);
+        finish(0.6, 0.8);
         break;
     }
     case SND_BANDAGE:
