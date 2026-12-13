@@ -121,6 +121,7 @@ typedef struct App {
     Bots       bots;                /* M24 */
     uint32_t   bot_shots_seen;      /* M25: bot shot events already turned into effects */
     int        god;                 /* dev: debug.sr.god 1 = bots cannot hurt the player */
+    int        ovl_off;             /* dev: debug.sr.ovl 0 = hide the perf overlay (clean screenshots) */
 #if SR_DEV_TOOLS
     /* M31 profiler: thread CPU per subsystem, per frame -> mean and worst frame per PERF window */
     int64_t    pf_cur[16], pf_sum[16], pf_max[16];
@@ -242,6 +243,7 @@ typedef struct App {
     DevProp  prop_matchtime;      /* debug.sr.matchtime S: set the match clock (end-screen tests) */
     DevProp  prop_botkill;        /* debug.sr.botkill N: the player kills bots until N are left (end / HUNT tests) */
     DevProp  prop_god;            /* debug.sr.god 1: bots cannot hurt the player (M25) */
+    DevProp  prop_ovl;            /* debug.sr.ovl 0: hide the perf overlay */
     DevProp  prop_botfight;       /* debug.sr.botfight N: N armed bots land round the player and fight (M25 gate) */
     DevProp  prop_botsnear;       /* debug.sr.botsnear N: N bots land now in a ring round the player (M24 gate) */
     DevProp  prop_hurt;           /* debug.sr.hurt "damage bearing [zone]": a shot from that world bearing (M23) */
@@ -1009,6 +1011,7 @@ static void app_poll_devprops(App *a, int64_t now)
              a->bots.duels_done, a->bots.hunt, a->bots.hunt_guns, a->game.player.x, a->game.player.z);
     }
     if (devprop_changed(&a->prop_god, v)) a->god = v[0] ? atoi(v) != 0 : 0;
+    if (devprop_changed(&a->prop_ovl, v)) a->ovl_off = v[0] ? atoi(v) == 0 : 0;
     if (devprop_changed(&a->prop_ctxlost, v) && v[0] && a->egl.surface != EGL_NO_SURFACE)
         app_context_rebuild(a, "dev");     /* a real loss: destroying the context frees every GL object */
     if (devprop_changed(&a->prop_soak, v)) {
@@ -2811,7 +2814,7 @@ static void app_frame(App *a)
             const float kx = (float)a->egl.width / (float)DISPLAY_REF_W, ky = (float)a->egl.height / (float)DISPLAY_REF_H;
             const float s = MENU_LOGO_PX;
             batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, (427.0f - s * 0.5f) * kx,
-                        MENU_LOGO_Y * ky, s * kx, s * ky, 0.0f, 0.0f, (float)SIGHT_W, (float)SIGHT_W, 0xFFFFFFFFu);
+                        MENU_LOGO_Y * ky, s * kx, s * ky, 0.0f, 0.0f, (float)SIGHT_LOGO_PX, (float)SIGHT_LOGO_PX, 0xFFFFFFFFu);
         }
     }
     HudState hs_top;                                      /* hud_top: drawn after the buttons */
@@ -2895,14 +2898,11 @@ static void app_frame(App *a)
         const int sight_img = hs.sight == 1 ? hs.weapon_icon
                             : (hs.sight == 2 ? (hs.weapon_icon == 0 || hs.weapon_icon == 1 ? SIGHT_RD_PISTOL : SIGHT_RD_RIFLE) : -1);
         if (sight_img >= 0 && renderer_sight_use(&a->rend, sight_img)) {
-            /* M22c: the baked sight picture (iron sights, red dot): left half + mirrored right half, jumping with the recoil */
+            /* the sight picture (hand-made iron sights, red dot), jumping with the recoil */
             const float kx = (float)a->egl.width / (float)DISPLAY_REF_W, ky = (float)a->egl.height / (float)DISPLAY_REF_H;
             const float y0 = (SIGHT_REF_Y0 - hs.kick * 5.0f) * ky, hh = (480.0f - SIGHT_REF_Y0) * ky + hs.kick * 5.0f * ky;
-            const float hw = (427.0f - SIGHT_REF_X0) * kx;
-            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, 427.0f * kx - hw, y0, hw, hh,
-                        0.0f, 0.0f, (float)SIGHT_W, (float)SIGHT_H, 0xFFFFFFFFu);
-            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, 427.0f * kx, y0, hw, hh,
-                        (float)SIGHT_W, 0.0f, 0.0f, (float)SIGHT_H, 0xFFFFFFFFu);
+            batch_image(&a->rend.batch, &a->rend.counters, a->rend.tex_sight, SIGHT_W, SIGHT_H, SIGHT_REF_X0 * kx, y0,
+                        (SIGHT_REF_X1 - SIGHT_REF_X0) * kx, hh, 0.0f, 0.0f, (float)SIGHT_W, (float)SIGHT_H, 0xFFFFFFFFu);   /* whole picture (hand-made, may be asymmetric) */
             hs.iron_baked = 1;
         }
         if (a->marker) {
@@ -2954,7 +2954,7 @@ static void app_frame(App *a)
 #endif
     app_draw_map_error(a);
 #if FEATURE_PERF_OVERLAY
-    if (a->rend.ready && !a->inv_open && !a->map_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
+    if (a->rend.ready && !a->ovl_off && !a->inv_open && !a->map_open && !a->paused && !a->settings_open && a->match != MATCH_MENU && a->match != MATCH_DEAD &&
         a->match != MATCH_OVER) {
         const int64_t o0 = clock_thread_cpu_ns();
         app_draw_overlay(a);
@@ -3328,6 +3328,7 @@ void android_main(struct android_app *android)
     devprop_init(&a->prop_hurt, "debug.sr.hurt");
     devprop_init(&a->prop_botsnear, "debug.sr.botsnear");
     devprop_init(&a->prop_god, "debug.sr.god");
+    devprop_init(&a->prop_ovl, "debug.sr.ovl");
     devprop_init(&a->prop_ctxlost, "debug.sr.ctxlost");
     devprop_init(&a->prop_soak, "debug.sr.soak");
     devprop_init(&a->prop_matchtime, "debug.sr.matchtime");

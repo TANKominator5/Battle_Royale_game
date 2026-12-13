@@ -31,9 +31,13 @@ New-Item -ItemType Directory -Force (Split-Path $map) | Out-Null
 
 $args2 = $src + @('--preview-out', $preview)
 if ($PreviewOnly) { $args2 = $src + @('--preview', '--preview-out', $preview) }
-else { $args2 += @('--full', '--out', $map, '--props-out', (Join-Path $RepoRoot 'assets\props.bin'), '--actors-out', (Join-Path $RepoRoot 'assets\actors.bin'), '--ui-out', (Join-Path $RepoRoot 'assets\ui.bin'), '--sights-out', (Join-Path $RepoRoot 'assets\sights.bin'), '--sounds-out', (Join-Path $RepoRoot 'assets\sounds.bin'), '--sounds-wav', $sndDir) }
+else { $args2 += @('--full', '--out', $map, '--props-out', (Join-Path $RepoRoot 'assets\props.bin'), '--actors-out', (Join-Path $RepoRoot 'assets\actors.bin'), '--ui-out', (Join-Path $RepoRoot 'assets\ui.bin'), '--sounds-out', (Join-Path $RepoRoot 'assets\sounds.bin'), '--sounds-wav', $sndDir) }
 $sw = [Diagnostics.Stopwatch]::StartNew()
 Invoke-Tool $exe $args2
+if (-not $PreviewOnly) {    # the hand-made sight pictures + the logo (Python + Pillow; no generation)
+    $py = (Get-Command python -ErrorAction Stop).Source
+    Invoke-Tool $py @('-P', (Join-Path $RepoRoot 'tools\sights\pack_sights.py'), (Join-Path $RepoRoot 'assets\sights.bin'))
+}
 Write-Host ("BAKE OK seed {0} in {1:N2} s" -f $Seed, $sw.Elapsed.TotalSeconds)
 if (-not $PreviewOnly) {
     Write-Host ("  map.bin   sha256 {0}" -f (Get-FileHash $map -Algorithm SHA256).Hash)

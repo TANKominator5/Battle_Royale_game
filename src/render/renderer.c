@@ -112,7 +112,7 @@ static void load_sights(Renderer *r, AAssetManager *am)
     if (err) { LOGE("sights: %s", err); AAsset_close(a); return; }
     r->sights_asset = a;
     r->sights_img = d + o;
-    LOGI("sights: %d baked iron sights (%dx%d)", SIGHT_COUNT, SIGHT_W, SIGHT_H);
+    LOGI("sights: %d hand-made sight pictures (%dx%d)", SIGHT_COUNT, SIGHT_W, SIGHT_H);
 }
 
 int renderer_sight_use(Renderer *r, int w)
