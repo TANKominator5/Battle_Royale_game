@@ -500,6 +500,62 @@ static void put_px(uint8_t *img, int iw, int x, int y, uint8_t r, uint8_t g, uin
     q[0] = b; q[1] = g; q[2] = r;
 }
 
+/* ---- running at an angle while facing forward: the posed LOD0 mesh (with the shader's joint blending) ---- */
+static int run_strafe(const char *out, float move_deg)
+{
+    if (!load_actors()) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
+    const World *w = &s_world;
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = 500.0f; p.z = p.pz = 600.0f;
+    p.y = p.py = world_height(w, p.x, p.z); p.on_ground = 1;
+    AnimState as;
+    anim_init(&as, 0.0f);
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.move_x = sinf(move_deg * 0.017453293f);
+    in.move_y = -cosf(move_deg * 0.017453293f);
+    const float sdt = 1.0f / 60.0f;
+    FILE *f = fopen(out, "wb");
+    if (!f) return 1;
+    const uint32_t nfr = 6;
+    fwrite(&nfr, 4, 1, f); fwrite(&s_nv, 4, 1, f); fwrite(&s_ni, 4, 1, f);
+    for (uint32_t i = 0; i < s_nv; ++i) fwrite(s_vb + i * MAP_VERTEX_STRIDE + 8, 1, 3, f);
+    for (uint32_t i = 0; i < s_ni; ++i) { const uint16_t v = le_rd16(s_ib + i * 2u); fwrite(&v, 2, 1, f); }
+    static float bones[ACT_PART_COUNT * 12];
+    for (int fr = 0; fr < 90 + 6 * 7; ++fr) {
+        player_step(&p, w, &in, sdt, 0.0f);
+        AnimInput ain;
+        fill_anim_input(&ain, &p, sdt, 0.0f);
+        anim_step(&as, &ain, sdt);
+        if (fr < 90 || (fr - 90) % 7) continue;
+        AnimPose pose;
+        anim_pose(&as, 0.0f, 0.0f, 1, &pose);
+        anim_bones(&pose, &s_sk, bones);
+        memset(bones + ACT_HELMET * 12, 0, 12 * sizeof(float));       /* basic clothes: no helmet, vest or pack */
+        memset(bones + ACT_VEST * 12, 0, 12 * sizeof(float));
+        memset(bones + ACT_PACK * 12, 0, 12 * sizeof(float));
+        if (fr == 90) printf("strafe %.0f deg: body yaw %.1f, leg yaw %.1f, speed %.2f m/s\n", move_deg, as.body_yaw, as.leg_yaw, as.speed);
+        for (uint32_t i = 0; i < s_nv; ++i) {
+            const uint8_t *e = s_vb + i * MAP_VERTEX_STRIDE;
+            const float m[3] = { (float)(int16_t)le_rd16(e), (float)(int16_t)le_rd16(e + 2), (float)(int16_t)le_rd16(e + 4) };
+            const int part = (int16_t)le_rd16(e + 6), other = e[11] >> 4;
+            const float wt = (float)(e[11] & 15) / 15.0f;
+            float q[3];
+            for (int r = 0; r < 3; ++r) {
+                const float *A = bones + part * 12, *B = bones + other * 12;
+                const float qa = A[r * 4] * m[0] + A[r * 4 + 1] * m[1] + A[r * 4 + 2] * m[2] + A[r * 4 + 3];
+                const float qb = B[r * 4] * m[0] + B[r * 4 + 1] * m[1] + B[r * 4 + 2] * m[2] + B[r * 4 + 3];
+                q[r] = (qa * (1.0f - wt) + qb * wt) / ACTORS_MESH_UNITS;
+            }
+            if (bones[part * 12] == 0.0f && bones[part * 12 + 5] == 0.0f && bones[part * 12 + 10] == 0.0f) q[0] = q[1] = q[2] = 1e4f;
+            fwrite(q, 4, 3, f);
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
 static int run_pose(const char *out, int armed)
 {
     const World *w = &s_world;
@@ -740,6 +796,7 @@ int main(int argc, char **argv)
         for (int k = 0; k < 120; ++k) doors_step(&s_game, &s_world, 1.0f / 60.0f);
     }
     if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
+    if (!strcmp(mode, "strafe") && argc > 4) return run_strafe(argv[3], (float)atof(argv[4]));   /* strafe OUT DEG: posed mesh frames */
     if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
     if (!strcmp(mode, "path") && argc > 6) {             /* path X Z  YAW SECS  YAW SECS ...: chained walk, end state per leg (SECS < 0: jump first) */
         Player p;

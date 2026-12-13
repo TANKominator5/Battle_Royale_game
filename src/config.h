@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.1-hm3p"
+#define GAME_VERSION  "0.0.1-hm3q"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -161,6 +161,7 @@
 #define ANIM_RUN_CYCLE_M         2.6f
 #define ANIM_CROUCH_CYCLE_M      1.1f
 #define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
+#define ANIM_HIP_TWIST           0.30f  /* share of the strafe turn taken by the pelvis; the thighs turn for the rest (user: the waist split) */
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define LOOT_MARKER_SCALE        1.35f  /* loot drawn larger than life so it reads on a 4.5" screen */
 #define PICKUP_REACH_M           1.8f   /* PICK UP appears for the nearest item within this */
