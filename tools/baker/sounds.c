@@ -413,26 +413,34 @@ static void far_shot(double lp, double dec, double boom_f)
 
 /* ---- everything else -------------------------------------------------------- */
 
+/* Footsteps (user: some sounded glassy - the floor steps had ringing tones): heel and sole as noise and a short low
+ * thump only, nothing that rings. */
 static void step_grass(uint64_t s)
 {
     seed(s);
-    begin(0.20);
-    tone(0, 90, 65, 0.01, 0.45, 0.002, 0.03, 0.12);
-    noise(0, 0.10, 0.40, 0.002, 0.03, 0, 600, 0.7);
-    crackle(0.004, 0.08, 9, 0.45, 2000, 4500);
+    begin(0.22);
+    tone(0, 85, 60, 0.01, 0.40, 0.002, 0.025, 0.10);                       /* heel into soft ground */
+    noise(0, 0.12, 0.45, 0.003, 0.035, 0, 550, 0.7);                       /* earth */
+    noise(0.01, 0.14, 0.22, 0.010, 0.040, 2, 1400, 0.6);                   /* blades brushing */
+    crackle(0.006, 0.09, 7, 0.22, 1300, 3000);                             /* stalks */
     finish(0, 0.85);
 }
 
 static void step_floor(int concrete)
 {
     seed(concrete ? 77 : 78);
-    begin(0.18);
-    tone(0, concrete ? 190 : 150, concrete ? 150 : 115, 0.01, 0.75, 0.001, 0.025, 0.12);
-    noise(0, 0.08, 0.50, 0.001, 0.015, 0, concrete ? 1300 : 900, 0.7);
-    static const double fw[2] = { 1600, 2900 }, fc[2] = { 2200, 3600 };
-    metal(0.002, concrete ? fc : fw, 2, 0.22, 0.006);
-    if (!concrete) tone(0, 260, 260, 0, 0.20, 0.001, 0.04, 0.15);       /* wooden boards ring */
-    else noise(0.01, 0.06, 0.18, 0.004, 0.02, 1, 3500, 0.7);            /* gritty scuff */
+    begin(0.20);
+    if (concrete) {
+        tone(0, 150, 110, 0.008, 0.55, 0.001, 0.016, 0.08);                /* heel on slab */
+        noise(0, 0.05, 0.55, 0.0005, 0.008, 2, 1000, 0.9);                 /* sole slap */
+        noise(0.012, 0.09, 0.28, 0.006, 0.025, 2, 2400, 0.8);              /* gritty scuff */
+        crackle(0.015, 0.05, 4, 0.12, 1500, 3000);
+    } else {
+        noise(0, 0.08, 0.70, 0.001, 0.020, 2, 380, 1.1);                   /* hollow boards */
+        tone(0, 120, 90, 0.010, 0.45, 0.001, 0.030, 0.10);
+        noise(0, 0.04, 0.35, 0.0005, 0.007, 2, 1100, 0.9);                 /* sole */
+        noise(0.015, 0.08, 0.15, 0.005, 0.020, 2, 1800, 0.8);              /* scuff */
+    }
     finish(0, 0.85);
 }
 
@@ -581,11 +589,10 @@ static void build(int id)
         finish(1.2, 0.9);
         break;
     case SND_PICKUP: {
-        static const double f[1] = { 2200 };
         begin(0.25);
         noise(0, 0.12, 0.35, 0.01, 0.04, 2, 1500, 0.7);
         crackle(0.0, 0.10, 5, 0.15, 1500, 3000);
-        metal(0.09, f, 1, 0.3, 0.008);
+        clack(0.09, 0.30, 1200, 0.008, 0.4);                             /* set down in the bag (no ring) */
         finish(0, 0.75);
         break;
     }
@@ -612,9 +619,8 @@ static void build(int id)
             const double env = (1 - exp(-t / 0.03)) * (0.6 + 0.4 * sin(3.14159 * t / 0.65));
             g_buf[i] += (float)((bq(&r1, x) + 0.7 * bq(&r2, x) + 0.4 * bq(&r3, x)) * env * 2.0);
         }
-        static const double l[2] = { 900, 1800 };
         tone(0.72, 140, 140, 0, 0.6, 0.0005, 0.05, 0.15);                 /* latch */
-        metal(0.72, l, 2, 0.4, 0.02);
+        clack(0.72, 0.5, 900, 0.012, 0.5);
         finish(0, 0.8);
         break;
     }
@@ -626,9 +632,8 @@ static void build(int id)
         finish(0, 0.75);
         break;
     case SND_SYRINGE: {
-        static const double f[1] = { 3000 };
         begin(0.45);
-        metal(0, f, 1, 0.6, 0.008);
+        clack(0, 0.5, 1600, 0.006, 0.6);                                 /* cap off (no ring) */
         noise(0.05, 0.35, 0.25, 0.03, 0.15, 1, 4000, 0.7);               /* hiss */
         finish(0, 0.7);
         break;
