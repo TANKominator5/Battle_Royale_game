@@ -41,7 +41,8 @@ typedef struct Renderer {
     GLuint         tex_sight;       /* iron sights of the gun in hand (M22c, sights.bin; texture 3 of 3) */
     int            sight_loaded;    /* which gun's picture is in tex_sight (-1 none) */
     struct AAsset *sights_asset;    /* sights.bin, kept open (mapped, uncompressed in the APK) */
-    const uint8_t *sights_img;      /* SIGHT_COUNT pictures of SIGHT_BYTES, or NULL */
+    const uint8_t *sights_index;    /* SIGHT_COUNT x (offset, size) into sights_runs, or NULL */
+    const uint8_t *sights_runs;     /* run-length pictures (shared/sightsfile.h v5) */
 #if SR_DEV_TOOLS
     M4Scene        m4;              /* calibration scene (M4) */
 #endif

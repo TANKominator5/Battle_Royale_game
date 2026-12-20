@@ -97,27 +97,56 @@ static GLuint load_ui_texture(Batch *b, AAssetManager *am)
     return tex;
 }
 
-/* M22c: sights.bin stays open for the process (mapped); pictures are uploaded on weapon change. */
+/* Walks one run-length picture; with out != NULL rebuilds it there (SIGHT_BYTES, zeroed first).
+ * Returns 0 if the data does not fit its size (checked for every picture when the file loads). */
+static int sight_decode(const uint8_t *p, uint32_t size, uint8_t *out)
+{
+    uint32_t o = 0;
+    if (out) memset(out, 0, SIGHT_BYTES);
+    for (int y = 0; y < SIGHT_H; ++y) {
+        if (o + 2u > size) return 0;
+        const uint32_t nruns = le_rd16(p + o);
+        o += 2u;
+        for (uint32_t k = 0; k < nruns; ++k) {
+            if (o + 4u > size) return 0;
+            const uint32_t x = le_rd16(p + o), n = le_rd16(p + o + 2u);
+            o += 4u;
+            if (x + n > (uint32_t)SIGHT_W || o + n * 4u > size) return 0;
+            if (out) memcpy(out + ((size_t)y * SIGHT_W + x) * 4u, p + o, n * 4u);
+            o += n * 4u;
+        }
+    }
+    return o == size;
+}
+
+/* M22c: sights.bin stays open for the process (mapped); a picture is rebuilt and uploaded on weapon change. */
 static void load_sights(Renderer *r, AAssetManager *am)
 {
-    if (r->sights_img || !am) return;
+    if (r->sights_index || !am) return;
     AAsset *a = AAssetManager_open(am, "sights.bin", AASSET_MODE_BUFFER);
     if (!a) { LOGE("sights: sights.bin not found (vector iron sights)"); return; }
     const uint8_t *d = (const uint8_t *)AAsset_getBuffer(a);
     const uint32_t len = (uint32_t)AAsset_getLength(a);
     const char *err = container_validate(d, len, SIGHTSFILE_MAGIC, SIGHTSFILE_VERSION);
-    uint32_t o = 0, sz = 0, cnt = 0, st = 0;
-    if (!err && (!container_find_section(d, SIGSEC_IMAGES, &o, &sz, &cnt, &st) || cnt != SIGHT_COUNT ||
-                 st != SIGHT_BYTES || sz < (uint32_t)SIGHT_COUNT * SIGHT_BYTES)) err = "image section bad";
+    uint32_t io = 0, is = 0, ic = 0, ist = 0, ro = 0, rs = 0, rc = 0, rst = 0;
+    if (!err && (!container_find_section(d, SIGSEC_INDEX, &io, &is, &ic, &ist) || ic != SIGHT_COUNT ||
+                 ist != SIGHT_INDEX_SIZE || is < (uint32_t)SIGHT_COUNT * SIGHT_INDEX_SIZE)) err = "index section bad";
+    if (!err && !container_find_section(d, SIGSEC_RUNS, &ro, &rs, &rc, &rst)) err = "runs section missing";
+    for (int w = 0; !err && w < SIGHT_COUNT; ++w) {
+        const uint32_t po = le_rd32(d + io + (uint32_t)w * SIGHT_INDEX_SIZE), ps = le_rd32(d + io + (uint32_t)w * SIGHT_INDEX_SIZE + 4u);
+        if (po > rs || ps > rs - po || !sight_decode(d + ro + po, ps, NULL)) err = "picture data bad";
+    }
     if (err) { LOGE("sights: %s", err); AAsset_close(a); return; }
     r->sights_asset = a;
-    r->sights_img = d + o;
-    LOGI("sights: %d hand-made sight pictures (%dx%d)", SIGHT_COUNT, SIGHT_W, SIGHT_H);
+    r->sights_index = d + io;
+    r->sights_runs = d + ro;
+    LOGI("sights: %d hand-made sight pictures (%dx%d, %u KB run-length)", SIGHT_COUNT, SIGHT_W, SIGHT_H, rs / 1024u);
 }
 
 int renderer_sight_use(Renderer *r, int w)
 {
-    if (!r->ready || !r->sights_img || w < 0 || w >= SIGHT_COUNT) return 0;
+    static uint8_t s_px[SIGHT_BYTES];                   /* one rebuilt picture (fixed, no allocation) */
+    if (!r->ready || !r->sights_index || w < 0 || w >= SIGHT_COUNT) return 0;
     if (!r->tex_sight) {
         glGenTextures(1, &r->tex_sight);
         glBindTexture(GL_TEXTURE_2D, r->tex_sight);
@@ -129,10 +158,11 @@ int renderer_sight_use(Renderer *r, int w)
         r->sight_loaded = -1;
     }
     if (r->sight_loaded != w) {
+        const uint8_t *e = r->sights_index + (size_t)w * SIGHT_INDEX_SIZE;
+        sight_decode(r->sights_runs + le_rd32(e), le_rd32(e + 4u), s_px);   /* checked at load */
         glBindTexture(GL_TEXTURE_2D, r->tex_sight);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIGHT_W, SIGHT_H, GL_RGBA, GL_UNSIGNED_BYTE,
-                        r->sights_img + (size_t)w * SIGHT_BYTES);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIGHT_W, SIGHT_H, GL_RGBA, GL_UNSIGNED_BYTE, s_px);
         glBindTexture(GL_TEXTURE_2D, 0);
         r->sight_loaded = w;
     }
@@ -212,7 +242,8 @@ void renderer_gl_shutdown(Renderer *r)
         if (r->tex_sight) glDeleteTextures(1, &r->tex_sight);
         if (r->sights_asset) AAsset_close(r->sights_asset);
         r->sights_asset = NULL;
-        r->sights_img = NULL;
+        r->sights_index = NULL;
+        r->sights_runs = NULL;
         actors_gl_shutdown(&r->actors);
         glDeleteTextures(1, &r->tex_ui);
         glDeleteProgram(r->prog_ui);
