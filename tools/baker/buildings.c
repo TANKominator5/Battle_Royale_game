@@ -193,7 +193,7 @@ static const double k_wall_rgb[5][4][3] = {     /* [material][style] */
 static const double k_roof_rgb[4][3] = { { 0xA5, 0x53, 0x2F }, { 0x5C, 0x58, 0x52 }, { 0x7E, 0x4B, 0x33 }, { 0x8A, 0x3F, 0x2A } };
 
 /* Milestone 2.5: the older types in the landmark style (docs/BUILDING_STUDY.md): two-tone base storey
- * (2 = brick), slab / eaves trim bands, a dark concrete base course, door canopies and window sills. */
+ * (2 = brick), slab / eaves trim bands, a dark concrete base course and door canopies. */
 typedef struct OldStyle { int two_tone, trim, base, details; } OldStyle;
 static const OldStyle k_old_style[13] = {
     { 0, 1, 1, 1 },   /* cottage */
@@ -938,7 +938,7 @@ typedef struct HEmit {
     int      finish;
 } HEmit;
 
-enum { PLAIN, PLASTER, BRICK, BOARDS, PANELS, TILES, FLOOR };
+enum { PLAIN, PLASTER, BRICK, BOARDS, PANELS, TILES };
 
 /* Map a continuous facade, including all the strips around openings, into
  * one quadrant. Leave a gutter for filtering. */
@@ -989,21 +989,17 @@ static void poly(HEmit *e, const double p[4][3], int npts, double nx, double ny,
             mode = panel_uv((k == 1 || k == 2), k >= 2, 0, 0);
             strength = 245;
             shade = k < 2 ? 0.83 : 1.08;
-        } else if (e->finish == FLOOR) {
-            mode = panel_uv(x, z, 1, bt->mat != MAT_PLASTER && bt->mat != MAT_WOOD);
-            strength = 180;
         } else if (e->finish != PLAIN) {
             const double u = fabs(nx) > 0.5 ? z : x;
-            const double vrow = h / bt->h;
             strength = inside ? 74 : 86;
             if (e->finish == BRICK) { mode += 2; strength = 225; }
             if (e->finish == BOARDS || e->finish == PANELS) {
                 mode = panel_uv(u, h / top, 1, e->finish == PANELS);
                 strength = e->finish == BOARDS ? 190 : 130;
             }
-            /* Baked contact shade at slab edges and the corners of rooms. */
-            if (fabs(vrow - floor(vrow + 0.5)) < 0.07 || h <= 0.0) shade *= inside ? 0.72 : 0.82;
-            if (u < 0.05 || u > 0.95) shade *= inside ? 0.76 : 0.94;
+            /* Keep the same linear height gradient on full wall strips and
+             * the shorter pieces above and below a window. */
+            shade = inside ? 0.78 : 0.82;
         }
         double o[3];
         for (int c = 0; c < 3; ++c) {
@@ -1074,7 +1070,7 @@ static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const 
     const double tx = (w->bx - w->ax) / w->len, tz = (w->bz - w->az) / w->len;
     for (int i = 0; i < w->n; ++i) {                     /* reveals */
         double p[4][3];
-        const int inside = w->partition;
+        const int inside = w->partition || w->kind[i] == OPEN_WINDOW;
         wall_pt(w, w->u0[i], w->v0[i], 0, p[0]); wall_pt(w, w->u0[i], w->v0[i], T, p[1]);
         wall_pt(w, w->u0[i], w->v1[i], T, p[2]); wall_pt(w, w->u0[i], w->v1[i], 0, p[3]);
         quad(e, p, tx, 0, tz, jamb, inside, det);
@@ -1089,7 +1085,7 @@ static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const 
         if (w->v0[i] > w->vb + 0.01 && w->kind[i] == OPEN_WINDOW) {
             wall_pt(w, w->u0[i], w->v0[i], 0, p[0]); wall_pt(w, w->u1[i], w->v0[i], 0, p[1]);
             wall_pt(w, w->u1[i], w->v0[i], T, p[2]); wall_pt(w, w->u0[i], w->v0[i], T, p[3]);
-            quad(e, p, 0, 1, 0, out_c, inside, det);
+            quad(e, p, 0, 1, 0, jamb, inside, det);
         }
     }
 }
@@ -1203,17 +1199,16 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                     double *ymin, double *ymax)
 {
     static const double inner_c[3] = { 0xB0, 0xA8, 0x96 }, wood[3] = { 0x6B, 0x4E, 0x32 }, voidc[3] = { 0x2B, 0x2B, 0x28 };
-    static const double timber[3] = { 161, 121, 84 }, cement[3] = { 149, 145, 137 };
+    static const double floor_c[3] = { 0x74, 0x58, 0x3C };
     static const double stair_c[3] = { 0xA2, 0x9F, 0x96 };            /* concrete stairs */
     const BType *bt = &k_btypes[h->type];
-    const double *floor_c = bt->mat == MAT_WOOD || bt->mat == MAT_PLASTER ? timber : cement;
     const int own_wall = bt->wall_rgb[0] + bt->wall_rgb[1] + bt->wall_rgb[2] > 0.0;
     const int own_roof = bt->roof_rgb[0] + bt->roof_rgb[1] + bt->roof_rgb[2] > 0.0;
     const double *wall_c = own_wall ? bt->wall_rgb : k_wall_rgb[bt->mat][h->wall_style];
     const double *roof_c = own_roof ? bt->roof_rgb : k_roof_rgb[h->roof_style];
     const double *in_c = bt->mat == MAT_WOOD ? wall_c : inner_c;
     /* Per-storey facade colour: darker base storey, lighthouse stripes; trim bands lighter or darker than the wall. */
-    static const double brick_c[3] = { 0x8A, 0x5C, 0x46 }, base_c[3] = { 0x6A, 0x68, 0x62 }, sill_c[3] = { 0xC8, 0xC4, 0xB8 };
+    static const double brick_c[3] = { 0x8A, 0x5C, 0x46 }, base_c[3] = { 0x6A, 0x68, 0x62 };
     const OldStyle st = style_of(bt, h->type);
     double storey_c[5][3], trim_c[3];
     for (int s = 0; s < 5; ++s)
@@ -1251,36 +1246,40 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                 WallSpec w;
                 wall_spec(h, 0, k, &w);
                 const double o = 0.06, yt = 0.55;
-                double p[4][3];
-                wall_pt(&w, -o, -HOUSE_SINK, -o, p[0]); wall_pt(&w, w.len + o, -HOUSE_SINK, -o, p[1]);
-                wall_pt(&w, w.len + o, yt, -o, p[2]); wall_pt(&w, -o, yt, -o, p[3]);
-                quad(&e, p, w.nx, 0, w.nz, base_c, 0, det);
-                wall_pt(&w, -o, yt, -o, p[0]); wall_pt(&w, w.len + o, yt, -o, p[1]);
-                wall_pt(&w, w.len + o, yt, 0.0, p[2]); wall_pt(&w, -o, yt, 0.0, p[3]);
-                quad(&e, p, 0, 1, 0, base_c, 0, det);
-            }
-        if (st.details)                                                         /* window sills, front-door canopies */
-            for (int s = 0; s < bt->storeys; ++s)
-                for (int k = 0; k < 4; ++k) {
-                    WallSpec w;
-                    wall_spec(h, s, k, &w);
-                    for (int i = 0; i < w.n; ++i) {
-                        double p[4][3];
-                        if (w.kind[i] == OPEN_WINDOW && w.v0[i] > s * H + 0.3) {
-                            const double u0 = w.u0[i] - 0.08, u1 = w.u1[i] + 0.08, y = w.v0[i], d = 0.13;
-                            wall_pt(&w, u0, y, -d, p[0]); wall_pt(&w, u1, y, -d, p[1]); wall_pt(&w, u1, y, 0.0, p[2]); wall_pt(&w, u0, y, 0.0, p[3]);
-                            quad(&e, p, 0, 1, 0, sill_c, 0, det);
-                            wall_pt(&w, u0, y - 0.07, -d, p[0]); wall_pt(&w, u1, y - 0.07, -d, p[1]); wall_pt(&w, u1, y, -d, p[2]); wall_pt(&w, u0, y, -d, p[3]);
-                            quad(&e, p, w.nx, 0, w.nz, sill_c, 0, det);
-                        } else if (w.kind[i] == OPEN_DOOR && s == 0 && k == 0) {
-                            const double u0 = w.u0[i] - 0.35, u1 = w.u1[i] + 0.35, y = w.v1[i] + 0.25, d = 0.75;
-                            wall_pt(&w, u0, y, -d, p[0]); wall_pt(&w, u1, y, -d, p[1]); wall_pt(&w, u1, y, 0.0, p[2]); wall_pt(&w, u0, y, 0.0, p[3]);
-                            quad(&e, p, 0, 1, 0, trim_c, 0, det);
-                            wall_pt(&w, u0, y - 0.12, -d, p[0]); wall_pt(&w, u1, y - 0.12, -d, p[1]); wall_pt(&w, u1, y, -d, p[2]); wall_pt(&w, u0, y, -d, p[3]);
-                            quad(&e, p, w.nx, 0, w.nz, trim_c, 0, det);
-                        }
-                    }
+                /* Cut both faces of the skirting around low openings. */
+                int count = 0;
+                for (int j = 0; j < w.n; ++j) {
+                    if (w.v0[j] >= yt) continue;
+                    w.u0[count] = w.u0[j]; w.u1[count] = w.u1[j];
+                    w.v0[count] = w.vb; w.v1[count] = w.vt;
+                    ++count;
                 }
+                w.n = count;
+                double spans[32][4];
+                const int n = wall_solids(&w, spans);
+                for (int j = 0; j < n; ++j) {
+                    const double a = spans[j][0] == 0 ? -o : spans[j][0];
+                    const double b = spans[j][1] == w.len ? w.len + o : spans[j][1];
+                    wall_rect(&e, &w, a, b, -HOUSE_SINK, yt, -o, 0, base_c, det);
+                    double p[4][3];
+                    wall_pt(&w, a, yt, -o, p[0]); wall_pt(&w, b, yt, -o, p[1]);
+                    wall_pt(&w, b, yt, 0, p[2]); wall_pt(&w, a, yt, 0, p[3]);
+                    quad(&e, p, 0, 1, 0, base_c, 0, det);
+                }
+            }
+        if (st.details) {                                                       /* front-door canopy */
+            WallSpec w;
+            wall_spec(h, 0, 0, &w);
+            for (int i = 0; i < w.n; ++i) {
+                if (w.kind[i] != OPEN_DOOR) continue;
+                double p[4][3];
+                const double u0 = w.u0[i] - 0.35, u1 = w.u1[i] + 0.35, y = w.v1[i] + 0.25, d = 0.75;
+                wall_pt(&w, u0, y, -d, p[0]); wall_pt(&w, u1, y, -d, p[1]); wall_pt(&w, u1, y, 0.0, p[2]); wall_pt(&w, u0, y, 0.0, p[3]);
+                quad(&e, p, 0, 1, 0, trim_c, 0, det);
+                wall_pt(&w, u0, y - 0.12, -d, p[0]); wall_pt(&w, u1, y - 0.12, -d, p[1]); wall_pt(&w, u1, y, -d, p[2]); wall_pt(&w, u0, y, -d, p[3]);
+                quad(&e, p, w.nx, 0, w.nz, trim_c, 0, det);
+            }
+        }
         if (st.trim)                                                            /* slab / eaves trim bands */
             for (int s = 1; s <= bt->storeys; ++s) {
                 const double yb = s * H - 0.14, yt = s * H + 0.1, o = 0.09;
@@ -1298,9 +1297,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             }
         WallSpec pw;
         if (partition_spec(h, &pw)) emit_wall(&e, &pw, wall_c, in_c, det);
-        e.finish = FLOOR;
         hquad(&e, ix0, ix1, iz0, iz1, 0.04, 1, floor_c, 1, 60);                 /* ground floor */
-        e.finish = PLAIN;
         {
             double r[4][4];
             const int n = slab_rects_k(h, bt->storeys, r);                       /* top ceiling (minus a roof hatch) */
@@ -1310,9 +1307,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             double r[4][4];
             const int n = slab_rects_k(h, k, r);
             for (int i = 0; i < n; ++i) {
-                e.finish = FLOOR;
                 hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H, 1, floor_c, 1, 60);
-                e.finish = PLAIN;
                 hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H - HOUSE_SLAB_T, 0, in_c, 1, 30);
             }
         }

@@ -39,8 +39,7 @@ static double pnoise(int x, int y, int cells, uint32_t s)
     return ab + (cd - ab) * ty;
 }
 
-/* Align seams to ETC1 blocks. The blue quadrants are pantiles, boards,
- * a panelled door (hinge on left, bottom at low y), and concrete slabs. */
+/* Blue quadrants: pantiles, boards, neutral padding and concrete slabs. */
 static int surface(int x, int y, int channel, int grain)
 {
     const int noise = (grain - 128) / 2;
@@ -60,17 +59,7 @@ static int surface(int x, int y, int channel, int grain)
         const int tone = (int)(hash2(u / 8, 3, 8) & 31) - 15;
         return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
     }
-    if (x < 128) {
-        if (u >= 104 && u < 116 && v >= 52 && v < 72) return 46;
-        if (u >= 88 && u < 112 && v >= 60 && v < 64) return 221;
-        const int a = u % 64, b = v % 64;
-        if (a >= 12 && a < 52 && b >= 8 && b < 56) {
-            if (a < 16 || b >= 52) return 66;
-            if (a >= 48 || b < 12) return 175;
-            return 104 + noise;
-        }
-        return 145 + noise + (int)(hash2(u / 4, 1, 88) & 15) - 8;
-    }
+    if (x < 128) return 128;
     return (u % 24 < 2 || v % 24 < 2 ? 87 : 133) + noise;
 }
 

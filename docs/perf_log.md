@@ -908,3 +908,7 @@ Individual GPU peaks exceeded 8 ms. The first 8-bot run reached 18,164 triangles
 Combat PSS 9,821 KiB. Terrain VB+IB 8,376,948 bytes; detail texture 174,762 bytes (+131,058 over ETC1, which leaked panel lines into grass). Same texture count and one world sample. All 534,014 positions and all other map sections byte-identical to the previous version. Audit 14,500 / 28 across 30,752 views (legacy player estimate); area max 3,576 / 608. Player self-test passed, vault sweep 97.5%. Release VERIFY passed; APK 16,475,306 bytes, map 9,129,536 bytes, release cold start 730 ms, map load 100.9 ms, 0 GL init errors.
 
 Native screenshots: [house before](shots/G1_house_before.png), [after](shots/G1_house.png), [cottage before](shots/G1_cottage_before.png), [after](shots/G1_cottage.png), [inside](shots/G1_inside.png), [street before](shots/G1_before.png), [after](shots/G1_after.png).
+
+## G1b — doorways and window edges (2026-12-22)
+
+Crossroads 20-bot spot check, A3 at 720x405: 17,466 triangles / 53 draws peak, 57.03 FPS (125/1/0/0), fence GPU 6.55 ms average / 10.38 peak. PSS 9,668 KiB; world VB+IB 8,344,188 bytes; RGB565 detail 174,762 bytes. Map audit 14,500 / 28, area 3,576 / 608. Vault sweep 97.5%. Release verified and installed: cold start 503 ms, map load 104.1 ms, no GL init errors. [House](shots/G1b_house.png), [threshold](shots/G1b_cottage.png), [inside](shots/G1b_inside.png), [window](shots/G1b_window.png).

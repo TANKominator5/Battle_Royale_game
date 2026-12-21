@@ -73,7 +73,7 @@ static uint8_t *face(uint8_t *v, const float p[4][3], float nx, float ny, float 
             const float o = wood[c] * l;
             v[8 + c] = (uint8_t)(o > 255.0f ? 255.0f : o);
         }
-        v[11] = 0;
+        v[11] = 0;                                        /* no detail texture (camera-relative uv would swim) */
     }
     return v;
 }
@@ -106,15 +106,8 @@ void doors_render(DoorsGL *d, const TerrainGL *t, const World *w, const float *a
         const float f2[4][3] = P4(3, 1, 5, 7), f3[4][3] = P4(0, 2, 6, 4);       /* free edge, hinge edge */
         const float f4[4][3] = P4(4, 5, 7, 6), f5[4][3] = P4(0, 1, 3, 2);       /* top, bottom */
 #undef P4
-        uint8_t *panels = v;
         v = face(v, f0, px, 0, pz, cam);
         v = face(v, f1, -px, 0, -pz, cam);
-        /* Mirror the reverse face so both handles meet at the free edge. */
-        for (int k = 0; k < 8; ++k, panels += MAP_VERTEX_STRIDE) {
-            const int edge = ((k & 3) == 1 || (k & 3) == 2) ^ (k >= 4);
-            le_wr16(panels + 6, (uint16_t)MAP_SURFACE_UV(edge ? 62 : 2, (k & 2) ? 126 : 66));
-            panels[11] = 255;
-        }
         v = face(v, f2, ux, 0, uz, cam);
         v = face(v, f3, -ux, 0, -uz, cam);
         v = face(v, f4, 0, 1, 0, cam);
