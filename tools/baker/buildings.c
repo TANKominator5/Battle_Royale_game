@@ -935,7 +935,19 @@ typedef struct HEmit {
     double   ox, oz, *ymin, *ymax;
     const House *h;
     double   sun;
+    int      finish;
 } HEmit;
+
+enum { PLAIN, PLASTER, BRICK, BOARDS, PANELS, TILES, FLOOR };
+
+/* Map a continuous facade, including all the strips around openings, into
+ * one quadrant. Leave a gutter for filtering. */
+static int panel_uv(double u, double v, int right, int upper)
+{
+    int x = 2 + 64 * right + (int)(clampd(u, 0, 1) * 60 + 0.5);
+    int y = 2 + 64 * upper + (int)(clampd(v, 0, 1) * 60 + 0.5);
+    return MAP_SURFACE_UV(x, y);
+}
 
 static int16_t q16(double v)
 {
@@ -960,27 +972,53 @@ static void poly(HEmit *e, const double p[4][3], int npts, double nx, double ny,
     }
     double ndl = wnx * MAP_SUN_X + ny * MAP_SUN_Y + wnz * MAP_SUN_Z;
     if (ndl < 0.0) ndl = 0.0;
-    const double top = top_of(&k_btypes[e->h->type]);
+    const BType *bt = &k_btypes[e->h->type];
+    const double top = top_of(bt);
     const uint32_t base = e->vb->size / MAP_VERTEX_STRIDE - e->v0;
     for (int k = 0; k < npts; ++k) {
         double wx, wz;
         house_to_world(e->h, p[k][0], p[k][2], &wx, &wz);
         const double wy = e->h->y + p[k][1];
         const double ao = 0.62 + 0.38 * clampd(p[k][1] / top, 0.0, 1.0);
+        const double x = p[k][0] / e->h->w + 0.5, z = p[k][2] / e->h->d + 0.5;
+        const double h = p[k][1];
+        int mode = ny == 0 ? (fabs(wnx) > 0.5 ? 2 : 1) : 0;
+        uint8_t strength = detail;
+        double shade = 1.0;
+        if (e->finish == TILES) {
+            mode = panel_uv((k == 1 || k == 2), k >= 2, 0, 0);
+            strength = 245;
+            shade = k < 2 ? 0.83 : 1.08;
+        } else if (e->finish == FLOOR) {
+            mode = panel_uv(x, z, 1, bt->mat != MAT_PLASTER && bt->mat != MAT_WOOD);
+            strength = 180;
+        } else if (e->finish != PLAIN) {
+            const double u = fabs(nx) > 0.5 ? z : x;
+            const double vrow = h / bt->h;
+            strength = inside ? 74 : 86;
+            if (e->finish == BRICK) { mode += 2; strength = 225; }
+            if (e->finish == BOARDS || e->finish == PANELS) {
+                mode = panel_uv(u, h / top, 1, e->finish == PANELS);
+                strength = e->finish == BOARDS ? 190 : 130;
+            }
+            /* Baked contact shade at slab edges and the corners of rooms. */
+            if (fabs(vrow - floor(vrow + 0.5)) < 0.07 || h <= 0.0) shade *= inside ? 0.72 : 0.82;
+            if (u < 0.05 || u > 0.95) shade *= inside ? 0.76 : 0.94;
+        }
         double o[3];
         for (int c = 0; c < 3; ++c) {
             const double l = inside ? amb_c[c] * 0.62 * (0.75 + 0.25 * ao) + bounce[c] * 0.5
                                     : amb_c[c] * 0.85 * ao + bounce[c] + sun_c[c] * 1.05 * ndl * e->sun;
-            o[c] = alb[c] * e->h->var * l;
+            o[c] = alb[c] * e->h->var * l * shade;
         }
         const double lum = 0.30 * o[0] + 0.59 * o[1] + 0.11 * o[2];
         uint8_t *v = bytes_grow(e->vb, MAP_VERTEX_STRIDE);
         le_wr16(v + 0, (uint16_t)q16((wx - e->ox) * MAP_POS_UNITS));
         le_wr16(v + 2, (uint16_t)q16(wy * MAP_POS_UNITS));
         le_wr16(v + 4, (uint16_t)q16((wz - e->oz) * MAP_POS_UNITS));
-        le_wr16(v + 6, 0);
+        le_wr16(v + 6, (uint16_t)mode);
         v[8] = c8(lum + (o[0] - lum) * 0.85); v[9] = c8(lum + (o[1] - lum) * 0.85); v[10] = c8(lum + (o[2] - lum) * 0.85);
-        v[11] = (uint8_t)(ny > 0.5 || ny < -0.5 ? detail : detail * 2 / 5);   /* vertical faces: less xz-projected grain */
+        v[11] = strength;
         if (wy < *e->ymin) *e->ymin = wy;
         if (wy > *e->ymax) *e->ymax = wy;
     }
@@ -1015,30 +1053,38 @@ static void wall_rect(HEmit *e, const WallSpec *w, double u0, double u1, double 
 
 static void emit_wall(HEmit *e, const WallSpec *w, const double out_c[3], const double in_c[3], uint8_t det)
 {
+    const BType *bt = &k_btypes[e->h->type];
+    const int brick = style_of(bt, e->h->type).two_tone == 2 && w->vb < 0.1;
+    const int facade = brick ? BRICK : bt->mat == MAT_CONCRETE ? PANELS :
+                       bt->mat == MAT_WOOD || bt->mat == MAT_METAL ? BOARDS : PLASTER;
+    static const double jamb[3] = { 86, 78, 66 }, lintel[3] = { 65, 59, 52 };
     double s[32][4];
     const int n = wall_solids(w, s);
     const double T = w->t;
     for (int i = 0; i < n; ++i) {
+        e->finish = w->partition ? PLASTER : facade;
         wall_rect(e, w, s[i][0], s[i][1], s[i][2], s[i][3], 0.0, 0, w->partition ? in_c : out_c, det);
+        e->finish = PLASTER;
         double iu0 = s[i][0], iu1 = s[i][1];
         if (!w->partition) { if (iu0 < T) iu0 = T; if (iu1 > w->len - T) iu1 = w->len - T; }
         const double iv0 = s[i][2] < 0.0 ? 0.0 : s[i][2];
         if (iu1 > iu0) wall_rect(e, w, iu0, iu1, iv0, s[i][3], T, 1, in_c, 40);
     }
+    e->finish = PLAIN;
     const double tx = (w->bx - w->ax) / w->len, tz = (w->bz - w->az) / w->len;
     for (int i = 0; i < w->n; ++i) {                     /* reveals */
         double p[4][3];
         const int inside = w->partition;
         wall_pt(w, w->u0[i], w->v0[i], 0, p[0]); wall_pt(w, w->u0[i], w->v0[i], T, p[1]);
         wall_pt(w, w->u0[i], w->v1[i], T, p[2]); wall_pt(w, w->u0[i], w->v1[i], 0, p[3]);
-        quad(e, p, tx, 0, tz, w->partition ? in_c : out_c, inside, det);
+        quad(e, p, tx, 0, tz, jamb, inside, det);
         wall_pt(w, w->u1[i], w->v0[i], T, p[0]); wall_pt(w, w->u1[i], w->v0[i], 0, p[1]);
         wall_pt(w, w->u1[i], w->v1[i], 0, p[2]); wall_pt(w, w->u1[i], w->v1[i], T, p[3]);
-        quad(e, p, -tx, 0, -tz, w->partition ? in_c : out_c, inside, det);
+        quad(e, p, -tx, 0, -tz, jamb, inside, det);
         if (w->v1[i] < w->vt) {
             wall_pt(w, w->u0[i], w->v1[i], 0, p[0]); wall_pt(w, w->u0[i], w->v1[i], T, p[1]);
             wall_pt(w, w->u1[i], w->v1[i], T, p[2]); wall_pt(w, w->u1[i], w->v1[i], 0, p[3]);
-            quad(e, p, 0, -1, 0, w->partition ? in_c : out_c, inside, det);
+            quad(e, p, 0, -1, 0, lintel, inside, det);
         }
         if (w->v0[i] > w->vb + 0.01 && w->kind[i] == OPEN_WINDOW) {
             wall_pt(w, w->u0[i], w->v0[i], 0, p[0]); wall_pt(w, w->u1[i], w->v0[i], 0, p[1]);
@@ -1129,7 +1175,9 @@ static void emit_roof(HEmit *e, const BType *bt, int lod, const double wall_c[3]
             const double a[4][3] = { { e0, ye, l0 }, { e0, ye, l1 }, { 0, TOP + rise, l1 }, { 0, TOP + rise, l0 } };
             memcpy(top, a, sizeof top);
         }
+        e->finish = TILES;
         quad(e, top, along_x ? 0 : side * nh, ny, along_x ? side * nh : 0, roof_c, 0, 50);
+        e->finish = PLAIN;
         if (lod == 0) {
             memcpy(un, top, sizeof un);
             for (int k = 0; k < 4; ++k) un[k][1] -= 0.08;
@@ -1155,9 +1203,10 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
                     double *ymin, double *ymax)
 {
     static const double inner_c[3] = { 0xB0, 0xA8, 0x96 }, wood[3] = { 0x6B, 0x4E, 0x32 }, voidc[3] = { 0x2B, 0x2B, 0x28 };
-    static const double floor_c[3] = { 0x74, 0x58, 0x3C };
+    static const double timber[3] = { 161, 121, 84 }, cement[3] = { 149, 145, 137 };
     static const double stair_c[3] = { 0xA2, 0x9F, 0x96 };            /* concrete stairs */
     const BType *bt = &k_btypes[h->type];
+    const double *floor_c = bt->mat == MAT_WOOD || bt->mat == MAT_PLASTER ? timber : cement;
     const int own_wall = bt->wall_rgb[0] + bt->wall_rgb[1] + bt->wall_rgb[2] > 0.0;
     const int own_roof = bt->roof_rgb[0] + bt->roof_rgb[1] + bt->roof_rgb[2] > 0.0;
     const double *wall_c = own_wall ? bt->wall_rgb : k_wall_rgb[bt->mat][h->wall_style];
@@ -1180,7 +1229,7 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
         for (int c = 0; c < 3; ++c) { const double v = wall_c[c] * (lum > 150.0 ? 0.72 : 1.28); trim_c[c] = v > 245.0 ? 245.0 : v; }
     }
     const uint8_t det = bt->mat == MAT_METAL ? 30 : (bt->mat == MAT_WOOD ? 60 : (bt->mat == MAT_CONCRETE ? 80 : 70));
-    HEmit e = { vb, ib, v0, 0, ox, oz, ymin, ymax, h, 1.0 };
+    HEmit e = { vb, ib, v0, 0, ox, oz, ymin, ymax, h, 1.0, PLAIN };
     {
         int xi = (int)(h->x / HM_STEP_M + 0.5), zi = (int)(h->z / HM_STEP_M + 0.5);
         xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
@@ -1249,7 +1298,9 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             }
         WallSpec pw;
         if (partition_spec(h, &pw)) emit_wall(&e, &pw, wall_c, in_c, det);
+        e.finish = FLOOR;
         hquad(&e, ix0, ix1, iz0, iz1, 0.04, 1, floor_c, 1, 60);                 /* ground floor */
+        e.finish = PLAIN;
         {
             double r[4][4];
             const int n = slab_rects_k(h, bt->storeys, r);                       /* top ceiling (minus a roof hatch) */
@@ -1259,7 +1310,9 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
             double r[4][4];
             const int n = slab_rects_k(h, k, r);
             for (int i = 0; i < n; ++i) {
+                e.finish = FLOOR;
                 hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H, 1, floor_c, 1, 60);
+                e.finish = PLAIN;
                 hquad(&e, r[i][0], r[i][1], r[i][2], r[i][3], k * H - HOUSE_SLAB_T, 0, in_c, 1, 30);
             }
         }

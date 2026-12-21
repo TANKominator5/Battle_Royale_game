@@ -892,3 +892,19 @@ Tuning:
 | M31 re-run (hand-made island, landmarks, hand-made sights) | PLAN.md section 3 | 3 matches, 854x480 (user setting), vsync forced on: 56.43-56.45 FPS, missed 1.3-1.7 %, 1% low >= 28.7 FPS, 0 crashes; CPU total 2.83 ms mean, 3.45 worst 5 s (8.7); bots 0.41 worst 5 s; draws 53 max; PSS 22.2 MB; triangles 19,336 max (terrain 13.1k + 2 near soldiers 3.6k) -> triangle governor: 17,802 max over a match; GPU fence 17.2 mean / 25.9 worst 5 s at 854x480 (fill-bound, known since M28c; 720x405 is 6-7 ms); HUD 0.55 ms only in the first seconds of a match (minimap and logo set up once), 0.25 in play. match_profile.ps1 now forces vsync (-Swap 1) and the dev override survives settings re-application |
 | M32 acceptance (release build) | APK <= 30 MB, map.bin <= 25 MB, cold start <= 8 s (target 5), map load <= 3 s, PSS <= 100 MB, no permissions | APK 28.4 MB (sights.bin 14.7 stored uncompressed, compresses to 1.4 MB; map.bin 9.1; sounds 2.9; ui 1.05; lib 0.18); badging: no permissions, minSdk 21, target 23, armeabi-v7a, GLES 2.0, hasCode false, not debuggable; cold start 431-471 ms (4 runs), first frame 392-403 ms, map load 103.5 ms (validate+crc 80); PSS 21.0 MB on the ground in a match; two-finger test PASS, interruption test 22/22; VC6 sheet docs/shots/VC6_sheet.png |
 | Sight compression (sights.bin v5) | APK <= 30 MB; no in-game cost | sights.bin 14.68 -> 2.77 MB (runs of non-zero pixels; 14/14 pictures byte-identical after decoding); release APK 28.4 -> 16.48 MB; cold start 341-398 ms (was 431-471); all 13 sights shown correctly through the scope on the A3; a picture is rebuilt only on a weapon change (memset + copy of about 0.2 MB into a fixed 1 MB buffer, then the same upload as before) |
+
+## G1 — building finishes (2026-12-22)
+
+Lava A3, 720x405, vsync on, dev build. Peak counters from 5 s profile windows, SurfaceFlinger samples of 126 intervals each (all single vsync), latest fence mean / maximum in ms. These are spot checks.
+
+| View | Peak triangles / draws | Display FPS | GPU ms |
+|---|---:|---:|---:|
+| Open country (400 650 180) | 13,140 / 33 | 57.44 | 5.84 / 20.42 |
+| Crossroads (303 499 70), arrival and 8 armed bots | 17,520 / 46 | 57.47 | 7.02 / 11.75 |
+| Same, 20 armed bots | 17,832 / 48 | 57.42 | 6.83 / 14.40 |
+
+Individual GPU peaks exceeded 8 ms. The first 8-bot run reached 18,164 triangles with all bots at minimum detail. Ground views now reserve the player and nearby bots before drawing scenery, switching the farthest detailed chunks to their baked low LOD when needed. The previous loot limit for heavy views still applies when this happens.
+
+Combat PSS 9,821 KiB. Terrain VB+IB 8,376,948 bytes; detail texture 174,762 bytes (+131,058 over ETC1, which leaked panel lines into grass). Same texture count and one world sample. All 534,014 positions and all other map sections byte-identical to the previous version. Audit 14,500 / 28 across 30,752 views (legacy player estimate); area max 3,576 / 608. Player self-test passed, vault sweep 97.5%. Release VERIFY passed; APK 16,475,306 bytes, map 9,129,536 bytes, release cold start 730 ms, map load 100.9 ms, 0 GL init errors.
+
+Native screenshots: [house before](shots/G1_house_before.png), [after](shots/G1_house.png), [cottage before](shots/G1_cottage_before.png), [after](shots/G1_cottage.png), [inside](shots/G1_inside.png), [street before](shots/G1_before.png), [after](shots/G1_after.png).

@@ -71,7 +71,7 @@ int detail_tex_load(DetailTex *d, AAssetManager *am, const GlCaps *caps, int for
     d->bytes = size;
     d->load_ms = ns_to_ms(clock_now_ns() - t0);
     const int errors = gl_check_errors("detail_tex_load");
-    LOGI("detail texture: %s, %u levels, %u bytes, %.1f ms%s", d->etc1 ? "ETC1" : "RGB565 (fallback)",
+    LOGI("detail texture: %s, %u levels, %u bytes, %.1f ms%s", d->etc1 ? "ETC1" : "RGB565",
          levels, size, d->load_ms, errors ? " (GL ERRORS)" : "");
     if (errors) { detail_tex_free(d); return 0; }
     return 1;

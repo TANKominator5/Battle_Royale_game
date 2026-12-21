@@ -1,6 +1,6 @@
 /* Survive Royale baker - detail texture + ETC1 encoder (no libraries).
  *
- * Detail texture: 256x256 tileable luminance grain (mean ~0.5, so the
+ * Detail texture: 256x256 tileable grain in G, masonry in R, panels in B (mean ~0.5, so the
  * shader's  colour * mix(1, tex * 2, weight)  keeps the baked colour on
  * average), periodic value noise in three octaves plus fine speckle, box-
  * filtered mipmaps down to 1x1 (wrap-around). Stored twice:
@@ -39,7 +39,42 @@ static double pnoise(int x, int y, int cells, uint32_t s)
     return ab + (cd - ab) * ty;
 }
 
-static void make_levels(uint8_t *lv[9])        /* luminance, level 0 = 256 ... level 8 = 1 */
+/* Align seams to ETC1 blocks. The blue quadrants are pantiles, boards,
+ * a panelled door (hinge on left, bottom at low y), and concrete slabs. */
+static int surface(int x, int y, int channel, int grain)
+{
+    const int noise = (grain - 128) / 2;
+    if (channel == 1) return grain;
+    if (channel == 0) {
+        const int course = y / 16;
+        const int u = (x + 16 * (course & 1)) & 255;
+        const int tone = (int)(hash2(u / 32, course, 73) & 31) - 15;
+        return (y % 16 < 2 || u % 32 < 2 ? 173 : y % 16 < 4 ? 92 : 128 + tone) + noise;
+    }
+    const int u = x % 128, v = y % 128;
+    if (y < 128 && x < 128) {
+        const int ridge = u % 8 < 4 ? 18 : -14;
+        return (v % 8 < 2 ? 77 : v % 8 < 4 ? 152 : 132) + ridge + noise;
+    }
+    if (y < 128) {
+        const int tone = (int)(hash2(u / 8, 3, 8) & 31) - 15;
+        return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
+    }
+    if (x < 128) {
+        if (u >= 104 && u < 116 && v >= 52 && v < 72) return 46;
+        if (u >= 88 && u < 112 && v >= 60 && v < 64) return 221;
+        const int a = u % 64, b = v % 64;
+        if (a >= 12 && a < 52 && b >= 8 && b < 56) {
+            if (a < 16 || b >= 52) return 66;
+            if (a >= 48 || b < 12) return 175;
+            return 104 + noise;
+        }
+        return 145 + noise + (int)(hash2(u / 4, 1, 88) & 15) - 8;
+    }
+    return (u % 24 < 2 || v % 24 < 2 ? 87 : 133) + noise;
+}
+
+static void make_levels(uint8_t *lv[9], int channel)
 {
     for (int y = 0; y < TS; ++y)
         for (int x = 0; x < TS; ++x) {
@@ -48,7 +83,7 @@ static void make_levels(uint8_t *lv[9])        /* luminance, level 0 = 256 ... l
             double v = 0.5 + (n - 0.5) * 0.55;                    /* about +-14 % around 0.5 */
             if (v < 0.0) v = 0.0;
             if (v > 1.0) v = 1.0;
-            lv[0][y * TS + x] = (uint8_t)(v * 255.0 + 0.5);
+            lv[0][y * TS + x] = (uint8_t)surface(x, y, channel, (int)(v * 255.0 + 0.5));
         }
     for (int l = 1, s = TS / 2; s >= 1; ++l, s /= 2)
         for (int y = 0; y < s; ++y)
@@ -152,15 +187,16 @@ static void encode_block(const uint8_t rgb[4][4][3], uint8_t out[8])
 
 void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels)
 {
-    uint8_t *lv[9];
-    for (int l = 0, s = TS; s >= 1; ++l, s /= 2) lv[l] = (uint8_t *)calloc((size_t)s * s, 1);
-    make_levels(lv);
+    uint8_t *lv[3][9];
+    for (int c = 0; c < 3; ++c) {
+        for (int l = 0, s = TS; s >= 1; ++l, s /= 2) lv[c][l] = (uint8_t *)calloc((size_t)s * s, 1);
+        make_levels(lv[c], c);
+    }
     uint32_t n = 0;
     for (int l = 0, s = TS; s >= 1; ++l, s /= 2, ++n) {
-        /* RGB565 grey */
+        /* Same three material masks in both formats. */
         for (int i = 0; i < s * s; ++i) {
-            const int v = lv[l][i];
-            const uint16_t c = (uint16_t)(((v >> 3) << 11) | ((v >> 2) << 5) | (v >> 3));
+            const uint16_t c = (uint16_t)(((lv[0][l][i] >> 3) << 11) | ((lv[1][l][i] >> 2) << 5) | (lv[2][l][i] >> 3));
             le_wr16(bytes_grow(rgb565, 2), c);
         }
         /* ETC1: blocks row-major; pixels outside small levels replicate the edge */
@@ -173,11 +209,11 @@ void detail_texture_build(Bytes *etc1, Bytes *rgb565, uint32_t *levels)
                         int sx = bx * 4 + x, sy = by * 4 + y;
                         if (sx >= s) sx = s - 1;
                         if (sy >= s) sy = s - 1;
-                        blk[y][x][0] = blk[y][x][1] = blk[y][x][2] = lv[l][sy * s + sx];
+                        for (int c = 0; c < 3; ++c) blk[y][x][c] = lv[c][l][sy * s + sx];
                     }
                 encode_block(blk, bytes_grow(etc1, 8));
             }
     }
-    for (int l = 0; l < 9; ++l) free(lv[l]);
+    for (int c = 0; c < 3; ++c) for (int l = 0; l < 9; ++l) free(lv[c][l]);
     *levels = n;
 }

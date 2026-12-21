@@ -26,11 +26,13 @@ typedef struct TerrainView {
     Mat4  vp;                    /* projection * rotation-only view */
     float view_dist;
     int   max_draws;
+    int   tri_budget;            /* ground: reserve room for the minimum visible actor cost */
     float lod0_m;                /* M31: full-detail radius (0 = TERRAIN_LOD0_M); smaller in the air */
 } TerrainView;
 
 typedef struct TerrainStats {
     int draws, lod0, tris;
+    int reduced;                 /* actor reserve forced a lower chunk LOD */
     int in_range;                /* chunks within view distance */
     int visible;                 /* ... that passed the frustum test */
     int capped;                  /* visible chunks dropped by max_draws (pop-in risk) */

@@ -89,7 +89,9 @@ enum MapSectionId {
 };
 
 /* ---- Terrain meshes (M6) --------------------------------------------------
- * Vertex (12 bytes): int16 x, y, z, w(0) | u8 r, g, b, a.
+ * Vertex (12 bytes): int16 x, y, z, w | u8 r, g, b, a.
+ * w=0: ground grain, 1/2: vertical grain XY/ZY, 3/4: brick XY/ZY.
+ * w<0: blue-channel atlas coordinates, -(1 + u + 128*v), u,v in 2px units.
  *   x, z: chunk-local, MAP_POS_UNITS per metre (0..8000 for 62.5 m)
  *   y:    absolute height, MAP_POS_UNITS per metre
  *   rgb:  baked colour; a = detail-texture weight (0..255)
@@ -97,6 +99,7 @@ enum MapSectionId {
  * Each chunk has LOD0 (MAP_LOD0_QUADS^2 quads) and LOD1 (MAP_LOD1_QUADS^2),
  * both with MAP_SKIRT_M deep skirts around the edge (crack hiding). */
 #define MAP_VERTEX_STRIDE     12u
+#define MAP_SURFACE_UV(u,v) (-(1 + (u) + 128 * (v)))
 #define MAP_POS_UNITS         128.0f
 #define MAP_CHUNK_M           62.5f
 #define MAP_LOD0_QUADS        16u

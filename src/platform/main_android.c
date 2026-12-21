@@ -90,7 +90,7 @@ typedef struct App {
     char       map_line[48];
     char       ray_line[48];         /* dev: last FIRE ray (M12) */
     int        fire_ray_pending;
-    int        force_565;           /* dev: RGB565 detail texture even with ETC1 */
+    int        force_565;           /* independent material channels */
     InputState input;
     Controls   controls;
     AnimState  panim;               /* player soldier animation (M15) */
@@ -1138,8 +1138,8 @@ static void app_poll_devprops(App *a, int64_t now)
             LOGI("drop -> %.1f %.1f %.1f", x, pl->y, z);
         }
     }
-    if (devprop_changed(&a->prop_tex, v)) {               /* debug.sr.tex 565: test the fallback path */
-        a->force_565 = strcmp(v, "565") == 0;
+    if (devprop_changed(&a->prop_tex, v)) {
+        a->force_565 = !strcmp(v, "etc1") ? 0 : !strcmp(v, "565") ? 1 : DETAIL_RGB565;
         if (a->rend.ready) {
             detail_tex_free(&a->rend.detail);
             detail_tex_load(&a->rend.detail, a->android->activity->assetManager, &a->caps, a->force_565);
@@ -2709,6 +2709,23 @@ static void app_frame(App *a)
         tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = far_m;
         tv.max_draws = max_draws;
+        tv.tri_budget = 0;
+        if (player_view && a->match == MATCH_GROUND) {
+            /* Even the cheapest bots still cost triangles. Reserve their far
+             * meshes before drawing the world, regardless of camera heading. */
+            int nearby = 0;
+            for (int i = 0; i < a->bots.n; ++i) {
+                const Bot *b = &a->bots.b[i];
+                if (!bot_active(b) && b->state != BS_DEAD) continue;
+                const float dx = b->p.x - tv.cam[0], dz = b->p.z - tv.cam[2];
+                if (dx * dx + dz * dz <= ACTOR_DRAW_DIST_M * ACTOR_DRAW_DIST_M) ++nearby;
+            }
+#if SR_DEV_TOOLS
+            nearby += a->ndummies;
+#endif
+            tv.tri_budget = TRI_HEAVY_CAP - TRI_LATE_RESERVE - a->rend.actors.lod_tris[0]
+                            - nearby * a->rend.actors.lod_tris[2];
+        }
         tv.lod0_m = (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S)) ? TERRAIN_LOD0_AIR_M : 0.0f;
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
@@ -2740,7 +2757,8 @@ static void app_frame(App *a)
 #endif
             PF_TRI(3);
             loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam,
-                        a->match != MATCH_GROUND ? 0 : (scenery_tris > TRI_HEAVY_SCENERY ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
+                         a->match != MATCH_GROUND ? 0 : (scenery_tris > TRI_HEAVY_SCENERY || a->rend.terrain.last.reduced
+                                                         ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
                         &a->rend.counters);
             PF_TRI(2);
 #if SR_DEV_TOOLS
@@ -3291,6 +3309,7 @@ void android_main(struct android_app *android)
 {
     App *a = &g_app;
     memset(a, 0, sizeof *a);
+    a->force_565 = DETAIL_RGB565;
     a->android = android;
     /* gear[] = 0: plain clothes until a helmet / vest / backpack is equipped (user after M15). */
     a->t_start_ns = clock_now_ns();

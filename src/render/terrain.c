@@ -64,7 +64,7 @@ int terrain_gl_init(TerrainGL *t, World *w, AAssetManager *am)
 
 void terrain_gl_lost(TerrainGL *t) { memset(t, 0, sizeof *t); }
 
-typedef struct Pick { float dist; uint16_t chunk; } Pick;
+typedef struct Pick { float dist; uint16_t chunk, lod; } Pick;
 
 /* Frustum planes (a,b,c,d), normals pointing inward, from a column-major
  * clip matrix (Gribb/Hartmann). */
@@ -126,6 +126,7 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
         while (k > 0 && picks[k - 1].dist > d) { picks[k] = picks[k - 1]; --k; }
         picks[k].dist = d;
         picks[k].chunk = (uint16_t)c;
+        picks[k].lod = 1;
     }
     t->last.visible = n;
     if (n > t->max_visible) t->max_visible = n;
@@ -150,7 +151,8 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
     glEnableVertexAttribArray(ATTR_POS);
     glEnableVertexAttribArray(ATTR_COLOR);
 
-    for (int i = 0; i < n; ++i) {                /* near to far: early-Z friendly */
+    int cost = t->apron_icount / 3;
+    for (int i = 0; i < n; ++i) {
         const int c = picks[i].chunk;
         const float ox = (float)(c % MAP_CHUNK_COUNT) * MAP_CHUNK_M, oz = (float)(c / MAP_CHUNK_COUNT) * MAP_CHUNK_M;
         const float dx = ox + MAP_CHUNK_M * 0.5f - v->cam[0], dz = oz + MAP_CHUNK_M * 0.5f - v->cam[2];
@@ -161,7 +163,24 @@ void terrain_render(TerrainGL *t, const World *w, const TerrainView *v, int32_t 
         const float r0 = v->lod0_m > 0.0f ? v->lod0_m : TERRAIN_LOD0_M;
         if (centre < r0 - TERRAIN_LOD0_HYST_M) t->lod_state[c] = 0;          /* hysteresis */
         else if (centre > r0 + TERRAIN_LOD0_HYST_M) t->lod_state[c] = 1;
-        const int lod = t->lod_state[c];
+        picks[i].lod = t->lod_state[c];
+        cost += (int)(w->chunks[c].lod[picks[i].lod].icount / 3u);
+    }
+    /* Only coarsen distant chunks; keep the walkable surroundings intact.
+     * Leave the distance hysteresis alone so the override is reversible. */
+    for (int i = n - 1; v->tri_budget > 0 && cost > v->tri_budget && i >= 0; --i) {
+        if (picks[i].lod || picks[i].dist <= 0.0f) continue;
+        const ChunkLod *levels = w->chunks[picks[i].chunk].lod;
+        const int saving = ((int)levels[0].icount - (int)levels[1].icount) / 3;
+        if (saving <= 0) continue;
+        cost -= saving;
+        t->last.reduced = 1;
+        picks[i].lod = 1;
+    }
+    for (int i = 0; i < n; ++i) {                /* near to far: early-Z friendly */
+        const int c = picks[i].chunk;
+        const float ox = (float)(c % MAP_CHUNK_COUNT) * MAP_CHUNK_M, oz = (float)(c / MAP_CHUNK_COUNT) * MAP_CHUNK_M;
+        const int lod = picks[i].lod;
         const ChunkLod *l = &w->chunks[c].lod[lod];
         const Mat4 m = mat4_translate_scale(ox - v->cam[0], -v->cam[1], oz - v->cam[2], scale);
         const Mat4 mvp = mat4_mul(&v->vp, &m);
