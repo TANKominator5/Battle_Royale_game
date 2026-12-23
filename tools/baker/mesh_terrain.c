@@ -682,7 +682,7 @@ static uint32_t oquad(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, c
  * rectangle is inset from its neighbours to allow bilinear filtering. */
 static void prop_face(Bytes *vb, int finish, int face, int crosswise)
 {
-    if (!finish) return;
+    if (!finish || finish == FINISH_FRAME) return;
     int x = 66, y = 18, w = 36, h = 28, strength = 220, turn = 0;
     double lower = 0.72, upper = 1.10;
     switch (finish) {
@@ -938,16 +938,16 @@ static uint32_t ostair(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, 
     return tris;
 }
 
-/* Octagonal tyre, recessed steel hub. The chassis hides the inner cap. */
+/* Closed octagonal tyres with steel rims and dark axle caps. */
 static uint32_t wheel(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d,
                       const float *light, double *ymin, double *ymax)
 {
     const double dx = d->x1 - d->x0, dz = d->z1 - d->z0, len = sqrt(dx*dx + dz*dz);
     const double axis[3] = { dx/len, 0, dz/len };
-    double rim[8][3], hub[8][3], tyre[3], metal[3];
+    double rim[8][3], hub[8][3], cap[8][3], tyre[3], metal[3];
     for (int c = 0; c < 3; ++c) {
         tyre[c] = d->rgb[c] * light[c] * 0.76;
-        metal[c] = 113 * light[c];
+        metal[c] = 156 * light[c];
     }
     for (int i = 0; i < 8; ++i) {
         const double a = (i + 0.5) * 0.7853981633974483;
@@ -956,6 +956,7 @@ static uint32_t wheel(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, c
         for (int c = 0; c < 3; ++c) {
             rim[i][c] = centre[c] + radial[c]*d->r0;
             hub[i][c] = centre[c] + radial[c]*d->r1 - axis[c]*0.04;
+            cap[i][c] = centre[c] + radial[c]*d->r1*0.44 + axis[c]*0.015;
         }
     }
     uint32_t tris = 0;
@@ -968,15 +969,26 @@ static uint32_t wheel(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, c
             p[2][c] = rim[i][c] - len*axis[c]; p[3][c] = rim[j][c] - len*axis[c];
             normal[c] = rim[i][c] + rim[j][c] - 2*centre[c];
         }
-        tris += oquad(vb, ib, v0, ox, oz, p, normal, tyre, ymin, ymax);
+        double tread[3], steel[3];
+        for (int c = 0; c < 3; ++c) {
+            tread[c] = tyre[c]*(0.84 + 0.37*normal[1]);
+            steel[c] = metal[c]*(0.92 + 0.28*normal[1]);
+        }
+        tris += oquad(vb, ib, v0, ox, oz, p, normal, tread, ymin, ymax);
         memcpy(p[2], hub[i], sizeof p[2]); memcpy(p[3], hub[j], sizeof p[3]);
         tris += oquad(vb, ib, v0, ox, oz, p, axis, tyre, ymin, ymax);
+        memcpy(p[0], cap[i], sizeof p[0]); memcpy(p[1], cap[j], sizeof p[1]);
+        tris += oquad(vb, ib, v0, ox, oz, p, axis, steel, ymin, ymax);
     }
     for (int i = 1; i <= 5; i += 2) {
         double p[4][3];
-        memcpy(p[0], hub[0], sizeof p[0]); memcpy(p[1], hub[i], sizeof p[1]);
-        memcpy(p[2], hub[i+2], sizeof p[2]); memcpy(p[3], hub[i+1], sizeof p[3]);
-        tris += oquad(vb, ib, v0, ox, oz, p, axis, metal, ymin, ymax);
+        const int idx[4] = {0,i,i+2,i+1};
+        const double back[3] = {-axis[0],0,-axis[2]};
+        for (int j = 0; j < 4; ++j) memcpy(p[j],cap[idx[j]],sizeof p[j]);
+        tris += oquad(vb, ib, v0, ox, oz, p, axis, tyre, ymin, ymax);
+        for (int j = 0; j < 4; ++j)
+            for (int c = 0; c < 3; ++c) p[j][c] = rim[idx[j]][c]-len*axis[c];
+        tris += oquad(vb, ib, v0, ox, oz, p, back, tyre, ymin, ymax);
     }
     return tris;
 }
@@ -1036,6 +1048,7 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
         zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
         const float *lt = m->light[zi * HM_N + xi];
+        const int faces = d->finish == FINISH_FRAME ? 31 : (1 | 4 | 8 | 16);
         switch (d->shape) {
         case DECO_CYL: {
             int n = (d->nseg & 0x7F) ? (d->nseg & 0x7F) : 8;    /* bit 7: no top cap (a lower segment of a stack) */
@@ -1052,14 +1065,19 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         case DECO_HIDDEN:
             break;
         case DECO_BEAM:
-            if (d->finish == FINISH_WHEEL) tris += wheel(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            if (d->finish == FINISH_WHEEL && lod) {
+                /* Keep six independent silhouettes even at a distance. */
+                const double r = d->r0*cos(3.14159265358979/8);
+                tris += obox(vb,ib,v0,ox,oz,d->x0,d->z0,d->x1,d->z1,r*0.85,
+                             d->y0-r,d->y0+r,d->rgb,lt,4|8|16,FINISH_NONE,ymin,ymax);
+            } else if (d->finish == FINISH_WHEEL) tris += wheel(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
             else tris += obeam(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
             break;
         case DECO_OBOX:
-            tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, d->finish, ymin, ymax);
+            tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, faces, d->finish, ymin, ymax);
             break;
         default:
-            tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, d->finish, ymin, ymax);
+            tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb, lt, faces, d->finish, ymin, ymax);
             break;
         }
     }

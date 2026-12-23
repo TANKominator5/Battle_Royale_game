@@ -907,19 +907,36 @@ static void landmarks(Map *m)
         }
         case PF_TRUCK: {                     /* X Z ROT R G B */
             const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
-            lbox(m, x, z, a, -3.2, -1.15, 3.3, 1.15, g, g + 1.0, RGB_(0x2A2C2C), SOLID_, 0);
-            lbox(m, x, z, a, 2.0, -1.15, 3.3, 1.15, g + 1.0, g + 2.8, v[3], v[4], v[5], SOLID_, 0);
+            /* Raised load deck, two inset chassis rails and three live axles.
+             * The bases are level. Place the flat of each octagon on the ground. */
+            const double hub = g + 0.50, radius = 0.50 / cos(3.14159265358979 / 8);
+            finish(lbox(m,x,z,a,-3.2,-1.15,3.3,1.15,g+1.02,g+1.15,RGB_(0x54595A),SOLID_,0), FINISH_FRAME);
+            for (int i = 0; i < 3; ++i) {
+                const double wx = i == 2 ? 2.58 : -2.48 + i * 1.32;
+                finish(lbox(m,x,z,a,wx-0.105,-1.04,wx+0.105,1.04,hub-0.10,hub+0.10,
+                            RGB_(0x373B3B),SOLID_,1), FINISH_FRAME);
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    Deco *wheel = lbeam(m,x,z,a,wx,hub,sd*0.91,wx,hub,sd*1.30,
+                                        radius,0.275,RGB_(0x282A2C),0);
+                    if (wheel) { wheel->finish = FINISH_WHEEL; wheel->flags = SOLID_; }
+                }
+            }
+            finish(lbox(m,x,z,a,3.18,-1.21,3.48,1.21,g+0.71,g+1.04,RGB_(0x797F7F),SOLID_,1), FINISH_FRAME);
+            finish(lbox(m,x,z,a,-3.30,-1.15,-3.11,1.15,g+0.78,g+1.04,RGB_(0x535958),SOLID_,1), FINISH_FRAME);
+            lbox(m, x, z, a, 2.0, -1.15, 3.3, 1.15, g + 1.15, g + 2.8, v[3], v[4], v[5], SOLID_, 0);
             finish(lbox(m, x, z, a, 3.0, -1.0, 3.34, 1.0, g + 1.9, g + 2.6, RGB_(0x496579), 0, 1), FINISH_GLASS);
-            finish(lbox(m, x, z, a, -3.2, -1.15, 1.8, 1.15, g + 1.0, g + 2.7, v[3] * 0.85, v[4] * 0.85, v[5] * 0.85, SOLID_, 0), FINISH_CARGO);
+            finish(lbox(m, x, z, a, -3.2, -1.15, 1.8, 1.15, g + 1.15, g + 2.7, v[3] * 0.85, v[4] * 0.85, v[5] * 0.85, SOLID_, 0), FINISH_CARGO);
             finish(lbox(m, x, z, a, 3.28, -0.6, 3.35, 0.6, g + 1.1, g + 1.76, RGB_(0x383A3C), 0, 1), FINISH_GRILLE);
             for (int sd = -1; sd <= 1; sd += 2) {
                 double wz = sd * 1.16;
-                /* Axle runs from the chassis out to the visible hub. */
-                for (int i = 0; i < 3; ++i) {
-                    const double wx = i == 2 ? 2.58 : -2.48 + i * 1.32;
-                    finish(lbeam(m, x, z, a, wx, g + 0.52, sd * 1.12, wx, g + 0.52, sd * 1.33,
-                                 0.58, 0.26, RGB_(0x222426), 1), FINISH_WHEEL);
-                }
+                const double rail = sd*0.62;
+                finish(lbox(m,x,z,a,-3.15,rail-0.10,3.22,rail+0.10,g+0.59,g+1.03,
+                            RGB_(0x393D40),SOLID_,0), FINISH_FRAME);
+                /* Short side step behind the cab, rear reflectors and a door handle. */
+                finish(lbox(m,x,z,a,1.45,sd*0.98-0.27,1.96,sd*0.98+0.27,g+0.66,g+0.76,
+                            RGB_(0x969B99),SOLID_,1), FINISH_FRAME);
+                lbox(m,x,z,a,-3.34,sd*0.89-0.18,-3.29,sd*0.89+0.18,g+0.84,g+0.99,RGB_(0xEA3822),0,1);
+                lbox(m,x,z,a,2.13,wz-0.035,2.39,wz+0.035,g+1.69,g+1.76,RGB_(0x292B2C),0,1);
                 finish(lbox(m, x, z, a, 2.13, wz - 0.03, 3.12, wz + 0.03, g + 1.9, g + 2.6, RGB_(0x496579), 0, 1), FINISH_GLASS);
                 lbox(m, x, z, a, 3.28, sd * 0.87 - 0.14, 3.37, sd * 0.87 + 0.14, g + 1.30, g + 1.53, RGB_(0xEEE2B4), 0, 1);
             }

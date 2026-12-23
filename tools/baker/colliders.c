@@ -98,7 +98,18 @@ void colliders_build(const Map *m, Bytes *coll, uint32_t *ncoll, Bytes *grid, ui
         } else if (d->shape == DECO_WEDGE) {
             put_collider(coll, d->x0, d->y0, d->z0, d->x1, 0.5 * (d->y0 + d->y1), d->z1, MAP_COLL_BOX, d->flags, MAP_COLL_OWNER_NONE);
         } else if (d->shape == DECO_BEAM) {
-            continue;                                              /* booms and rams: no collider */
+            /* Wheels run horizontally along their axle. Two overlapping boxes
+             * follow the tyre flats without filling the space between wheels. */
+            if (d->finish != FINISH_WHEEL) continue;
+            const double dx = d->x1-d->x0, dz = d->z1-d->z0, len = sqrt(dx*dx+dz*dz);
+            const double x = (d->x0+d->x1)*0.5, z = (d->z0+d->z1)*0.5;
+            const double r = d->r0*cos(3.14159265358979/8);
+            for (int k = 0; k < 2; ++k) {
+                const double w = k ? r*0.62 : r, h = k ? r : r*0.62;
+                const double hx = fabs(dx)*0.5 + w*fabs(dz)/len;
+                const double hz = fabs(dz)*0.5 + w*fabs(dx)/len;
+                put_collider(coll,x-hx,d->y0-h,z-hz,x+hx,d->y0+h,z+hz,MAP_COLL_BOX,d->flags,MAP_COLL_OWNER_NONE);
+            }
         } else if (d->shape == DECO_STAIR) {
             int ax;
             double t0, sg, L, u0, u1;

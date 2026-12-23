@@ -90,3 +90,4 @@
 | 2026-12-23 | Re-lock for the annotated road removals and junction repairs. Keep both Military Base gates, the G4 building layout and existing area and frame limits. | user |
 | 2026-12-23 | Re-lock the Military Base approaches and perimeter for the requested west gate endpoint and map alignment. Keep both gates and all budgets. | user |
 | 2026-12-23 | Re-lock for the marked east gate road from Military Base to the southern ring. Preserve the existing loot positions and budget limits. | user |
+| 2026-12-23 | Re-lock for the requested removal of solid truck undersides. Match collision to the raised frame, wheels and axles. Preserve truck locations and existing budgets. | user |

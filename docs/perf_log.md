@@ -989,3 +989,9 @@ Map 10,291,616 B. All 21 paths connected, 3,760 road triangles at each LOD, zero
 Initial base stress sample exceeded 20k (20,210). Increased the reserve within the same cap for late draws and the full map; use heavy-view loot detail under the map. A3 (152,744) facing north, botsnear 20, 720×405 swap 1, gameplay / map / closed: 18,920 / 18,982 / 18,920 triangles, 50 draws; SurfaceFlinger 57.42 / 56.88 / 57.43 FPS. GPU means 7.30 / 8.83 / 7.27 ms, worst peak 16.27 ms. Map mean and peaks exceed 8 ms. Spot checks only.
 
 PSS 9,834 KiB; VB + IB 9,537,630 B plus atlas 174,762 B. Verified lock, map 10,289,840 B. Installed release APK 17,638,570 B; start 545 ms, map 116.8 ms, zero GL init errors.
+
+## 2026-12-23 — Trucks (0.0.42-trucks)
+
+[Before and after](shots/Truck_compare.png), [Quarry](shots/Truck_yellow.png), [Industrial at distance](shots/Truck_far.png). Each truck adds 282 near / 74 far triangles. Audit 17,167 / 28, area maxima unchanged at 3,598 / 672. Only mesh, collision and stats sections changed. All 84 net additional colliders are local to the trucks. Checked the baked shot boxes at all four orientations: clear across the middle at 0.12, 0.30 and 0.50 m; solid tyres, axles, rails and deck. Wheel collision uses two overlapping boxes per tyre. Vault sweep 97.5%.
+
+Lava A3, 720×405, swap 1, 126 singles per sample. Military Base (152,744 north, botsnear 20): 57.43 FPS, 19,206 triangles / 50 draws, GPU 7.38 / 11.35 ms mean / max. Industrial (760,818 north, player only in view): 57.41 FPS, 14,638 / 37, GPU 6.85 / 10.56 ms. Peaks still above 8 ms. PSS 9,591 KiB; world VB + IB 9,580,350 B plus atlas 174,762 B. Lock verified, map 10,334,080 B. Installed release 17,683,626 B; start 486 ms, map 122.7 ms, zero GL init errors.

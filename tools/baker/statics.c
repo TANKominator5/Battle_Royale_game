@@ -229,6 +229,10 @@ static void contact_disc(Map *m, double x, double z, double rc, double strength)
 void statics_contact(Map *m)
 {
     for (int i = 0; i < HM_N * HM_N; ++i) m->contact[i] = 1.0f;
+    for (int i = 0; i < m->ndecos; ++i) {
+        const Deco *d = &m->decos[i];
+        if (d->finish == FINISH_WHEEL) contact_disc(m,d->x0,d->z0,3.2,0.68);
+    }
     for (int i = 0; i < m->ntrees; ++i) {
         const Tree *t = &m->trees[i];
         contact_disc(m, t->x, t->z, t->r * 1.8, 0.47);
