@@ -1013,3 +1013,22 @@ Lava A3, 720x405, swap 1, 6 dummies (one hopping): 57.42 FPS, 126 single refresh
 ## 2026-12-23 - Crouch while sprint locked (0.0.45-crouch)
 
 The lock cleared the crouch on every frame; now only engaging it stands the player up. Lava A3 two-touch test: 8 / 8, crouched about 2.7 m/s with the lock on, about 7.4 m/s after standing up (rough: timed over adb; the game speeds are 2.5 and 6.6). No rendering change, frame rate not measured again.
+
+## 2026-12-23 - Descent physics and animation (0.0.46-descent)
+
+[Before and after on the phone](shots/Descent_compare.png). Motion and speeds follow the user's second reference video; nothing from it is in the game or the repo. Its speed readout is the vertical speed (checked against the altitude); the ground speed comes from tracking the minimap against its 100 m grid. Freefall is scaled by 0.40 and the canopy by 0.45: our drop is about a tenth as high and the island an eighth as wide.
+
+| | Video down / forward, m/s | Before | Now |
+|---|---|---|---|
+| Freefall, no stick | not shown steady | 14 / 7 | 14 / 3 |
+| Stick forward, looking level | 35 / 41 | 24 / 18 | 14 / 16.5 |
+| Stick forward, looking down 55 deg or more | 65 / 0 to 2 | 24 / 18 | 26 / 1.5 |
+| Canopy, no stick | 6.4 to 7.2 / 13 | 4.5 / 5 | 3.2 / 5.9 |
+| Canopy, stick forward | 13 to 14.5 / 16 | 6 / 9 | 6.1 / 7.2 |
+| ... and looking down | 17.2 / 11 to 13 | 6 / 9 | 7.7 / 5.4 |
+
+Falling speed builds up and bleeds off gradually (9.3 m/s2, then eases in). Automatic opening at 40 m, was 55. PC simulation from 135 m: level glide then no stick 17.4 s and 177 m, stick forward throughout 13.0 s and 157 m, full dive 8.0 s and 24 m with 3.3 s under the canopy. No reference for stick back: brake speed unchanged, poses are our own.
+
+Largest whole-body change per 1/57.42 s step while opening 5.75 deg from a full dive (10.3 with the old canopy code at the new speeds). Canopy hands over to the landing collapse exactly. Hands 3.5 cm from the toggles when hanging (16 before), up to 5.8 cm off partway through a pull. Under the canopy the camera flattens steep views (-60 shows as -44 deg), otherwise the wing hid the soldier for about 1 s. Player selftest 0 failures, vault sweep 97.5%, jumps unchanged.
+
+Lava A3, scripted touches: level glide 13.9 / 15.7 m/s, dive 24.4 / 2.1 (still speeding up). 720x405, swap 1, four drops over Military Base, Industrial, the island centre and open ground: SurfaceFlinger 57.26 to 57.45 FPS, 16,563 triangles / 55 draws maximum, game CPU 2.4 to 3.0 ms mean. GPU time not measured.

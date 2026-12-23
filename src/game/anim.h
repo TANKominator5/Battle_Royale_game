@@ -52,6 +52,18 @@ typedef struct AnimState {
     float   swap, reload, melee;
     uint8_t reload_kind;    /* ANIM_RELOAD_* */
     uint8_t melee_kind;     /* ANIM_MELEE_* */
+    /* freefall */
+    float   arf, arf_v, ars, ars_v;   /* arms: stick forward / sideways as they follow it (quick) */
+    float   lgf, lgf_v, lgs, lgs_v;   /* legs: the same, trailing behind the body */
+    float   arw, arw_v, lgw, lgw_v;   /* arms / legs opened by steering, 0..1: stay open from side to side */
+    float   wind;                     /* air speed 0..1 of a full dive: flutter */
+    /* parachute (sw above = the body's own pitch under the rig) */
+    float   pit, pit_v;     /* rig (canopy + lines) pitch, deg (+ = canopy ahead, nose down), and rate */
+    float   rol, rol_v;     /* rig roll, deg (+ = right) */
+    float   bb, bb_v;       /* the body's roll, following rol late */
+    float   lg, lg_v;       /* the legs, following sw later still */
+    float   lb, lb_v;       /* ... and bb */
+    float   flare, reach;   /* 0..1 by time to touchdown: toggles down and legs up, then legs down to the ground */
 } AnimState;
 
 typedef struct AnimInput {
@@ -68,6 +80,8 @@ typedef struct AnimInput {
     float   steer_f, steer_s;   /* descent stick: forward (+) / back (-), right (+) / left (-), -1..1 */
     float   chute_open;     /* canopy deployment 0..1 */
     float   drop_h;         /* height above the ground in the descent, m */
+    float   view_pitch;     /* camera pitch in the descent, degrees (+ = up): the diving body tips with it */
+    float   dive;           /* Descent.dive, 0..1 */
     float   vault;          /* window vault progress 0..1 (0 = not vaulting); view_yaw = the climb direction */
     float   vault_hand[2];  /* the sill edge to plant the hands on: forward, up from the feet, m */
     float   swap;           /* weapon switch progress 0..1: the old one goes down, the new one comes up (0 = none) */

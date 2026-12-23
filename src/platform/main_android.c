@@ -2399,6 +2399,13 @@ static void app_draw_overlay(App *a)
 }
 #endif
 
+/* Camera pitch in the descent, op = 0 freefall .. 1 canopy out: the steep dive view flattens until the soldier shows
+ * under the canopy. Look only; the descent itself follows the pitch the player set. */
+static float drop_view_pitch(float pitch, float op)
+{
+    return pitch < CHUTE_CAM_PITCH_DEG ? pitch + (CHUTE_CAM_PITCH_DEG - pitch) * (1.0f - CHUTE_CAM_PITCH_K) * op : pitch;
+}
+
 static void app_frame(App *a)
 {
 #if SR_DEV_TOOLS
@@ -2436,7 +2443,7 @@ static void app_frame(App *a)
             const float sdt = (float)SIM_DT_NS / 1.0e9f;
             Player *pl = &a->game.player;
             if (a->match == MATCH_DROP) {
-                if (descent_step(&a->descent, pl, &a->world, &a->gin, sdt, a->game.yaw_deg)) {
+                if (descent_step(&a->descent, pl, &a->world, &a->gin, sdt, a->game.yaw_deg, a->game.pitch_deg)) {
                     a->match = MATCH_GROUND;
                     a->land_t = 0.0f;                    /* ease the camera in, collapse the canopy */
                     a->land_pos[0] = pl->x; a->land_pos[1] = pl->y; a->land_pos[2] = pl->z;
@@ -2516,6 +2523,8 @@ static void app_frame(App *a)
                 ain.steer_s = a->gin.move_x;
                 ain.chute_open = a->descent.open;
                 ain.drop_h = a->descent.height;
+                ain.view_pitch = a->game.pitch_deg;
+                ain.dive = a->descent.dive;
             }
             anim_step(&a->panim, &ain, sdt);
         }
@@ -2603,7 +2612,7 @@ static void app_frame(App *a)
         render_frame(&a->game, alpha, a->egl.width, a->egl.height, &a->rend.batch);
     } else {
         TerrainView tv;
-        float fov = VIEW_FOV_DEG;
+        float fov = VIEW_FOV_DEG, view_pitch = a->game.pitch_deg;
         float feet[3] = { 0.0f, 0.0f, 0.0f };
         const int player_view = scene == SCENE_PLAYER && a->game.player_spawned &&
                                 (a->match == MATCH_DROP || a->match == MATCH_GROUND || a->match == MATCH_DEAD ||
@@ -2633,9 +2642,10 @@ static void app_frame(App *a)
             fov = cv.fov_deg;
             if (a->match == MATCH_DROP) {
                 /* Freefall / parachute: behind and above, further back once the canopy is out (M21). */
-                const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
-                const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
                 const float ou = 1.0f - a->descent.open, op = 1.0f - ou * ou * ou;   /* the opening jolts it back */
+                view_pitch = drop_view_pitch(view_pitch, op);
+                const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = view_pitch * 0.017453293f;
+                const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
                 const float dist = DROP_CAM_DIST_M + (CHUTE_CAM_DIST_M - DROP_CAM_DIST_M) * op;
                 const float ty = feet[1] + 1.0f + 3.8f * op;   /* aim between soldier and canopy */
                 tv.cam[0] = feet[0] - fx * dist;
@@ -2653,7 +2663,8 @@ static void app_frame(App *a)
                 g_fog.end = gfog_e + (FLIGHT_FOG_END_M - gfog_e) * hi;
             } else if (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S) {
                 /* Just landed: glide in from the parachute camera to the shoulder camera (eased). */
-                const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = a->game.pitch_deg * 0.017453293f;
+                view_pitch = drop_view_pitch(view_pitch, 1.0f);
+                const float y = (a->game.yaw_deg + cam_orbit) * 0.017453293f, pch = view_pitch * 0.017453293f;
                 const float fx = sinf(y) * cosf(pch), fy = sinf(pch), fz = -cosf(y) * cosf(pch);
                 const float ty = feet[1] + 1.0f + 3.8f;
                 float from[3] = { feet[0] - fx * CHUTE_CAM_DIST_M, ty - fy * CHUTE_CAM_DIST_M, feet[2] - fz * CHUTE_CAM_DIST_M };
@@ -2663,6 +2674,7 @@ static void app_frame(App *a)
                 t = t > 1.0f ? 1.0f : t;
                 const float w = t * t * (3.0f - 2.0f * t);   /* smoothstep */
                 for (int i = 0; i < 3; ++i) tv.cam[i] = from[i] + (tv.cam[i] - from[i]) * w;
+                view_pitch += (a->game.pitch_deg - view_pitch) * w;
                 fov = VIEW_FOV_DEG + (fov - VIEW_FOV_DEG) * w;
             }
             if (a->match == MATCH_GROUND && a->wctl.scope_k > 0.0f && a->inv.active != INV_NO_SLOT &&
@@ -2712,7 +2724,7 @@ static void app_frame(App *a)
         }
         const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height,
                                            air_view ? 1.0f : NEAR_PLANE_M, far_m);
-        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, a->game.pitch_deg + a->wctl.punch, NULL);
+        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, view_pitch + a->wctl.punch, NULL);
         tv.vp = mat4_mul(&proj, &view);
         tv.view_dist = far_m;
         tv.max_draws = max_draws;

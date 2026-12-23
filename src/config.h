@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.45-crouch"
+#define GAME_VERSION  "0.0.46-descent"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -114,37 +114,83 @@
 #define FLIGHT_FOG_END_M         360.0f
 #define FLIGHT_FAR_PLANE_M       370.0f
 #define FLIGHT_MAX_DRAWS         48     /* terrain chunks drawn from the air (LOD1 by distance) */
-/* Descent (M21, user references): freefall glide, then an automatic parachute. */
-#define FALL_SINK_MPS            14.0f  /* freefall, stick neutral */
-#define FALL_DIVE_SINK_MPS       24.0f  /* stick forward: dive (faster down and forward) */
+/* Descent (M21, user references): freefall glide, then an automatic parachute. Speeds measured in the user's second
+ * reference video (docs/perf_log.md), freefall x 0.40 and canopy x 0.45 for our lower drop and smaller island: looking
+ * level with the stick forward covers the ground, looking down with it drops straight and fast. */
+#define FALL_SINK_MPS            14.0f  /* belly down, whatever the stick (video 35) */
+#define FALL_DIVE_SINK_MPS       26.0f  /* full dive (video 65) */
 #define FALL_BRAKE_SINK_MPS      10.0f  /* stick back: spread out, slower */
-#define FALL_GLIDE_MPS           7.0f   /* forward drift with the stick neutral */
-#define FALL_DIVE_GLIDE_MPS      18.0f
-#define FALL_SIDE_MPS            7.0f
-#define FALL_TILT_DEG            72.0f  /* body tilt in freefall (belly down) */
-#define CHUTE_AUTO_OPEN_M        55.0f  /* the parachute opens by itself at this height above the ground */
+#define FALL_GLIDE_MPS           3.0f   /* forward drift with the stick neutral */
+#define FALL_FWD_MPS             16.5f  /* stick forward, looking level: covers the most ground (video 41) */
+#define FALL_DIVE_GLIDE_MPS      1.5f   /* full dive: almost straight down (video 0 - 2) */
+#define FALL_SIDE_MPS            11.0f  /* stick sideways (video 25 - 28) */
+#define FALL_LOOK_LEVEL_DEG      35.0f  /* looking down less than this glides level ... */
+#define FALL_LOOK_DIVE_DEG       55.0f  /* ... and this far is a full dive (LOOK_PITCH_LIMIT is 60) */
+#define FALL_SINK_ACC            9.3f   /* m/s2: the falling speed builds up and bleeds off gradually ... */
+#define FALL_SINK_TAU            0.55f  /* ... and eases into its new value, s */
+#define FALL_FWD_ACC             12.0f  /* forward speed builds up slowly ... */
+#define FALL_FWD_TAU             0.60f
+#define FALL_FWD_LOSS_ACC        28.0f  /* ... but tipping into a dive kills it at once */
+#define FALL_FWD_LOSS_TAU        0.30f
+#define FALL_TILT_DEG            78.0f  /* body tilt in freefall (belly down) */
+#define CHUTE_AUTO_OPEN_M        40.0f  /* the parachute opens by itself at this height above the ground (user: lower, was 55) */
 #define ROOF_SLIDE_MPS           5.0f   /* a gable roof slides the descending player off (M21) */
 #define CHUTE_OPEN_S             1.0f   /* canopy unfolds */
-#define CHUTE_SINK_MPS           4.5f
-#define CHUTE_FWD_MPS            5.0f   /* glide forward, stick neutral */
-#define CHUTE_FWD_MAX_MPS        9.0f   /* stick forward */
-#define CHUTE_SIDE_MPS           4.0f
+#define CHUTE_SINK_MPS           3.2f   /* stick released: floats furthest (video 6.4 - 7.2) */
+#define CHUTE_FWD_SINK_MPS       6.1f   /* stick forward (video 13 - 14.5) */
+#define CHUTE_DIVE_SINK_MPS      7.7f   /* ... and looking down (video 17.2) */
+#define CHUTE_FWD_MPS            5.9f   /* glide forward, stick neutral (video 13) */
+#define CHUTE_FWD_MAX_MPS        7.2f   /* stick forward (video 16) */
+#define CHUTE_DIVE_FWD_MPS       5.4f   /* ... and looking down (video 11 - 13) */
+#define CHUTE_SIDE_MPS           5.0f
+#define CHUTE_BRAKE_ACC          20.0f  /* m/s2: the filled canopy brakes the fall (video 148 -> 60 km/h in 1 s) */
+#define CHUTE_SLOW_TAU           0.50f  /* sinking slower / faster eases in over this, s */
+#define CHUTE_FAST_TAU           0.90f
 #define DROP_CAM_DIST_M          5.5f   /* camera behind the falling soldier */
 #define CHUTE_CAM_DIST_M         12.5f  /* ... and further back under the canopy, which stays in frame */
-/* Descent animation (user reference video after M31): look only, the descent physics above are unchanged. */
-#define FALL_TILT_DIVE_DEG       112.0f /* stick forward: head-down dive, arms swept back */
-#define FALL_TILT_BRAKE_DEG      52.0f  /* stick back: sits up, arms and knees forward */
-#define FALL_BANK_DEG            26.0f  /* stick sideways: rolls into the drift */
-#define FALL_TURN_BANK           0.10f  /* ... plus this many degrees of roll per deg/s of turning */
-#define CHUTE_LINE_STRETCH       0.28f  /* share of CHUTE_OPEN_S the canopy bag takes to fly up the lines */
+#define CHUTE_CAM_PITCH_DEG      -28.0f /* looking down further than this under the canopy tips the camera less, ... */
+#define CHUTE_CAM_PITCH_K        0.5f   /* ... by this factor: from straight above the canopy would hide the soldier */
+/* Descent animation (user reference video after M31): look only. */
+#define FALL_TILT_FWD_DEG        112.0f /* stick forward: the body tips with the view, this far when looking level (video) ... */
+#define FALL_TILT_MIN_DEG        84.0f  /* ... from flat when looking up ... */
+#define FALL_TILT_MAX_DEG        162.0f /* ... to a head-down dive */
+#define FALL_TILT_BRAKE_DEG      52.0f  /* stick back: sits up, arms high in a V, knees wide */
+#define FALL_BANK_DEG            42.0f  /* stick sideways: rolls into the drift */
+#define FALL_TURN_BANK           0.12f  /* ... plus this many degrees of roll per deg/s of turning */
+#define FALL_BANK_MAX_DEG        50.0f
+#define FALL_TURN_ARMS           0.0035f /* turning opens the arms and legs like the stick does, per deg/s */
+#define FALL_ARM_HZ              1.7f   /* the arms answer the stick first ... */
+#define FALL_BODY_HZ             1.05f  /* ... the body tips over in about 0.8 s ... */
+#define FALL_ROLL_HZ             0.95f  /* ... and rolls into a turn in about 0.6 s ... */
+#define FALL_LEG_HZ              1.05f  /* ... and the legs trail and swing past */
+#define FALL_EXIT_ROLL_DPS       -220.0f /* leaving the door: a kick of roll to the left, which rights itself */
+#define FALL_WOBBLE_DEG          1.2f   /* slow float of the body on the air */
+#define FALL_FLUTTER_DEG         1.3f   /* quick flutter of the forearms and shins at full speed */
+#define FALL_BOB_M               0.035f /* rise and fall on the air */
+#define CHUTE_BUNDLE             0.30f  /* share of CHUTE_OPEN_S the canopy stays a bundle, streaming off the pack */
+#define CHUTE_LINE_STRETCH       0.42f  /* ... until the lines are out ... */
+#define CHUTE_FILL               0.66f  /* ... and until the cells are full (the video: 0.2 s from ball to wing) */
 #define CHUTE_JOLT_HZ            0.95f  /* the opening swings the body from belly-down to hanging ... */
 #define CHUTE_JOLT_DAMP          0.38f  /* ... past vertical and back (damping ratio) */
-#define CHUTE_SWING_HZ           0.55f  /* hanging body swings under the canopy when the stick changes */
-#define CHUTE_SWING_DAMP         0.30f
-#define CHUTE_SWING_DEG          12.0f  /* stick forward: the body swings back, stick back: forward */
-#define CHUTE_PITCH_DEG          9.0f   /* stick forward: the canopy dips its nose, back: flares */
-#define CHUTE_BANK_DEG           17.0f  /* stick sideways: canopy and body bank into the drift */
+#define CHUTE_JOLT_DPS           270.0f /* ... but never whips round faster than this, even out of a full dive */
+#define CHUTE_PULL_ROLL          -170.0f /* reaching for the handle rolls the body, right shoulder up, deg/s */
+#define CHUTE_PITCH_DEG          30.0f  /* stick forward: canopy and lines lean ahead of the body as one rig */
+#define CHUTE_LOOK_DEG           12.0f  /* ... and this much more when also looking down (video: the fast descent) */
+#define CHUTE_BACK_DEG           12.0f  /* stick back: ... and lean back */
+#define CHUTE_PITCH_HZ           0.70f
+#define CHUTE_PITCH_DAMP         0.85f
+#define CHUTE_BANK_DEG           15.0f  /* stick sideways: the rig banks into the drift */
 #define CHUTE_TURN_BANK          0.12f  /* ... plus degrees of bank per deg/s of turning */
+#define CHUTE_BANK_HZ            0.60f
+#define CHUTE_BANK_DAMP          0.70f
+#define CHUTE_SWING              0.85f  /* the hanging body takes up this share of the rig's pitch ... */
+#define CHUTE_SWING_HZ           0.55f  /* ... late and swinging: a pendulum under the canopy */
+#define CHUTE_SWING_DAMP         0.35f
+#define CHUTE_LEG_HZ             1.10f  /* the legs dangle behind the body's swing */
+#define CHUTE_LEG_DAMP           0.30f
+#define CHUTE_FLARE_S            1.9f   /* this long before touchdown the toggles come down, the legs rise and the rig levels ... */
+#define CHUTE_REACH_S            0.38f  /* ... and this long before it the legs reach for the ground */
+#define CHUTE_TOE_M              0.12f  /* ankle to toe: keeps the soles on the ground at touchdown */
 #define CHUTE_CALM_M             4.0f   /* swing and bank settle below this height: neutral at touchdown */
 #define LAND_BLEND_S             1.4f   /* after landing the camera eases in to the shoulder view (user after M21b) */
 #define LAND_PITCH_DEG           -8.0f  /* ... and tilts up from looking down to about this */

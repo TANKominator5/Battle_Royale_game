@@ -310,10 +310,11 @@ void player_step(Player *p, const World *w, const GameInput *in, float dt, float
     }
 }
 
-static float approachf(float v, float t, float rate, float dt)
+/* Ease towards t: at most acc m/s2, slowing down into it over tau seconds. */
+static float ease_to(float v, float t, float tau, float acc, float dt)
 {
-    const float d = t - v, st = rate * dt;
-    return d > st ? v + st : (d < -st ? v - st : t);
+    const float d = (t - v) * (dt < tau ? dt / tau : 1.0f), m = acc * dt;
+    return v + (d > m ? m : (d < -m ? -m : d));
 }
 
 static float ground_under(const World *w, float x, float y, float z)
@@ -332,24 +333,33 @@ void descent_start(Descent *d, const Player *p, const World *w)
     d->height = d->start_h;
 }
 
-int descent_step(Descent *d, Player *p, const World *w, const GameInput *in, float dt, float yaw_deg)
+int descent_step(Descent *d, Player *p, const World *w, const GameInput *in, float dt, float yaw_deg, float pitch_deg)
 {
     p->px = p->x; p->py = p->y; p->pz = p->z;
     const float f = -in->move_y, s = in->move_x;           /* stick: forward / sideways */
-    const float fwd = f > 0.0f ? f : 0.0f, back = f < 0.0f ? -f : 0.0f;
+    const float fwd = f > 0.0f ? f : 0.0f, back = f < 0.0f ? -f : 0.0f, side = fabsf(s);
+    float look = (-pitch_deg - FALL_LOOK_LEVEL_DEG) / (FALL_LOOK_DIVE_DEG - FALL_LOOK_LEVEL_DEG);
+    look = look < 0.0f ? 0.0f : (look > 1.0f ? 1.0f : look);
+    look = look * look * (3.0f - 2.0f * look);
+    d->dive = look * (fwd > 0.85f * side ? fwd : 0.85f * side);
     if (!d->chute) {
-        const float sink = FALL_SINK_MPS + (FALL_DIVE_SINK_MPS - FALL_SINK_MPS) * fwd - (FALL_SINK_MPS - FALL_BRAKE_SINK_MPS) * back;
-        const float glide = FALL_GLIDE_MPS + (FALL_DIVE_GLIDE_MPS - FALL_GLIDE_MPS) * fwd - FALL_GLIDE_MPS * 0.6f * back;
-        d->vy = approachf(d->vy, -sink, 9.0f, dt);
-        d->vh = approachf(d->vh, glide, 6.0f, dt);
-        d->vs = approachf(d->vs, s * FALL_SIDE_MPS, 6.0f, dt);
+        const float sink = FALL_SINK_MPS + (FALL_DIVE_SINK_MPS - FALL_SINK_MPS) * d->dive - (FALL_SINK_MPS - FALL_BRAKE_SINK_MPS) * back;
+        float glide = FALL_GLIDE_MPS + (FALL_FWD_MPS - FALL_GLIDE_MPS) * fwd - FALL_GLIDE_MPS * 0.6f * back;
+        glide += (FALL_DIVE_GLIDE_MPS - glide) * look * fwd;
+        const int loss = glide < d->vh;
+        d->vy = ease_to(d->vy, -sink, FALL_SINK_TAU, FALL_SINK_ACC, dt);
+        d->vh = ease_to(d->vh, glide, loss ? FALL_FWD_LOSS_TAU : FALL_FWD_TAU, loss ? FALL_FWD_LOSS_ACC : FALL_FWD_ACC, dt);
+        d->vs = ease_to(d->vs, s * FALL_SIDE_MPS, FALL_FWD_TAU, FALL_FWD_ACC, dt);
         if (d->height <= CHUTE_AUTO_OPEN_M) d->chute = 1;  /* opens by itself */
     } else {
         d->open = d->open + dt / CHUTE_OPEN_S > 1.0f ? 1.0f : d->open + dt / CHUTE_OPEN_S;
-        const float glide = CHUTE_FWD_MPS + (CHUTE_FWD_MAX_MPS - CHUTE_FWD_MPS) * fwd - CHUTE_FWD_MPS * 0.7f * back;
-        d->vy = approachf(d->vy, -(CHUTE_SINK_MPS + 1.5f * fwd), 14.0f, dt);   /* the canopy bites hard */
-        d->vh = approachf(d->vh, glide, 4.0f, dt);
-        d->vs = approachf(d->vs, s * CHUTE_SIDE_MPS, 4.0f, dt);
+        const float sink = CHUTE_SINK_MPS + (CHUTE_FWD_SINK_MPS - CHUTE_SINK_MPS) * fwd + (CHUTE_DIVE_SINK_MPS - CHUTE_FWD_SINK_MPS) * look * fwd;
+        const float glide = CHUTE_FWD_MPS + (CHUTE_FWD_MAX_MPS - CHUTE_FWD_MPS) * fwd - (CHUTE_FWD_MAX_MPS - CHUTE_DIVE_FWD_MPS) * look * fwd
+                          - CHUTE_FWD_MPS * 0.7f * back;
+        const float bite = d->open < 0.5f ? 2.0f * d->open : 1.0f;             /* brakes as the canopy fills */
+        d->vy = ease_to(d->vy, -sink, d->vy < -sink ? CHUTE_SLOW_TAU : CHUTE_FAST_TAU, CHUTE_BRAKE_ACC * bite, dt);
+        d->vh = ease_to(d->vh, glide, FALL_FWD_TAU, FALL_FWD_ACC, dt);
+        d->vs = ease_to(d->vs, s * CHUTE_SIDE_MPS, FALL_FWD_TAU, FALL_FWD_ACC, dt);
     }
     const float yaw = yaw_deg * 3.14159265f / 180.0f;
     p->x += (sinf(yaw) * d->vh + cosf(yaw) * d->vs) * dt;
@@ -684,7 +694,7 @@ static int collision_selftest(World *w)
             int landed = 0;
             for (int fr = 0; fr < 60 * 40 && !landed; ++fr) {
                 dsc.vh = 0.0f;                            /* straight down: test the roof, not the glide */
-                landed = descent_step(&dsc, &dp, w, &in, 1.0f / 60.0f, 0.0f);
+                landed = descent_step(&dsc, &dp, w, &in, 1.0f / 60.0f, 0.0f, 0.0f);
             }
             const int ok = t == 0 ? (landed && fabsf(dp.y - 26.15f) < 0.05f)
                                   : (landed && fabsf(dp.y - 20.0f) < 0.05f && dp.z < 590.0f);

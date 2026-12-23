@@ -29,16 +29,24 @@ static const GaitKey k_run[4] = {
     { -30, -55,  48,  -45,  30, 95, -32, 85, -5,  7, -10,  0.050f },
 };
 
-/* Parachute arms (fitted on a host preview: hands at the toggles above the risers, and
- * pulled down to the chest). Roll is the right arm's; the left mirrors it. */
-#define CH_UA_ROLL        128.0f
-#define CH_UA_PITCH       15.0f
-#define CH_FA_ROLL        65.0f
-#define CH_FA_PITCH       10.0f
-#define CH_PULL_UA_ROLL   38.0f
-#define CH_PULL_UA_PITCH  48.0f
-#define CH_PULL_FA_ROLL   35.0f
-#define CH_PULL_FA_PITCH  72.0f
+/* Parachute arms: upper arm roll, pitch, forearm roll, pitch (the right arm's; the left mirrors
+ * the rolls). Fitted to the canopy mesh: up on the toggles with the elbows out, the same reaching
+ * higher, one hand pulled down along its riser, both down at the hips (flare), flung out to the
+ * sides, reaching back for the handle. */
+enum { CH_ARM_UP = 0, CH_ARM_FWD, CH_ARM_PULL, CH_ARM_FLARE, CH_ARM_OUT, CH_ARM_GRAB };
+static const float k_ch_arm[6][4] = {
+    { 108, 0, 116, 15 }, { 115, 7, 106, 3 }, { 88, -4, 150, 0 }, { 38, 14, 5, 9 }, { 92, 8, 14, 6 }, { 24, -48, 0, 52 },
+};
+/* Parachute legs: thigh and shin pitch, left then right. */
+enum { CH_LEG_HANG = 0, CH_LEG_FWD, CH_LEG_SIT, CH_LEG_LAG, CH_LEG_KICK, CH_LEG_LAND };
+static const float k_ch_leg[6][2][2] = {
+    { {  13, -26 }, {   4, -15 } },   /* hanging, one knee softer */
+    { {  -5, -52 }, { -13, -64 } },   /* forward: trailing, soles back */
+    { {  78, -30 }, {  70, -22 } },   /* flare: sitting, feet ahead */
+    { { -14, -72 }, { -20, -84 } },   /* the jolt pulls the body up first, the feet are still behind */
+    { {  74, -28 }, {  80, -20 } },   /* ... then swing through to the front */
+    { {  24, -36 }, {  16, -28 } },   /* reaching for the ground on soft knees */
+};
 
 /* Jump keys over AnimState.jump_u. Lead = the knee that drives up, trail = the leg that pushed
  * off; arms are the empty-handed ones (the lead side's arm swings back), gun = both arms lift
@@ -127,12 +135,14 @@ static void spring(float *x, float *v, float target, float hz, float damp, float
 
 /* Descent motion (reference video): freefall lean and roll follow the stick; when the canopy
  * opens the body swings from belly-down to hanging, past vertical and back; under the canopy
- * the body swings and the whole rig banks with the stick and with turning. */
+ * the rig leans with the stick and with turning, and body and legs swing after it. */
 static void drop_step(AnimState *s, const AnimInput *in, float dyaw, float dt)
 {
     if (!in->freefall && !in->chute) {
         s->sf = s->ss = s->turn = s->tilt = s->tilt_v = s->bank = s->bank_v = s->sw = s->sw_v = 0.0f;
         s->open = s->calm = s->ff_t = s->ch_t = 0.0f;
+        s->arf = s->arf_v = s->ars = s->ars_v = s->lgf = s->lgf_v = s->lgs = s->lgs_v = 0.0f;
+        s->arw = s->arw_v = s->lgw = s->lgw_v = s->wind = 0.0f;
         return;
     }
     s->sf = approach(s->sf, clampf(in->steer_f, -1.0f, 1.0f), 2.4f, dt);
@@ -142,16 +152,48 @@ static void drop_step(AnimState *s, const AnimInput *in, float dyaw, float dt)
     s->calm = smooth01((in->drop_h - 0.3f) / (CHUTE_CALM_M - 0.3f));
     const float fwd = s->sf > 0.0f ? s->sf : 0.0f, back = s->sf < 0.0f ? -s->sf : 0.0f;
     if (in->freefall) {
+        if (s->ff_t <= 0.0f) s->bank_v = FALL_EXIT_ROLL_DPS;
         s->ff_t += dt;
-        const float tilt = FALL_TILT_DEG + (FALL_TILT_DIVE_DEG - FALL_TILT_DEG) * fwd - (FALL_TILT_DEG - FALL_TILT_BRAKE_DEG) * back;
-        spring(&s->tilt, &s->tilt_v, tilt, 0.9f, 0.75f, dt);
-        spring(&s->bank, &s->bank_v, clampf(FALL_BANK_DEG * s->ss + FALL_TURN_BANK * s->turn, -40.0f, 40.0f), 1.1f, 0.6f, dt);
+        const float push = fwd > in->dive ? fwd : in->dive;    /* the body tips with the view while the stick is pushed */
+        const float tilt = lerpf(FALL_TILT_DEG, clampf(FALL_TILT_FWD_DEG - in->view_pitch, FALL_TILT_MIN_DEG, FALL_TILT_MAX_DEG), push)
+                         - (FALL_TILT_DEG - FALL_TILT_BRAKE_DEG) * back;
+        spring(&s->tilt, &s->tilt_v, tilt, FALL_BODY_HZ, 0.85f, dt);
+        spring(&s->bank, &s->bank_v, clampf(FALL_BANK_DEG * s->ss + FALL_TURN_BANK * s->turn, -FALL_BANK_MAX_DEG, FALL_BANK_MAX_DEG),
+               FALL_ROLL_HZ, 0.65f, dt);
+        /* The arms lead, the legs trail: each follows the stick (and the turn) at its own pace. */
+        const float f = clampf(in->steer_f, -1.0f, 1.0f), sd = clampf(in->steer_s + FALL_TURN_ARMS * s->turn, -1.0f, 1.0f);
+        spring(&s->arf, &s->arf_v, f, FALL_ARM_HZ, 0.8f, dt);
+        spring(&s->ars, &s->ars_v, sd, FALL_ARM_HZ, 0.8f, dt);
+        spring(&s->lgf, &s->lgf_v, f, FALL_LEG_HZ, 0.6f, dt);
+        spring(&s->lgs, &s->lgs_v, sd, FALL_LEG_HZ, 0.5f, dt);
+        const float wide = clamp01(1.4f * fabsf(sd));
+        spring(&s->arw, &s->arw_v, wide, FALL_ARM_HZ, 0.9f, dt);
+        spring(&s->lgw, &s->lgw_v, wide, FALL_LEG_HZ, 0.8f, dt);
+        s->wind += (clamp01(-in->vy / FALL_DIVE_SINK_MPS) - s->wind) * clamp01(dt * 3.0f);
     } else {
+        if (s->ch_t <= 0.0f) {
+            s->pit = s->pit_v = s->rol = s->rol_v = s->lg = s->lg_v = s->lb_v = 0.0f;
+            s->bb = s->lb = s->bank;                         /* a freefall roll is pulled level under the canopy */
+            s->bb_v = CHUTE_PULL_ROLL * (1.0f - clamp01(fabsf(s->bank) / 25.0f));
+        }
         s->ch_t += dt;
-        spring(&s->tilt, &s->tilt_v, 0.0f, CHUTE_JOLT_HZ, CHUTE_JOLT_DAMP, dt);
-        const float bank = clampf(CHUTE_BANK_DEG * s->ss + CHUTE_TURN_BANK * s->turn, -30.0f, 30.0f) * s->calm;
-        spring(&s->bank, &s->bank_v, bank, 0.6f, 0.45f, dt);
-        spring(&s->sw, &s->sw_v, CHUTE_SWING_DEG * s->sf * s->calm, CHUTE_SWING_HZ, CHUTE_SWING_DAMP, dt);
+        const float eta = in->drop_h / clampf(-in->vy, 3.0f, CHUTE_DIVE_SINK_MPS);      /* seconds to touchdown */
+        s->flare = smooth01((CHUTE_FLARE_S - eta) / (0.45f * CHUTE_FLARE_S));
+        s->reach = smooth01((CHUTE_REACH_S - eta) / (CHUTE_REACH_S - 0.04f));
+        /* The canopy leads, the body follows it as a damped pendulum, the legs follow the body.
+         * The jolt only bites once the lines are taut. */
+        const float taut = smooth01((s->open - CHUTE_BUNDLE) / 0.20f), keep = taut * (1.0f - s->flare);
+        spring(&s->tilt, &s->tilt_v, 0.0f, CHUTE_JOLT_HZ * (0.15f + 0.85f * taut), CHUTE_JOLT_DAMP, dt);
+        s->tilt_v = clampf(s->tilt_v, -CHUTE_JOLT_DPS, CHUTE_JOLT_DPS);
+        spring(&s->bank, &s->bank_v, 0.0f, 0.8f, 1.0f, dt);    /* the freefall roll lets go */
+        spring(&s->pit, &s->pit_v, ((CHUTE_PITCH_DEG + CHUTE_LOOK_DEG * in->dive) * fwd - CHUTE_BACK_DEG * back) * keep - 9.0f * s->flare, CHUTE_PITCH_HZ, CHUTE_PITCH_DAMP, dt);
+        const float bank = clampf(CHUTE_BANK_DEG * s->ss + CHUTE_TURN_BANK * s->turn, -24.0f, 24.0f) * keep;
+        spring(&s->rol, &s->rol_v, bank, CHUTE_BANK_HZ, CHUTE_BANK_DAMP, dt);
+        const float hz = CHUTE_SWING_HZ * (1.0f + 0.8f * s->flare), damp = CHUTE_SWING_DAMP + 0.4f * s->flare;   /* settles for the landing */
+        spring(&s->sw, &s->sw_v, CHUTE_SWING * s->pit, hz, damp, dt);
+        spring(&s->bb, &s->bb_v, s->rol, hz, damp, dt);
+        spring(&s->lg, &s->lg_v, s->sw, CHUTE_LEG_HZ, CHUTE_LEG_DAMP, dt);
+        spring(&s->lb, &s->lb_v, s->bb, CHUTE_LEG_HZ, CHUTE_LEG_DAMP, dt);
     }
 }
 
@@ -193,7 +235,8 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
 {
     s->t += dt;
     if (s->t > 1000.0f) s->t -= 1000.0f;
-    const float sp = sqrtf(in->vx * in->vx + in->vz * in->vz);
+    /* The descent's glide (up to its touchdown step: ch_t is still set) is no run: no gait, no running landing. */
+    const float sp = in->freefall || in->chute || s->ch_t > 0.0f ? 0.0f : sqrtf(in->vx * in->vx + in->vz * in->vz);
     s->speed += (sp - s->speed) * clamp01(dt * 12.0f);
     s->run = approach(s->run, clamp01((s->speed - ANIM_WALK_MAX_MPS) / (ANIM_RUN_MIN_MPS - ANIM_WALK_MAX_MPS)), 4.0f, dt);
 
@@ -605,79 +648,105 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
     if (!armed && s->melee > 0.0f) melee_pose(s, r);
     if (s->hl > 0.0f) heal_pose(s, r, o);
     if (s->vw > 0.0f) vault_pose(s, armed, r, o);
-    /* M21 freefall: belly down (the renderer tilts the body), arms and legs spread, head up. */
-    /* Freefall (reference video): belly to earth in the box position - upper arms out at
-     * shoulder height, elbows bent so the hands are up by the head, knees bent with the
-     * feet up behind. The root tilt (descent_root) lays the body down. Stick forward
-     * dives: arms swept back along the body, legs stretched. Stick back sits up: arms and
-     * knees forward. Sideways: the inner arm drops, the outer one lifts. The first moments
-     * after the jump the arms are still flung straight out. */
+    /* Freefall (reference video): belly to earth, upper arms out at shoulder height with the
+     * hands up (a W), long legs apart. The root tilt (descent_root) lays the body down. Stick
+     * forward dives: arms swept back along the body, legs together. Sideways (or turning) opens
+     * the arms straight out, drooping to the belly, and the legs wide, the inner knee bent; it
+     * wins over the dive's tuck. Stick back sits up: arms high in a V, knees wide and forward.
+     * The arms lead and the legs trail (drop_step); after the jump the right arm comes up first. */
     if (s->ff > 0.0f) {
-        const float a = s->ff;
-        const float fwd = s->sf > 0.0f ? s->sf : 0.0f, back = s->sf < 0.0f ? -s->sf : 0.0f, side = s->ss;
-        const float box = smooth01((s->ff_t - 0.35f) / 0.9f);
-        const float fl = sinf(s->t * 19.0f), fl2 = sinf(s->t * 15.0f + 1.3f);     /* flutter in the wind */
-        float ua = lerpf(92.0f, 98.0f, box), up = -8.0f, fa = 72.0f * box, fp = 14.0f;
-        float tr = 27.0f, tp = -4.0f, sp = lerpf(-60.0f, -98.0f, box), hd = 40.0f, cp = 10.0f;
-        ua = lerpf(ua, 34.0f, fwd); up = lerpf(up, -30.0f, fwd); fa = lerpf(fa, 4.0f, fwd); fp = lerpf(fp, 0.0f, fwd);
-        tr = lerpf(tr, 7.0f, fwd); tp = lerpf(tp, -6.0f, fwd); sp = lerpf(sp, -24.0f, fwd); hd = lerpf(hd, 24.0f, fwd);
-        ua = lerpf(ua, 112.0f, back); up = lerpf(up, 22.0f, back); fa = lerpf(fa, 48.0f, back); fp = lerpf(fp, 26.0f, back);
-        tr = lerpf(tr, 16.0f, back); tp = lerpf(tp, 38.0f, back); sp = lerpf(sp, -92.0f, back); hd = lerpf(hd, 46.0f, back);
-        cp = lerpf(cp, 2.0f, back);
-        const float uaL = ua + 22.0f * side, uaR = ua - 22.0f * side;      /* right drift: right arm down */
-        r[ACT_UARM_L][0] = lerpf(r[ACT_UARM_L][0], 0.0f, a); r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], up, a);
-        r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -uaL, a);
-        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, a); r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], up, a);
-        r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], uaR, a);
-        r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, a); r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], fp, a);
-        r[ACT_FARM_L][2] = lerpf(r[ACT_FARM_L][2], -fa + 4.0f * fl, a);
-        r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], 0.0f, a); r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], fp, a);
-        r[ACT_FARM_R][2] = lerpf(r[ACT_FARM_R][2], fa - 4.0f * fl2, a);
-        r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], tp, a); r[ACT_THIGH_L][2] = lerpf(r[ACT_THIGH_L][2], -tr - 6.0f * side, a);
-        r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], tp, a); r[ACT_THIGH_R][2] = lerpf(r[ACT_THIGH_R][2], tr - 6.0f * side, a);
-        r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], sp + 5.0f * fl2, a); r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], sp + 6.0f - 5.0f * fl, a);
+        const float a = s->ff, as = clampf(s->ars, -1.1f, 1.1f), ls = clampf(s->lgs, -1.2f, 1.2f);
+        const float aw = clamp01(s->arw), lw = clamp01(s->lgw);                                 /* opened by the turn */
+        const float af = clampf(s->arf, 0.0f, 1.1f) * (1.0f - aw), ab = clamp01(-s->arf) * (1.0f - aw);
+        const float lf = clampf(s->lgf, 0.0f, 1.15f) * (1.0f - lw), lb = clamp01(-s->lgf) * (1.0f - lw);
+        const float inL = clamp01(-ls), inR = clamp01(ls);                                      /* which knee is inside */
+        const float w1 = sinf(s->t * 2.7f), w2 = sinf(s->t * 4.1f + 1.3f), w3 = sinf(s->t * 8.3f + 0.6f);
+        const float slow = 1.6f * w1 + 1.1f * w3, slow2 = 1.6f * w2 - 1.1f * w3;                /* arms riding the air */
+        const float fl = FALL_FLUTTER_DEG * s->wind * sinf(s->t * 17.0f), fl2 = FALL_FLUTTER_DEG * s->wind * sinf(s->t * 14.3f + 1.3f);
+        const float exR = 1.0f - smooth01((s->ff_t - 0.05f) / 0.45f), exL = 1.0f - smooth01((s->ff_t - 0.15f) / 0.55f);
+        float ua = 95.0f, uy = 10.0f, up = 0.0f, fa = 46.0f, fp = 10.0f;
+        ua = lerpf(ua, 27.0f, af); uy = lerpf(uy, 0.0f, af); up = lerpf(up, -10.0f, af); fa = lerpf(fa, 10.0f, af); fp = lerpf(fp, 8.0f, af);
+        ua = lerpf(ua, 128.0f, ab); uy = lerpf(uy, 20.0f, ab); fa = lerpf(fa, 12.0f, ab); fp = lerpf(fp, 16.0f, ab);
+        ua = lerpf(ua, 88.0f, aw); uy = lerpf(uy, 28.0f, aw); fa = lerpf(fa, 8.0f, aw); fp = lerpf(fp, 6.0f, aw);
+        const float uaR = lerpf(ua, 48.0f, exR) + slow, uaL = lerpf(ua, 40.0f, exL) + slow2;
+        const float faR = lerpf(fa, 10.0f, exR) - 0.6f * slow2 + fl, faL = lerpf(fa, 10.0f, exL) - 0.6f * slow + fl2;
+        float tr = 14.0f, tp = -2.0f, sp = -32.0f;
+        tr = lerpf(tr, 5.0f, lf); tp = lerpf(tp, -4.0f, lf); sp = lerpf(sp, -18.0f, lf);
+        tr = lerpf(tr, 30.0f, lb); tp = lerpf(tp, 40.0f, lb); sp = lerpf(sp, -72.0f, lb);
+        tr = lerpf(tr, 20.0f, lw);
+        const float swing = 16.0f * (s->ars - s->lgs);                                          /* legs left behind by a turn */
+        const float tpL = tp + 10.0f * inL - 8.0f * inR + 0.8f * w2, tpR = tp + 10.0f * inR - 8.0f * inL - 0.8f * w1;
+        const float spL = sp - 16.0f * inL + 10.0f * inR + w1 + fl2, spR = sp - 16.0f * inR + 10.0f * inL - w2 - fl;
+        const float hd = lerpf(lerpf(34.0f, 22.0f, af), 42.0f, ab), cp = lerpf(8.0f, 2.0f, lb);
+        const float set[8][3] = {
+            { -uy, up, -uaL }, { 0.0f, fp, -faL }, { uy, up, uaR }, { 0.0f, fp, faR },
+            { 0.0f, tpL, -tr - swing }, { 0.0f, spL, 0.0f }, { 0.0f, tpR, tr - swing }, { 0.0f, spR, 0.0f },
+        };
+        for (int i = 0; i < 8; ++i)                            /* ACT_UARM_L .. ACT_SHIN_R */
+            for (int k = 0; k < 3; ++k) r[ACT_UARM_L + i][k] = lerpf(r[ACT_UARM_L + i][k], set[i][k], a);
         r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], cp, a);       /* arched back */
+        r[ACT_PELVIS][0] *= 1.0f - a;                          /* no walking leg turn (leg_yaw) when drifting sideways */
+        r[ACT_CHEST][0] *= 1.0f - a;
+        r[ACT_HEAD][0] = lerpf(r[ACT_HEAD][0], -12.0f * as, a);    /* looks into the turn */
         r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], hd, a);         /* looking ahead, not at the ground */
         o->root_y *= 1.0f - a;
     }
-    /* Parachute (reference video): hanging with the hands up on the steering toggles, elbows
-     * out, legs dangling. Stick back pulls both toggles down to the chest and swings the legs
-     * forward; forward lets the toggles up and the legs trail; sideways pulls that side's
-     * toggle and the legs swing out. While the canopy opens the arms are flung out to the
-     * sides first, then reach up. */
+    /* Parachute (reference video): hanging with the hands up on the toggles, elbows out and low,
+     * legs dangling behind the body's swing. Forward trails the legs with the knees bent;
+     * sideways pulls that hand down its riser and the feet go out; back, and the last metres
+     * by themselves, pull both hands down to the hips and lift the legs; then the feet reach
+     * for the ground. The opening flings the arms out while the feet lag behind and kick
+     * through to the front; the right hand finds its toggle first, then the left. */
     if (s->ch > 0.0f) {
-        const float a = s->ch, c = s->calm;
-        const float fwd = (s->sf > 0.0f ? s->sf : 0.0f) * c, back = (s->sf < 0.0f ? -s->sf : 0.0f) * c, side = s->ss * c;
-        const float sway = sinf(s->t * 2.1f), sway2 = sinf(s->t * 1.7f + 0.8f);
-        const float pullL = clamp01(back + (side < 0.0f ? -side : 0.0f) * 0.9f);
-        const float pullR = clamp01(back + (side > 0.0f ? side : 0.0f) * 0.9f);
-        float uaL = lerpf(CH_UA_ROLL + 10.0f * fwd, CH_PULL_UA_ROLL, pullL), uaR = lerpf(CH_UA_ROLL + 10.0f * fwd, CH_PULL_UA_ROLL, pullR);
-        float upL = lerpf(CH_UA_PITCH, CH_PULL_UA_PITCH, pullL), upR = lerpf(CH_UA_PITCH, CH_PULL_UA_PITCH, pullR);
-        float faL = lerpf(CH_FA_ROLL, CH_PULL_FA_ROLL, pullL), faR = lerpf(CH_FA_ROLL, CH_PULL_FA_ROLL, pullR);
-        float fpL = lerpf(CH_FA_PITCH, CH_PULL_FA_PITCH, pullL), fpR = lerpf(CH_FA_PITCH, CH_PULL_FA_PITCH, pullR);
-        float tpL = 12.0f + 3.0f * sway, tpR = 4.0f - 3.0f * sway2, spL = -24.0f, spR = -12.0f;
-        tpL = lerpf(tpL, -14.0f, fwd); tpR = lerpf(tpR, -20.0f, fwd); spL = lerpf(spL, -30.0f, fwd); spR = lerpf(spR, -22.0f, fwd);
-        tpL = lerpf(tpL, 40.0f, back); tpR = lerpf(tpR, 32.0f, back); spL = lerpf(spL, -34.0f, back); spR = lerpf(spR, -24.0f, back);
-        const float trL = -4.0f - 10.0f * side, trR = 4.0f - 10.0f * side;
-        /* Opening: arms out to the sides (T), legs straight, then up to the toggles. */
-        const float wt = clamp01(s->ch_t / 0.12f) * (1.0f - smooth01((s->ch_t - 0.45f) / 0.65f));
-        uaL = lerpf(uaL, 96.0f, wt); uaR = lerpf(uaR, 96.0f, wt); upL = lerpf(upL, 4.0f, wt); upR = lerpf(upR, 4.0f, wt);
-        faL = lerpf(faL, 8.0f, wt); faR = lerpf(faR, 8.0f, wt); fpL = lerpf(fpL, 6.0f, wt); fpR = lerpf(fpR, 6.0f, wt);
-        tpL = lerpf(tpL, 2.0f, wt); tpR = lerpf(tpR, -4.0f, wt); spL = lerpf(spL, -8.0f, wt); spR = lerpf(spR, -14.0f, wt);
-        r[ACT_UARM_L][0] = lerpf(r[ACT_UARM_L][0], 0.0f, a); r[ACT_UARM_L][1] = lerpf(r[ACT_UARM_L][1], upL, a);
-        r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -uaL, a);
-        r[ACT_UARM_R][0] = lerpf(r[ACT_UARM_R][0], 0.0f, a); r[ACT_UARM_R][1] = lerpf(r[ACT_UARM_R][1], upR, a);
-        r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], uaR, a);
-        r[ACT_FARM_L][0] = lerpf(r[ACT_FARM_L][0], 0.0f, a); r[ACT_FARM_L][1] = lerpf(r[ACT_FARM_L][1], fpL, a);
-        r[ACT_FARM_L][2] = lerpf(r[ACT_FARM_L][2], -faL, a);
-        r[ACT_FARM_R][0] = lerpf(r[ACT_FARM_R][0], 0.0f, a); r[ACT_FARM_R][1] = lerpf(r[ACT_FARM_R][1], fpR, a);
-        r[ACT_FARM_R][2] = lerpf(r[ACT_FARM_R][2], faR, a);
-        r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], tpL, a); r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], tpR, a);
-        r[ACT_THIGH_L][2] = lerpf(r[ACT_THIGH_L][2], trL, a); r[ACT_THIGH_R][2] = lerpf(r[ACT_THIGH_R][2], trR, a);
-        r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], spL, a); r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], spR, a);
-        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -4.0f * back, a);
-        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -10.0f - 8.0f * back, a);
-        o->root_y *= 1.0f - a;
+        const float a = s->ch, c = s->calm, t = s->ch_t;
+        const float fwd = (s->sf > 0.0f ? s->sf : 0.0f) * c * (1.0f - s->flare), side = s->ss * c * (1.0f - s->flare);
+        const float back = (s->sf < 0.0f ? -s->sf : 0.0f) * c * (1.0f - s->flare);
+        const float legs = s->flare * s->flare, sit = 0.55f * back > legs ? 0.55f * back : legs;      /* the arms go first */
+        const float early = clamp01(t / 0.12f);              /* 0 again once landed: ch_t is reset */
+        const float lag = early * (1.0f - smooth01((t - 0.48f) / 0.28f));
+        const float kick = smooth01((t - 0.70f) / 0.30f) * (1.0f - smooth01((t - 1.40f) / 0.60f));
+        const float grab = early * (1.0f - smooth01((t - 0.14f) / 0.30f));
+        const float dangle = clampf(s->sw - s->lg, -25.0f, 25.0f) * c, dangle_s = clampf(s->bb - s->lb, -20.0f, 20.0f) * c;
+        const float al = s->on_ground ? lerpf(a * a, a, clamp01(s->speed)) : a;    /* touchdown: the knees give at once (land_pose) */
+        for (int i = 0; i < 2; ++i) {                        /* 0 left, 1 right */
+            const float sg = i ? 1.0f : -1.0f;
+            const int ua = i ? ACT_UARM_R : ACT_UARM_L, fa = i ? ACT_FARM_R : ACT_FARM_L;
+            const int th = i ? ACT_THIGH_R : ACT_THIGH_L, sh = i ? ACT_SHIN_R : ACT_SHIN_L;
+            const float pull = clamp01(sg * side + back), out = early * (1.0f - smooth01((t - (i ? 0.88f : 1.28f)) / 0.44f));
+            float m[4], l[2];
+            for (int k = 0; k < 4; ++k) {
+                m[k] = lerpf(k_ch_arm[CH_ARM_UP][k], k_ch_arm[CH_ARM_FWD][k], fwd);
+                m[k] = lerpf(m[k], k_ch_arm[CH_ARM_PULL][k], pull);
+                m[k] = lerpf(m[k], k_ch_arm[CH_ARM_FLARE][k], smooth01(1.3f * s->flare));
+                m[k] = lerpf(m[k], k_ch_arm[CH_ARM_OUT][k], out);
+                if (i) m[k] = lerpf(m[k], k_ch_arm[CH_ARM_GRAB][k], grab);
+            }
+            for (int k = 0; k < 2; ++k) {
+                l[k] = lerpf(k_ch_leg[CH_LEG_HANG][i][k], k_ch_leg[CH_LEG_FWD][i][k], fwd);
+                l[k] = lerpf(l[k], k_ch_leg[CH_LEG_SIT][i][k], sit);
+                l[k] = lerpf(l[k], k_ch_leg[CH_LEG_LAG][i][k], lag);
+                l[k] = lerpf(l[k], k_ch_leg[CH_LEG_KICK][i][k], kick);
+                l[k] = lerpf(l[k], k_ch_leg[CH_LEG_LAND][i][k], s->reach);
+            }
+            l[0] += dangle + 2.5f * c * sinf(s->t * 1.9f + 1.7f * (float)i);
+            l[1] += 0.5f * dangle;
+            const float spread = sg * (4.0f + 14.0f * kick + 4.0f * sit * (1.0f - s->reach)) - 7.0f * side + dangle_s;
+            r[ua][0] = lerpf(r[ua][0], 0.0f, a); r[ua][1] = lerpf(r[ua][1], m[1], a); r[ua][2] = lerpf(r[ua][2], sg * m[0], a);
+            r[fa][0] = lerpf(r[fa][0], 0.0f, a); r[fa][1] = lerpf(r[fa][1], m[3], a); r[fa][2] = lerpf(r[fa][2], sg * m[2], a);
+            r[th][0] = lerpf(r[th][0], 0.0f, al); r[th][1] = lerpf(r[th][1], l[0], al); r[th][2] = lerpf(r[th][2], spread, al);
+            r[sh][1] = lerpf(r[sh][1], l[1] > 0.0f ? 0.0f : l[1], al);
+        }
+        r[ACT_PELVIS][0] = lerpf(r[ACT_PELVIS][0], 0.0f, a);                   /* no walking leg turn in the air */
+        r[ACT_CHEST][0] = lerpf(r[ACT_CHEST][0], 0.0f, a);
+        r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], -4.0f * sit, a);
+        r[ACT_HEAD][0] = lerpf(r[ACT_HEAD][0], -12.0f * side, a);              /* looks where it is going */
+        r[ACT_HEAD][1] = lerpf(r[ACT_HEAD][1], -8.0f - 8.0f * sit + 0.6f * s->sw * c, a);
+        /* Reaching for the ground and just after: the lower sole (its toe when the shin leans back)
+         * stays on the feet point, then the landing pose takes over. */
+        const float *tL = r[ACT_THIGH_L], *tR = r[ACT_THIGH_R], nL = tL[1] + r[ACT_SHIN_L][1], nR = tR[1] + r[ACT_SHIN_R][1];
+        const float eL = leg_reach(tL[1], r[ACT_SHIN_L][1]) + CHUTE_TOE_M * sinf(clampf(-nL, 0.0f, 60.0f) * DEG);
+        const float eR = leg_reach(tR[1], r[ACT_SHIN_R][1]) + CHUTE_TOE_M * sinf(clampf(-nR, 0.0f, 60.0f) * DEG);
+        o->root_y = lerpf(o->root_y * (s->on_ground ? 1.0f : 1.0f - a), (eL > eR ? eL : eR) - ANIM_SK_HIP_Y, s->reach * smooth01(2.5f * a));
     }
     if (s->ff > 0.0f || s->ch > 0.0f) {
         o->has_root = 1;
@@ -728,74 +797,89 @@ void anim_part_m34(const float rot[3], const float pivot[3], float out[12]) { lo
 
 /* Descent geometry (metres, rest pose; the canopy centre matches tools/baker/actors.c). */
 #define DROP_TILT_PIV_M   1.0f     /* freefall: the body tilts about its middle, hanging about the shoulders */
-#define DROP_SWING_PIV_M  5.6f     /* hanging: the body swings under the canopy */
-#define DROP_BANK_PIV_M   3.2f     /* the rig banks about a point between soldier and canopy */
+#define DROP_PITCH_PIV_M  2.0f     /* the rig pitches about a point just above the soldier: the canopy moves ahead */
+#define DROP_BANK_PIV_M   3.2f     /* ... and banks about a point between soldier and canopy */
 #define DROP_CANOPY_Y_M   5.4f     /* canopy centre */
 
-/* Rig bank under the canopy: canopy and body roll together into a drift or turn. */
-static void bank_m34(const AnimState *s, float m[12])
+/* Canopy and lines as one rig: bank into a drift or turn * pitch ahead of the body. */
+static void rig_m34(const AnimState *s, float m[12])
 {
-    const float roll = (s->bank + 1.0f * sinf(s->t * 1.6f + 1.0f)) * s->ch * s->calm;
-    const float rot[3] = { 0.0f, 0.0f, -roll }, pv[3] = { 0.0f, DROP_BANK_PIV_M * ACTORS_MESH_UNITS, 0.0f };
-    local_m34(rot, pv, m);
+    const float U = ACTORS_MESH_UNITS, k = s->ch * s->calm;
+    const float r_bank[3] = { 0.0f, 0.0f, -(s->rol + 0.8f * sinf(s->t * 1.6f + 1.0f)) * k };
+    const float r_pit[3] = { 0.0f, -(s->pit + 1.0f * sinf(s->t * 1.1f)) * k, 0.0f };
+    const float pb[3] = { 0.0f, DROP_BANK_PIV_M * U, 0.0f }, pp[3] = { 0.0f, DROP_PITCH_PIV_M * U, 0.0f };
+    M34 a, b;
+    local_m34(r_bank, pb, a);
+    local_m34(r_pit, pp, b);
+    m34_mul(a, b, m);
 }
 
-/* The whole body in the descent: bank * swing (about the canopy) * tilt (belly down) *
- * twist (freefall roll about the body's long axis). Identity once landed. */
+/* What hangs from the rig: carried by it at the shoulders, with its own pitch and roll. */
+static void hang_m34(const AnimState *s, const float rig[12], float m[12])
+{
+    const float k = s->ch * s->calm, ph[3] = { 0.0f, ACT_CHUTE_ANCHOR_Y * ACTORS_MESH_UNITS, 0.0f };
+    const float r[3] = { 0.0f, -(s->sw + 1.2f * sinf(s->t * 1.1f - 0.7f)) * k, -s->bb * k };
+    local_m34(r, ph, m);
+    for (int i = 0; i < 3; ++i) m[i * 4 + 3] += rig[i * 4 + 1] * ph[1] + rig[i * 4 + 3] - ph[i];
+}
+
+/* The whole body in the descent: it hangs from the rig (hang_m34)
+ * * tilt (belly down) * twist (freefall roll about the body's long axis). Identity once landed. */
 static void descent_root(const AnimState *s, float m[12])
 {
     const float U = ACTORS_MESH_UNITS, c = s->calm, wob = s->ff * (1.0f - s->ch);
-    const float tilt = (s->tilt + 1.5f * sinf(s->t * 8.2f) * wob) * c;
-    const float twist = (s->bank + 2.5f * sinf(s->t * 5.1f + 0.7f)) * wob * c;
-    const float sw = (s->sw + 1.4f * sinf(s->t * 2.0f)) * s->ch * c;
+    const float w1 = sinf(s->t * 2.6f), w2 = sinf(s->t * 3.9f + 0.7f), w3 = sinf(s->t * 7.9f);    /* floating on the air */
+    const float tilt = (s->tilt + FALL_WOBBLE_DEG * (w1 + 0.4f * w3) * wob) * c;
+    const float twist = (s->bank + FALL_WOBBLE_DEG * (1.2f * w2 - 0.5f * w3)) * wob * c;
     const float pt[3] = { 0.0f, lerpf(DROP_TILT_PIV_M, ACT_CHUTE_ANCHOR_Y, s->ch) * U, 0.0f };
-    const float pc[3] = { 0.0f, DROP_SWING_PIV_M * U, 0.0f };
-    const float r_tilt[3] = { 0.0f, -tilt, 0.0f }, r_twist[3] = { twist, 0.0f, 0.0f }, r_sw[3] = { 0.0f, -sw, 0.0f };
-    M34 a, b, t0, t1;
+    const float r_tilt[3] = { 0.0f, -tilt, 0.0f }, r_twist[3] = { twist, 0.0f, 0.0f };
+    M34 a, b, t0;
     local_m34(r_tilt, pt, a);
     local_m34(r_twist, pt, b);
     m34_mul(a, b, t0);
-    local_m34(r_sw, pc, a);
-    m34_mul(a, t0, t1);
-    bank_m34(s, a);
-    m34_mul(a, t1, m);
-}
-
-/* Ease with a small overshoot (the cells filling): 0 -> 1, peaks near 1.045. */
-static float ease_back(float u)
-{
-    u = clamp01(u) - 1.0f;
-    return 1.0f + 2.1f * u * u * u + 1.1f * u * u;
+    rig_m34(s, b);
+    hang_m34(s, b, a);
+    m34_mul(a, t0, m);
+    m[7] += FALL_BOB_M * U * (0.7f * w1 + 0.3f * w3) * wob * c;
 }
 
 void anim_chute_bones(const AnimState *s, float out[ACT_PART_COUNT * 12])
 {
     const float U = ACTORS_MESH_UNITS, c = s->calm, o = s->open;
     memset(out, 0, ACT_PART_COUNT * 12 * sizeof(float));
-    M34 body, rot, m, bank;
+    M34 body, rot, m, rig, hang;
     descent_root(s, body);
-    memcpy(out + 12, body, sizeof body);                 /* part 1: risers + lower line ends on the harness */
-    /* Canopy (part 0): the bag flies up the lines from the pack, then the cells fill -
+    rig_m34(s, rig);
+    hang_m34(s, rig, hang);
+    /* Canopy (part 0): a small bundle streams off the pack, runs out the lines and snaps open -
      * height and chord first, the span last with a little overshoot - while it swings from
-     * trailing behind to overhead. Fully open and calm it is the identity, where the
-     * landing collapse starts. */
-    const float e = smooth01(o / CHUTE_LINE_STRETCH), trail = 1.0f - smooth01((o - 0.15f) / 0.75f);
+     * trailing behind to overhead. Risers and lower line ends (part 1) start gathered at the
+     * pack and come out with the bundle; they hang on the shoulders in line with the rig, not
+     * with the body, which may still be head down. Fully open and calm both are the identity,
+     * where the landing collapse starts. */
+    const float e = smooth01((o - 0.08f) / (CHUTE_LINE_STRETCH - 0.08f)), trail = 1.0f - smooth01((o - CHUTE_BUNDLE) / 0.55f);
+    const float chord = smooth01((o - CHUTE_BUNDLE) / (0.84f * CHUTE_FILL - CHUTE_BUNDLE)), g = lerpf(0.05f, 1.0f, e);
+    const float ring = 0.18f * (1.0f - o) * clamp01((o - CHUTE_FILL) / 0.04f) * sinf((o - CHUTE_FILL) * 20.0f);
     const float scale[3] = {
-        lerpf(0.05f, 1.0f, ease_back((o - 0.20f) / 0.80f)) * (1.0f + 0.012f * sinf(s->t * 3.7f) * c * o),
-        lerpf(0.10f, 1.0f, ease_back((o - 0.12f) / 0.55f)),
-        lerpf(0.14f, 1.0f, ease_back((o - 0.12f) / 0.60f)),
+        lerpf(0.045f, 1.0f, smooth01((o - CHUTE_BUNDLE) / (CHUTE_FILL - CHUTE_BUNDLE))) * (1.0f + ring + 0.010f * sinf(s->t * 3.7f) * c * o),
+        lerpf(0.09f, 1.0f, chord), lerpf(0.12f, 1.0f, chord) * (1.0f - ring),
     };
-    const float pitch = (-CHUTE_PITCH_DEG * s->sf + 3.0f * sinf(s->t * 1.3f)) * c * o + 38.0f * trail;
-    const float r[3] = { 0.0f, pitch, -6.0f * trail }, zero[3] = { 0.0f, 0.0f, 0.0f };
-    const float cc[3] = { 0.0f, DROP_CANOPY_Y_M * U, 0.0f }, pack[3] = { 0.0f, 1.25f * U, 0.24f * U };
+    /* The wing dips or lifts its nose a little ahead of the rig. */
+    const float pitch = -clampf(0.08f * s->pit_v, -6.0f, 6.0f) * c * o + 34.0f * trail;
+    const float r[3] = { 10.0f * trail, pitch, -6.0f * trail }, zero[3] = { 0.0f, 0.0f, 0.0f };
+    const float cc[3] = { 0.0f, DROP_CANOPY_Y_M * U, 0.0f }, pack[3] = { 0.0f, 1.25f * U, 0.20f * U };
     local_m34(r, zero, rot);
     for (int i = 0; i < 3; ++i) {
         const float from = body[i * 4] * pack[0] + body[i * 4 + 1] * pack[1] + body[i * 4 + 2] * pack[2] + body[i * 4 + 3];
-        for (int j = 0; j < 3; ++j) m[i * 4 + j] = rot[i * 4 + j] * scale[j];
-        m[i * 4 + 3] = lerpf(from, cc[i], e) - (m[i * 4] * cc[0] + m[i * 4 + 1] * cc[1] + m[i * 4 + 2] * cc[2]);
+        const float neck = body[i * 4 + 1] * ACT_CHUTE_ANCHOR_Y * U + body[i * 4 + 3];
+        for (int j = 0; j < 3; ++j) {
+            m[i * 4 + j] = rot[i * 4 + j] * scale[j];
+            out[12 + i * 4 + j] = hang[i * 4 + j] * g;
+        }
+        out[12 + i * 4 + 3] = lerpf(from, neck, g) - out[12 + i * 4 + 1] * ACT_CHUTE_ANCHOR_Y * U;
+        m[i * 4 + 3] = lerpf(from, cc[i] + (i == 2 ? 1.3f * trail * U : 0.0f), e) - (m[i * 4] * cc[0] + m[i * 4 + 1] * cc[1] + m[i * 4 + 2] * cc[2]);
     }
-    bank_m34(s, bank);                                   /* the canopy banks with the rig */
-    m34_mul(bank, m, out);
+    m34_mul(rig, m, out);
 }
 
 void anim_bones(const AnimPose *p, const AnimSkeleton *sk, float out[ACT_PART_COUNT * 12])

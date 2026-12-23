@@ -7,6 +7,8 @@
  * runs the vault to the end and classifies where the player ended up.
  *
  *   vault_test.exe <assets dir> [sweep|selftest|pose <out.bmp>] [-v]
+ *   vault_test.exe <assets dir> drop <out.bin> <height m> <script> [auto-open m]
+ *       the descent with a scripted stick (draw it with tools/vault_test/drop_strip.py)
  */
 #include <math.h>
 #include <stdarg.h>
@@ -120,6 +122,8 @@ static float body_overlap(const World *w, float x, float z, float y0, float y1, 
 static AnimSkeleton s_sk;
 static const uint8_t *s_vb, *s_ib;
 static uint32_t s_nv, s_ni;
+static const uint8_t *s_cvb, *s_cib;                       /* the parachute mesh (drop mode) */
+static uint32_t s_cnv, s_cni;
 
 static int load_actors(void)
 {
@@ -145,6 +149,12 @@ static int load_actors(void)
     s_ni = le_rd32(d + off + 4);
     s_vb = d + off + 8u;
     s_ib = s_vb + s_nv * MAP_VERTEX_STRIDE;
+    if (container_find_section(d, ACTSEC_CHUTE, &off, &size, &count, &stride)) {
+        s_cnv = le_rd32(d + off);
+        s_cni = le_rd32(d + off + 4);
+        s_cvb = d + off + 8u;
+        s_cib = s_cvb + s_cnv * MAP_VERTEX_STRIDE;
+    }
     return 1;                                              /* the asset stays open (host tool) */
 }
 
@@ -628,6 +638,306 @@ static int run_jump(const char *out, float stick, int armed, int warm)
     return 0;
 }
 
+/* ---- the descent: freefall, parachute and touchdown with a scripted stick ----
+ * Runs the real descent_step and anim_step as main_android.c does in MATCH_DROP and dumps the
+ * bones of every step (the meshes once); tools/vault_test/drop_strip.py skins and draws them.
+ * The drop is pinned above one spot (the drift is taken back after each step), so the height
+ * above the ground does not depend on where the script steers. */
+#define DROP_X        700.0f
+#define DROP_Z        400.0f
+#define DROP_SEGS     64
+#define DROP_AFTER_S  1.5f                                 /* seconds dumped after touchdown */
+#define DROP_MAX_S    240.0f
+#define DROP_INFO     32                                   /* floats of state per frame */
+#define DROP_REC      (DROP_INFO + ACT_PART_COUNT * 3 + ACT_PART_COUNT * 12 + 24)
+
+typedef struct DropSeg { float secs, fwd, side, yaw_rate, pitch; int open; } DropSeg;
+enum { DS_FALL = 0, DS_OPENING, DS_CHUTE, DS_GROUND, DS_COUNT };
+
+static const char *k_part[ACT_PART_COUNT] = { "pelvis", "chest", "head", "helmet", "vest", "pack", "uarmL", "farmL", "uarmR",
+                                              "farmR", "thighL", "shinL", "thighR", "shinR", "rifle", "shadow" };
+
+/* "SECS:FWD:SIDE:YAWRATE[:PITCH],open,..." -> segments; -1 if it does not parse. PITCH = camera pitch (default: the game's -28). */
+static int drop_script(const char *s, DropSeg *seg)
+{
+    int n = 0;
+    if (!strcmp(s, "none")) return 0;
+    while (*s) {
+        if (n >= DROP_SEGS) return -1;
+        DropSeg *g = &seg[n];
+        memset(g, 0, sizeof *g);
+        int used = 0;
+        if (!strncmp(s, "open", 4)) { g->open = 1; used = 4; }
+        else if (sscanf(s, "%f:%f:%f:%f%n", &g->secs, &g->fwd, &g->side, &g->yaw_rate, &used) != 4) return -1;
+        s += used;
+        g->pitch = -28.0f;
+        if (*s == ':') { if (sscanf(s, ":%f%n", &g->pitch, &used) != 1) return -1; s += used; }
+        ++n;
+        if (*s == ',') ++s;
+        else if (*s) return -1;
+    }
+    return n;
+}
+
+/* Angle between two bones' orientations, degrees (column scale removed). */
+static float rot_between(const float *a, const float *b)
+{
+    double sum = 0.0;
+    for (int j = 0; j < 3; ++j) {
+        double la = 0.0, lb = 0.0;
+        for (int i = 0; i < 3; ++i) { la += (double)a[i * 4 + j] * a[i * 4 + j]; lb += (double)b[i * 4 + j] * b[i * 4 + j]; }
+        la = sqrt(la) + 1e-12; lb = sqrt(lb) + 1e-12;
+        for (int i = 0; i < 3; ++i) { const double d = a[i * 4 + j] / la - b[i * 4 + j] / lb; sum += d * d; }
+    }
+    const double k = sqrt(sum) / 2.8284271;
+    return (float)(2.0 * asin(k > 1.0 ? 1.0 : k) / 0.017453293);
+}
+
+static void bone_point(const float *B, float x, float y, float z, float out[3])   /* rest-pose metres -> posed metres */
+{
+    const float U = ACTORS_MESH_UNITS;
+    for (int r = 0; r < 3; ++r) out[r] = B[r * 4] * x + B[r * 4 + 1] * y + B[r * 4 + 2] * z + B[r * 4 + 3] / U;
+}
+static float dist3(const float a[3], const float b[3])
+{
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return sqrtf(x * x + y * y + z * z);
+}
+
+typedef struct DropWorst { float v, t; int part, axis; } DropWorst;
+static void worst_of(DropWorst *w, float v, float t, int part, int axis)
+{
+    if (v > w->v) { w->v = v; w->t = t; w->part = part; w->axis = axis; }
+}
+
+static int run_drop(const char *out, float height, const char *script, float auto_open)
+{
+    static DropSeg seg[DROP_SEGS];
+    const int nseg = drop_script(script, seg);
+    if (nseg < 0) { fprintf(stderr, "bad script: SECS:FWD:SIDE:YAWRATE or open, comma separated (or none)\n"); return 2; }
+    if (!load_actors() || !s_cvb) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
+    const World *w = &s_world;
+    const float sdt = 1.0f / 57.42f;
+    FILE *f = fopen(out, "wb");
+    if (!f) { fprintf(stderr, "cannot write %s\n", out); return 1; }
+    uint32_t hd[12] = { 0x504F5244u, 1u, 0u, DROP_REC, DROP_INFO, ACT_PART_COUNT, s_nv, s_ni, s_cnv, s_cni, 0u, 0u };   /* "DROP" */
+    fwrite(hd, 4, 12, f);
+    fwrite(s_vb, MAP_VERTEX_STRIDE, s_nv, f); fwrite(s_ib, 2, s_ni, f);
+    fwrite(s_cvb, MAP_VERTEX_STRIDE, s_cnv, f); fwrite(s_cib, 2, s_cni, f);
+
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = DROP_X; p.z = p.pz = DROP_Z;
+    p.y = p.py = world_height(w, DROP_X, DROP_Z) + height;
+    Descent d;
+    descent_start(&d, &p, w);
+    float yaw = 0.0f, pitch = -28.0f, went = 0.0f, went_open = 0.0f, left = 0.0f, land_t = 0.0f, t_open = -1.0f, t_land = -1.0f;
+    AnimState as;
+    anim_init(&as, yaw);
+    DropSeg cur;
+    memset(&cur, 0, sizeof cur);
+    int si = 0, ground = 0, have = 0, have_c = 0;
+    uint32_t nfr = 0;
+    DropWorst jw[DS_COUNT], rw[DS_COUNT], root[DS_COUNT], hip[DS_COUNT], crot[DS_COUNT], cscl[DS_COUNT], cmov[DS_COUNT];
+    memset(jw, 0, sizeof jw); memset(rw, 0, sizeof rw); memset(root, 0, sizeof root); memset(hip, 0, sizeof hip);
+    memset(crot, 0, sizeof crot); memset(cscl, 0, sizeof cscl); memset(cmov, 0, sizeof cmov);
+    static float rec[DROP_REC], bones[ACT_PART_COUNT * 12], cb[ACT_PART_COUNT * 12], pcb[24];
+    static const float k_ident[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+    AnimPose prev;
+    memset(&prev, 0, sizeof prev);
+    float proot[12], phip[3] = { 0, 0, 0 };
+    memcpy(proot, k_ident, sizeof proot);
+    float hang_sum[2] = { 0, 0 }, hang_max[2] = { 0, 0 }, tog_sum[2] = { 0, 0 }, hand_sum[2][3] = { { 0 } }, last_ff_h = 0.0f, low = 9.0f, low_t = 0.0f;
+    int nhang = 0;
+    for (float t = 0.0f; t < DROP_MAX_S; t += sdt) {
+        /* script */
+        int pull = 0;
+        while (left <= 1e-4f && si < nseg) {
+            if (seg[si].open) pull = 1;
+            else { cur = seg[si]; left += cur.secs; }
+            ++si;
+        }
+        if (left <= 1e-4f) { memset(&cur, 0, sizeof cur); cur.pitch = pitch; left = 0.0f; }
+        else left -= sdt;
+        yaw += cur.yaw_rate * sdt;
+        {   /* the view is dragged there at 90 deg/s */
+            const float dp = cur.pitch - pitch, st = 90.0f * sdt;
+            pitch += dp > st ? st : (dp < -st ? -st : dp);
+        }
+        while (yaw > 180.0f) yaw -= 360.0f;
+        while (yaw < -180.0f) yaw += 360.0f;
+        GameInput in;
+        memset(&in, 0, sizeof in);
+        in.move_x = cur.side;
+        in.move_y = -cur.fwd;
+        /* sim, as in main_android.c */
+        if (!ground) {
+            if ((pull || d.height <= auto_open) && !d.chute) d.chute = 1;
+            const int had = d.chute;
+            p.x = DROP_X; p.z = DROP_Z;                    /* pinned: see above */
+            if (descent_step(&d, &p, w, &in, sdt, yaw, pitch)) { ground = 1; t_land = t; land_t = 0.0f; }
+            went += sqrtf(d.vh * d.vh + d.vs * d.vs) * sdt;
+            if (!d.chute) went_open = went;
+            if (!had && d.chute && (ground || d.height > auto_open)) d.chute = 0;   /* AUTOOPEN below the game's own height */
+            if (d.chute && t_open < 0.0f) { t_open = t; last_ff_h = d.height; }
+        } else {
+            player_step(&p, w, &in, sdt, yaw);
+            land_t += sdt;
+        }
+        AnimInput ain;
+        fill_anim_input(&ain, &p, sdt, yaw);
+        ain.freefall = (uint8_t)(!ground && !d.chute);
+        ain.chute = (uint8_t)(!ground && d.chute);
+        if (!ground) {
+            ain.steer_f = -in.move_y;
+            ain.steer_s = in.move_x;
+            ain.chute_open = d.open;
+            ain.drop_h = d.height;
+            ain.view_pitch = pitch;
+            ain.dive = d.dive;
+        }
+        anim_step(&as, &ain, sdt);
+        const float gy = ground ? ground_at(w, p.x, p.y, p.z) : p.y - d.height;
+        AnimPose pose;
+        anim_pose(&as, 0.0f, gy - p.y, 0, &pose);
+        pose.hidden |= 1u << ACT_HELMET | 1u << ACT_VEST | 1u << ACT_PACK | 1u << ACT_SHADOW;    /* basic clothes, as when dropping */
+        anim_bones(&pose, &s_sk, bones);
+        const int chute = !ground && d.chute;
+        memset(cb, 0, sizeof cb);
+        if (chute) anim_chute_bones(&as, cb);
+
+        /* continuity */
+        const int ph = ground ? DS_GROUND : (!d.chute ? DS_FALL : (t - t_open < 1.8f ? DS_OPENING : DS_CHUTE));
+        float cur_root[12], hp[3];
+        memcpy(cur_root, pose.has_root ? pose.root : k_ident, sizeof cur_root);
+        bone_point(bones + ACT_PELVIS * 12, 0.0f, 0.95f, 0.0f, hp);
+        if (have) {
+            for (int q = 0; q < ACT_PART_COUNT; ++q) {
+                if (pose.hidden & (1u << q)) continue;
+                float a[12], b[12];
+                const float zero[3] = { 0, 0, 0 };
+                for (int k = 0; k < 3; ++k) {
+                    float e = fmodf(fabsf(pose.rot[q][k] - prev.rot[q][k]), 360.0f);
+                    if (e > 180.0f) e = 360.0f - e;
+                    worst_of(&jw[ph], e, t, q, k);
+                }
+                anim_part_m34(pose.rot[q], zero, a);
+                anim_part_m34(prev.rot[q], zero, b);
+                worst_of(&rw[ph], rot_between(a, b), t, q, 0);
+            }
+            worst_of(&root[ph], rot_between(cur_root, proot), t, 0, 0);
+            worst_of(&hip[ph], dist3(hp, phip), t, 0, 0);
+        }
+        if (chute && have_c) {
+            float a[3], b[3];
+            worst_of(&crot[ph], rot_between(cb, pcb), t, 0, 0);
+            for (int j = 0; j < 3; ++j) {
+                const float s0 = sqrtf(pcb[j] * pcb[j] + pcb[4 + j] * pcb[4 + j] + pcb[8 + j] * pcb[8 + j]);
+                const float s1 = sqrtf(cb[j] * cb[j] + cb[4 + j] * cb[4 + j] + cb[8 + j] * cb[8 + j]);
+                worst_of(&cscl[ph], fabsf(s1 - s0), t, 0, j);
+            }
+            bone_point(cb, 0.0f, 5.4f, 0.0f, a);
+            bone_point(pcb, 0.0f, 5.4f, 0.0f, b);
+            worst_of(&cmov[ph], dist3(a, b), t, 0, 0);
+        }
+        prev = pose;
+        memcpy(proot, cur_root, sizeof proot);
+        memcpy(phip, hp, sizeof phip);
+        have = 1;
+        if (chute) { memcpy(pcb, cb, sizeof pcb); have_c = 1; }
+
+        /* hands against the lines in the neutral hang */
+        if (chute && as.ch_t > 2.5f && as.ch > 0.999f && as.calm > 0.99f && fabsf(as.sf) < 0.02f && fabsf(as.ss) < 0.02f && fabsf(cur.yaw_rate) < 0.1f) {
+            for (int q = 0; q < 2; ++q) {
+                float h[3], v[3], best = 9.0f;
+                bone_point(bones + (q ? ACT_FARM_R : ACT_FARM_L) * 12, q ? 0.225f : -0.225f, 0.88f, 0.0f, h);
+                for (uint32_t i = 0; i < s_cnv; ++i) {
+                    const uint8_t *e = s_cvb + i * MAP_VERTEX_STRIDE;
+                    if ((int16_t)le_rd16(e + 6) != 1) continue;
+                    bone_point(cb + 12, (float)(int16_t)le_rd16(e) / ACTORS_MESH_UNITS, (float)(int16_t)le_rd16(e + 2) / ACTORS_MESH_UNITS,
+                               (float)(int16_t)le_rd16(e + 4) / ACTORS_MESH_UNITS, v);
+                    const float dd = dist3(h, v);
+                    if (dd < best) best = dd;
+                }
+                hang_sum[q] += best;
+                if (best > hang_max[q]) hang_max[q] = best;
+                bone_point(cb + 12, q ? 0.22f : -0.22f, ACT_CHUTE_ANCHOR_Y + 0.32f, 0.06f, v);   /* the brake toggle */
+                tog_sum[q] += dist3(h, v);
+                /* the hand in the body's own rest frame: comparable with the mesh numbers in tools/baker/actors.c */
+                const float *R = cur_root;
+                const float g[3] = { h[0] - R[3] / ACTORS_MESH_UNITS, h[1] - R[7] / ACTORS_MESH_UNITS, h[2] - R[11] / ACTORS_MESH_UNITS };
+                for (int k = 0; k < 3; ++k) hand_sum[q][k] += R[k] * g[0] + R[4 + k] * g[1] + R[8 + k] * g[2];
+            }
+            ++nhang;
+        }
+        if (ground) {                                      /* soles against the ground after touchdown */
+            for (uint32_t i = 0; i < s_nv; ++i) {
+                const uint8_t *e = s_vb + i * MAP_VERTEX_STRIDE;
+                const int part = (int16_t)le_rd16(e + 6);
+                if (pose.hidden & (1u << part)) continue;
+                float v[3];
+                bone_point(bones + part * 12, (float)(int16_t)le_rd16(e) / ACTORS_MESH_UNITS, (float)(int16_t)le_rd16(e + 2) / ACTORS_MESH_UNITS,
+                           (float)(int16_t)le_rd16(e + 4) / ACTORS_MESH_UNITS, v);
+                if (v[1] + p.y - gy < low) { low = v[1] + p.y - gy; low_t = land_t; }
+            }
+        }
+
+        const float info[DROP_INFO] = { t, p.y - gy, as.body_yaw, yaw, cur.fwd, cur.side, as.ff, as.ch, as.tilt, as.bank, as.sw, as.open,
+                                        as.calm, (float)(ground ? 2 : (d.chute ? 1 : 0)), d.open, p.vy, land_t, as.sf, as.ss, as.turn,
+                                        as.ff_t, as.ch_t, as.air, as.land, as.speed, pose.root_y, cur.yaw_rate, pitch, d.vh, d.vs };
+        memcpy(rec, info, sizeof info);
+        memcpy(rec + DROP_INFO, pose.rot, ACT_PART_COUNT * 3 * sizeof(float));
+        memcpy(rec + DROP_INFO + ACT_PART_COUNT * 3, bones, ACT_PART_COUNT * 12 * sizeof(float));
+        memcpy(rec + DROP_INFO + ACT_PART_COUNT * 15, cb, 24 * sizeof(float));
+        fwrite(rec, sizeof(float), DROP_REC, f);
+        ++nfr;
+        if (s_verbose)
+            printf("%6.2f h %6.1f ff %.2f ch %.2f tilt %6.1f bank %6.1f sw %6.1f open %.2f calm %.2f stick %+.2f %+.2f yaw %.0f/%.0f\n", t, p.y - gy,
+                   as.ff, as.ch, as.tilt, as.bank, as.sw, as.open, as.calm, cur.fwd, cur.side, as.body_yaw, yaw);
+        if (ground && land_t >= DROP_AFTER_S) break;
+    }
+    hd[2] = nfr;
+    fseek(f, 0, SEEK_SET);
+    fwrite(hd, 4, 12, f);
+    fclose(f);
+
+    static const char *k_ph[DS_COUNT] = { "freefall", "opening", "canopy", "ground" }, *k_ax[3] = { "yaw", "pitch", "roll" };
+    printf("drop from %.0f m: %u frames (%.2f s), chute at %.2f s (%.1f m), touchdown at %.2f s -> %s\n", height, nfr, (float)nfr * sdt, t_open, last_ff_h,
+           t_land, out);
+    printf("distance over the ground: %.0f m in freefall + %.0f m under the canopy\n", went_open, went - went_open);
+    printf("largest change in one 1/57.42 s step:\n");
+    for (int h = 0; h < DS_COUNT; ++h) {
+        if (jw[h].v <= 0.0f && root[h].v <= 0.0f) continue;
+        printf("  %-8s joint angle %5.1f deg (%s %s, t %.2f) | joint rotation %5.1f deg (%s, t %.2f) | root %5.2f deg (t %.2f), hips %.3f m (t %.2f)", k_ph[h],
+               jw[h].v, k_part[jw[h].part], k_ax[jw[h].axis], jw[h].t, rw[h].v, k_part[rw[h].part], rw[h].t, root[h].v, root[h].t, hip[h].v, hip[h].t);
+        if (h == DS_OPENING || h == DS_CHUTE)
+            printf(" | canopy %5.2f deg (t %.2f), scale %.3f (%c, t %.2f), centre %.3f m (t %.2f)", crot[h].v, crot[h].t, cscl[h].v, "xyz"[cscl[h].axis],
+                   cscl[h].t, cmov[h].v, cmov[h].t);
+        printf("\n");
+    }
+    if (nhang) {
+        const float n = (float)nhang;
+        printf("neutral hang (%d frames): hand L / R to the nearest riser or lower-line vertex %.3f / %.3f m (worst %.3f / %.3f), to the toggle %.3f / %.3f m\n",
+               nhang, hang_sum[0] / n, hang_sum[1] / n, hang_max[0], hang_max[1], tog_sum[0] / n, tog_sum[1] / n);
+        printf("  hands in the harness frame: L %+.3f %.3f %+.3f  R %+.3f %.3f %+.3f  (toggles: x +-0.22, y %.2f, z +0.06; forward = -z)\n", hand_sum[0][0] / n,
+               hand_sum[0][1] / n, hand_sum[0][2] / n, hand_sum[1][0] / n, hand_sum[1][1] / n, hand_sum[1][2] / n, ACT_CHUTE_ANCHOR_Y + 0.32f);
+    } else {
+        printf("neutral hang: none in this script (needs 2.5 s under the canopy, then the stick at rest above %.0f m)\n", CHUTE_CALM_M);
+    }
+    if (t_land >= 0.0f) {
+        if (have_c) {
+            float a[3], b[3];
+            const float c0[3] = { 0.0f, 5.4f, 0.0f }, c1[3] = { 0.0f, ACT_CHUTE_ANCHOR_Y, 0.0f };
+            bone_point(pcb, c0[0], c0[1], c0[2], a);
+            bone_point(pcb + 12, c1[0], c1[1], c1[2], b);
+            printf("last canopy frame against the identity (where the collapse starts): canopy %.2f deg, %.3f m; risers %.2f deg, %.3f m\n",
+                   rot_between(pcb, k_ident), dist3(a, c0), rot_between(pcb + 12, k_ident), dist3(b, c1));
+        }
+        printf("lowest body vertex after touchdown %+.3f m from the ground (%.2f s after)\n", low, low_t);
+    }
+    return 0;
+}
+
 static int run_pose(const char *out, int armed)
 {
     const World *w = &s_world;
@@ -870,6 +1180,10 @@ int main(int argc, char **argv)
     if (!strcmp(mode, "pose")) return run_pose(argc > 3 ? argv[3] : "vault_pose.bmp", 1);
     if (!strcmp(mode, "strafe") && argc > 4) return run_strafe(argv[3], (float)atof(argv[4]));   /* strafe OUT DEG: posed mesh frames */
     if (!strcmp(mode, "jump") && argc > 6) return run_jump(argv[3], (float)atof(argv[4]), atoi(argv[5]), atoi(argv[6]));   /* jump OUT STICK ARMED WARM */
+    if (!strcmp(mode, "drop")) {                          /* drop OUT.bin HEIGHT SCRIPT [AUTOOPEN]: the descent, see run_drop */
+        if (argc < 6) { fprintf(stderr, "usage: drop OUT.bin HEIGHT SCRIPT [AUTOOPEN_M] [-v]\n"); return 2; }
+        return run_drop(argv[3], (float)atof(argv[4]), argv[5], argc > 6 && argv[6][0] != '-' ? (float)atof(argv[6]) : CHUTE_AUTO_OPEN_M);
+    }
     if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
     if (!strcmp(mode, "path") && argc > 6) {             /* path X Z  YAW SECS  YAW SECS ...: chained walk, end state per leg (SECS < 0: jump first) */
         Player p;
