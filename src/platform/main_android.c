@@ -2217,7 +2217,8 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     }
     (void)alpha;
     /* Governor: the room the soldiers have left under the heavy-scene cap (the scenery is drawn by now). */
-    const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (int)a->rend.counters.tris;
+    const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (a->map_open ? TRI_MAP_RESERVE : 0)
+                     - (int)a->rend.counters.tris;
     const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, room > 1 ? room : 1, a->rend.detail.tex, &a->rend.counters);
 #if SR_DEV_TOOLS
     PF_ADD(a, PF_ACTORS, clock_thread_cpu_ns() - c0);
@@ -2723,7 +2724,8 @@ static void app_frame(App *a)
 #if SR_DEV_TOOLS
             nearby += a->ndummies;
 #endif
-            tv.tri_budget = TRI_HEAVY_CAP - TRI_LATE_RESERVE - a->rend.actors.lod_tris[0]
+            tv.tri_budget = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (a->map_open ? TRI_MAP_RESERVE : 0)
+                            - a->rend.actors.lod_tris[0]
                             - nearby * a->rend.actors.lod_tris[2];
         }
         tv.lod0_m = (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S)) ? TERRAIN_LOD0_AIR_M : 0.0f;
@@ -2757,7 +2759,7 @@ static void app_frame(App *a)
 #endif
             PF_TRI(3);
             loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam,
-                         a->match != MATCH_GROUND ? 0 : (scenery_tris > TRI_HEAVY_SCENERY || a->rend.terrain.last.reduced
+                         a->match != MATCH_GROUND ? 0 : (a->map_open || scenery_tris > TRI_HEAVY_SCENERY || a->rend.terrain.last.reduced
                                                          ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
                         &a->rend.counters);
             PF_TRI(2);

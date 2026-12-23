@@ -39,6 +39,7 @@ static struct {
     int      nfield;
     double   field[64][5];
     int      nroad;
+    int      loot_roads;
     DPoly    road[MAX_ROADS];
     int      nfoot;
     double   foot[8][4];
@@ -160,6 +161,8 @@ int design_load(const char *path)
             if (nums(tok, nt, 1, D.quarry[D.nquarry], 4) != 4) bad = 1; else ++D.nquarry;
         } else if (!strcmp(k, "field") && nt == 6 && D.nfield < 64) {
             if (nums(tok, nt, 1, D.field[D.nfield], 5) != 5) bad = 1; else ++D.nfield;
+        } else if (!strcmp(k, "end_loot_roads") && nt == 1 && D.nroad && !D.loot_roads) {
+            D.loot_roads = D.nroad;
         } else if (!strcmp(k, "road") && nt >= 6 && D.nroad < MAX_ROADS) {
             const int n = nums(tok, nt, 2, v, 2 * D_PTS);
             if (n < 4 || (n & 1)) bad = 1;
@@ -1152,6 +1155,7 @@ void design_build(Map *m)
 
     /* Roads (bridges over water), then the carve. */
     m->nroads = 0;
+    m->loot_roads = D.loot_roads;
     m->nbridges = 0;
     for (int r = 0; r < D.nroad; ++r) road_add_design(m, D.road[r].x, D.road[r].z, D.road[r].n, D.road[r].asphalt);
     roads_carve(m);

@@ -89,3 +89,4 @@
 | 2026-12-23 | G4: user allowed a small budget increase if needed. None used. Re-locked the shared atlas under the graphics approval: concrete panel UVs remapped to free space for cloth. No layout or gameplay changes. | user |
 | 2026-12-23 | Re-lock for the annotated road removals and junction repairs. Keep both Military Base gates, the G4 building layout and existing area and frame limits. | user |
 | 2026-12-23 | Re-lock the Military Base approaches and perimeter for the requested west gate endpoint and map alignment. Keep both gates and all budgets. | user |
+| 2026-12-23 | Re-lock for the marked east gate road from Military Base to the southern ring. Preserve the existing loot positions and budget limits. | user |

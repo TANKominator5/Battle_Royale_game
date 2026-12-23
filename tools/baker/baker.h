@@ -217,6 +217,7 @@ typedef struct Map {
     int      nsites;
     Site     sites[MAP_MAX_SITES];
     int      nroads;
+    int      loot_roads; /* prefix eligible for roadside loot; zero = all */
     Road     roads[MAX_ROADS];
     int      roads_failed;         /* A* found no path for this many edges */
     /* Statics (stage 8) */

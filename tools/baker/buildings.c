@@ -603,10 +603,13 @@ static void compound_walls(Map *m, const Site *st)
         Road *rd = &m->roads[r];
         const int end = rd->n - 1;
         /* A driveway ending on the perimeter never crosses into the yard. */
-        if (m->design && end > 0 && rd->x[end] == CX-HX && rd->x[end-1] < CX-HX &&
-            fabs(rd->z[end]-CZ) < HZ-COMP_GATE_W && ngate[3] < 8) {
-            gate_u[3][ngate[3]++] = rd->z[end]-CZ;
-            rd->gate_end = 1;
+        if (m->design && end > 0 && fabs(rd->z[end]-CZ) < HZ-COMP_GATE_W) {
+            const int side = rd->x[end] < CX ? 3 : 1;
+            const double sign = side == 3 ? -1.0 : 1.0;
+            if (rd->x[end] == CX+sign*HX && (rd->x[end-1]-CX)*sign > HX && ngate[side] < 8) {
+                gate_u[side][ngate[side]++] = rd->z[end]-CZ;
+                rd->gate_end = 1;
+            }
         }
         for (int k = 0; k + 1 < rd->n; ++k) {
             const double ax = rd->x[k] - CX, az = rd->z[k] - CZ, bx = rd->x[k + 1] - CX, bz = rd->z[k + 1] - CZ;

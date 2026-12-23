@@ -981,3 +981,11 @@ West road ends at (92,772), flush with the six-metre entrance. The full map and 
 Map 10,291,616 B. All 21 paths connected, 3,760 road triangles at each LOD, zero inverted triangles or sampled terrain intrusions. Audit 16,885 triangles / 28 draws, areas 3,598 / 672. Both gates, zero unreachable sites or doors. House, door and landing X/Z unchanged. One outdoor loot point moved 3.4 m near the Southport approach, one fewer rock. Vault sweep 97.5%.
 
 [Phone comparison](shots/Base_compare.png). A3 at (152,744) facing north, botsnear 20, 720×405 swap 1: SurfaceFlinger 57.45 FPS (126 singles), 18,912 triangles / 50 draws. GPU 7.27 ms mean, 10.07 ms peak over the 8 ms target. PSS 9,888 KiB, world VB + IB 9,539,502 B plus 174,762 B atlas. Verified and installed release, 17,638,570 B, cold start 558 ms, map load 132.7 ms, zero GL init errors.
+
+## 2026-12-23 — East gate (0.0.41-eastgate)
+
+[Map comparison](shots/EastRoad_compare.png), [junction](shots/EastRoad_join.png), [gate](shots/EastRoad_gate.png). Added 70 m of asphalt. All 22 paths connected at 29 junctions, grade 13.2% max, both LODs 3,794 pavement triangles with no sampled terrain intrusions. Areas 3,598 / 672, audit 16,797 / 28. Three fewer trees. Houses, loot and landing records byte-identical to the previous release. Vault sweep 97.5%.
+
+Initial base stress sample exceeded 20k (20,210). Increased the reserve within the same cap for late draws and the full map; use heavy-view loot detail under the map. A3 (152,744) facing north, botsnear 20, 720×405 swap 1, gameplay / map / closed: 18,920 / 18,982 / 18,920 triangles, 50 draws; SurfaceFlinger 57.42 / 56.88 / 57.43 FPS. GPU means 7.30 / 8.83 / 7.27 ms, worst peak 16.27 ms. Map mean and peaks exceed 8 ms. Spot checks only.
+
+PSS 9,834 KiB; VB + IB 9,537,630 B plus atlas 174,762 B. Verified lock, map 10,289,840 B. Installed release APK 17,638,570 B; start 545 ms, map 116.8 ms, zero GL init errors.

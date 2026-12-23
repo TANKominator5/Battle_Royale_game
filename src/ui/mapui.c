@@ -75,7 +75,6 @@ void mapui_build(MapUi *m, const World *w)
     }
     /* The site radius includes the surrounding ground. Trace the collision
      * perimeter instead, merging adjacent pieces but leaving the gates open. */
-    m->gate_seg = -1;
     for (uint32_t i = 0; i < w->ncolliders; ++i) {
         const Collider *c = &w->colliders[i];
         if (!(c->flags & MAP_COLL_PERIMETER)) continue;
@@ -100,7 +99,7 @@ void mapui_build(MapUi *m, const World *w)
         for (int j = 0; j < m->nseg; ++j) {
             const float *s = m->seg[j];
             if (s[2] >= a[0] && s[2] <= a[2] && s[3] > a[3] && s[3] < d[1])
-                m->gate_seg = j;
+                m->gate_seg[j] = 1;
         }
     }
     for (int i = 0; i < w->nsites; ++i) {
@@ -225,7 +224,7 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         float x0 = v->ox + g[0] * v->k, y0 = v->oy + g[1] * v->k, x1 = v->ox + g[2] * v->k, y1 = v->oy + g[3] * v->k;
         View in = *v;                                      /* inset by half the width: the ends stay inside */
         in.x0 += road_w * 0.5f; in.y0 += road_w * 0.5f; in.x1 -= road_w * 0.5f; in.y1 -= road_w * 0.5f;
-        if (clip(&in, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, road_w, COL_ROAD, i == m->gate_seg);
+        if (clip(&in, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, road_w, COL_ROAD, m->gate_seg[i]);
     }
     for (int i = 0; i < m->nwall; ++i) {
         const float *wall = m->wall[i];

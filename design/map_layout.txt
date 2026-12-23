@@ -137,6 +137,11 @@ road dirt 799 681 807 713 827 737 857 747 873 767 877 800 875 830 879 872
 road dirt 227 818 241 836 264 851 293 864 320 866
 road dirt 460 109 462 94
 
+# Keep the existing roadside loot pool stable when adding access roads.
+end_loot_roads
+# Military Base east gate
+road asphalt 281 779 274 766 263 750 254 741 246 737 240 737 232 737
+
 # ---- foot bridge to the Lakeside island --------------------------------------------------
 footbridge 522 446 522 486
 

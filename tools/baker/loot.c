@@ -206,7 +206,8 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
             z = s->z + sin(a) * (8.0 + d * 12.0);
         } else {                                                 /* beside a road */
             if (!m->nroads) continue;
-            const Road *rd = &m->roads[(int)(d * 997.0) % m->nroads];
+            const int pool = m->loot_roads > 0 && m->loot_roads < m->nroads ? m->loot_roads : m->nroads;
+            const Road *rd = &m->roads[(int)(d * 997.0) % pool];
             const int i = (int)(u * 2.0 * 0.999 * (double)rd->n) % (rd->n > 0 ? rd->n : 1);
             const double side = cos(a) >= 0.0 ? 1.0 : -1.0;
             const int j = i + 1 < rd->n ? i + 1 : i - 1;
