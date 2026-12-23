@@ -39,7 +39,46 @@ static double pnoise(int x, int y, int cells, uint32_t s)
     return ab + (cd - ab) * ty;
 }
 
-/* Blue quadrants: pantiles, boards, road surface and concrete slabs. */
+/* Upper right 128x128 of the blue channel. Coordinates are local pixels;
+ * prop_face in mesh_terrain.c samples inside each patch in two-pixel units. */
+static int industrial(int u, int v, int noise)
+{
+    if (v < 32) {
+        const int tone = (int)(hash2(u / 8, 3, 8) & 31) - 15;
+        return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
+    }
+    if (u < 80) {
+        if (v >= 96) { /* segmented tread and inset rollers */
+            const int dy = v - 112, dx = u % 12 - 6;
+            const int r = dx * dx + dy * dy;
+            if (r < 30) return r < 6 ? 221 : r < 16 ? 107 : 55;
+            return (u % 5 == 0 ? 62 : u % 5 == 1 ? 186 : 136) + noise;
+        }
+        const int y = v - 32;
+        if (u < 6 || u >= 74 || y < 6 || y >= 58) return 83 + noise;
+        if (y == 6 || y == 57 || u == 6 || u == 73) return 186;
+        if (u >= 58 && u < 70 && y > 41 && y < 53)
+            return (y == 45 || y == 49) && u < 68 ? 72 : 203;
+        static const int rib[6] = { 78, 109, 152, 165, 140, 125 };
+        return rib[u % 6] + noise + (y - 32) / 3;
+    }
+    const int x = u - 80;
+    if (v < 80) { /* diagonal brace over planks */
+        const int y = v - 32;
+        if (x < 6 || x >= 42 || y < 6 || y >= 42) return 94 + noise;
+        if (abs(x-y) < 3) return 166 + noise;
+        return (x % 7 == 0 || abs(x-y) == 3 ? 78 : 133) + noise;
+    }
+    /* Rolled sheet: riveted joint, rings and rain stains below the rim. */
+    const int y = v - 80;
+    const int streak = (int)(hash2(x / 2, 4, 61) & 15);
+    if (y == 5 || y == 40 || y == 21 || x == 24) return 86;
+    if (y == 6 || y == 41 || y == 22 || x == 25) return 164;
+    if (x == 22 && y % 5 == 0) return 65;
+    return 134 + noise / 2 - (y > 24 ? streak : 0);
+}
+
+/* Blue quadrants: pantiles, boards and props, road surface and concrete slabs. */
 static int surface(int x, int y, int channel, int grain)
 {
     const int noise = (grain - 128) / 2;
@@ -59,10 +98,7 @@ static int surface(int x, int y, int channel, int grain)
         const int ridge = u % 8 < 4 ? 18 : -14;
         return (v % 8 < 2 ? 77 : v % 8 < 4 ? 152 : 132) + ridge + noise;
     }
-    if (y < 128) {
-        const int tone = (int)(hash2(u / 8, 3, 8) & 31) - 15;
-        return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
-    }
+    if (y < 128) return industrial(u, v, noise);
     if (x < 128) {
         /* Mirror along the road at each segment end to meet without seams. */
         const int side = u < 64 ? u : 127 - u;

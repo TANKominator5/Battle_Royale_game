@@ -19,6 +19,10 @@ $srcArgs = if ($Design) { @('--design', (Join-Path $RepoRoot $Design)) } else { 
 $tag0 = if ($Design) { 'design' } else { $Seed }
 $out = Get-ToolOutput $exe ($srcArgs + @('--full', '--out', $map, '--props-out', $props,
                              '--preview-out', (Join-Path $RepoRoot "previews\seed_$tag0.bmp")))
+if (($LASTEXITCODE -ne 0) -or !($out -match '^MAP .* crc32=[0-9A-F]{8}') -or !($out -match '^PROPS .* crc32=[0-9A-F]{8}')) {
+    $out | Out-Host
+    throw 'Bake failed or missing asset checksums; map lock not updated.'
+}
 $out | Where-Object { $_ -match '^(MAP|PROPS) ' } | Out-Host
 $cl = (Get-Content (Join-Path $RepoRoot 'build\baker\cl_version.txt') -First 1).Trim()
 $lines = @("# Survive Royale map lock (PLAN.md 6.5). Do not edit by hand: scripts\lock_map.ps1 writes it.",

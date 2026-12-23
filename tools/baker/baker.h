@@ -51,7 +51,11 @@ typedef struct Bridge { double x0, z0, x1, z1, y, half_w; int foot, pier; } Brid
 #define MAX_DECOS       4096
 enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3, DECO_STAIR = 4, DECO_HIDDEN = 5, DECO_BEAM = 6 };   /* hidden: collider only;
                                                      * BEAM: a box along the 3D segment (x0,y0,z0)-(x1,y1,z1), half width r0, half height r1 */
+/* Host-only surface tags. The baked vertex carries the atlas coordinates. */
+enum { FINISH_NONE, FINISH_CARGO, FINISH_CRATE, FINISH_TRACK, FINISH_TANK,
+       FINISH_WOOD, FINISH_CONCRETE, FINISH_GLASS, FINISH_GRILLE, FINISH_RAIL, FINISH_WHEEL };
 typedef struct Deco {
+    uint8_t finish;
     double   x0, z0, x1, z1, y0, y1;  /* BOX / WEDGE: AABB; OBOX: segment (x0,z0)-(x1,z1); CYL: centre in x0,z0 */
     double   rgb[3];                /* albedo 0..255 */
     uint8_t  flags;                 /* collider flags (0 = no collider) */

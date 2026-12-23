@@ -945,7 +945,8 @@ enum { PLAIN, PLASTER, BRICK, BOARDS, PANELS, TILES };
 static int panel_uv(double u, double v, int right, int upper)
 {
     int x = 2 + 64 * right + (int)(clampd(u, 0, 1) * 60 + 0.5);
-    int y = 2 + 64 * upper + (int)(clampd(v, 0, 1) * 60 + 0.5);
+    /* Boards occupy the top 32 rows; the rest of that quadrant holds props. */
+    int y = 2 + 64 * upper + (int)(clampd(v, 0, 1) * (right && !upper ? 12 : 60) + 0.5);
     return MAP_SURFACE_UV(x, y);
 }
 

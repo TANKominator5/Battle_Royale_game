@@ -933,3 +933,19 @@ GPU peaks exceeded 8 ms at both resolutions; native averages also exceeded it. N
 Map audit: 30,752 views, max 16,546 / 28 with corrected player estimate (156 to 1,780). Area max 3,576 / 608. Only chunk metadata, world vertices, indices and report changed in map.bin. Player self-test passed, vault sweep 97.5%. Final bake includes the complete audit verdict. Release VERIFY passed; APK 17,466,538 B, map 10,119,984 B, cold start 381 ms, map load 124.7 ms, 0 GL init errors.
 
 [Forest before](shots/G2_forest_before.png) / [after](shots/G2_forest.png), [rock before](shots/G2_stone_before.png) / [after](shots/G2_stone.png), [lane before](shots/G2_lane_before.png) / [after](shots/G2_lane.png), [junction before](shots/G2_road_before.png) / [after](shots/G2_road.png).
+
+## G3 — industrial props, vehicles and bridges (2026-12-23)
+
+Lava A3, vsync on. SurfaceFlinger FPS over 126 gaps, triangle and draw maxima from the last five-second profile window at each stop. All default-resolution samples had 126 single-refresh gaps. The native sample had 123 singles and three doubles. Short checks only; GPU peaks exceeded the 8 ms target.
+
+| View | Resolution | Tris / draws | FPS | Fence mean / peak ms |
+|---|---|---:|---:|---:|
+| Quarry 806 604 45 | 720×405 | 11,810 / 38 | 57.45 | 6.01 / 10.77 |
+| Cargo 795 854 55 | 720×405 | 12,054 / 36 | 57.42 | 5.94 / 15.23 |
+| Footbridge 522 484 0 | 720×405 | 14,004 / 35 | 57.45 | 7.66 / 11.11 |
+| Crossroads 280 520 180, 20 bots requested | 720×405 | 19,356 / 50 | 57.47 | 7.29 / 17.12 |
+| Crossroads 303 499 70, 19 bots requested | 854×480 | 19,242 / 47 | 56.09 | off |
+
+PSS 10,316 KiB; terrain VB + IB 9,420,072 B (+52,680 B), RGB565 detail texture 174,762 B unchanged. The first deck split exceeded the near area limit by 24 tris. Splitting only the walking surface reduced the maximum to 3,598 near / 608 far. Audit 30,752 views, 16,546 tris / 28 draws. Only map sections 2, 3, 4 and 15 changed against G2. Vault sweep 97.5%. Lock script now checks for both output checksums before writing. Verified release installed: APK 17,519,786 B, map 10,172,672 B, cold start 1,224 ms, map load 120.7 ms, zero GL init errors.
+
+[G2 left, G3 right](shots/G3_compare.jpg) · [Crane](shots/G3_dock.png) · [Truck](shots/G3_truck.png) · [Silos](shots/G3_farm.png) · [Crates](shots/G3_yard.png)

@@ -464,10 +464,41 @@ static uint32_t oquad(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, c
     return 2;
 }
 
+/* Apply the material to the four vertices just emitted by oquad. Each
+ * rectangle is inset from its neighbours to allow bilinear filtering. */
+static void prop_face(Bytes *vb, int finish, int face, int crosswise)
+{
+    if (!finish) return;
+    int x = 66, y = 18, w = 36, h = 28, strength = 220, turn = 0;
+    double lower = 0.72, upper = 1.10;
+    switch (finish) {
+    case FINISH_CARGO:
+        if (!face) { y = 2; w = 60; h = 12; turn = !crosswise; strength = 155; }
+        break;
+    case FINISH_CRATE: x = 106; w = h = 20; break;
+    case FINISH_TRACK: y = 50; h = 12; lower = 0.91; upper = 1.38; break;
+    case FINISH_TANK: x = 106; y = 42; w = h = 20; break;
+    case FINISH_WOOD: y = 2; w = 60; h = 12; turn = !face; strength = 160; break;
+    case FINISH_CONCRETE: y = 66; w = h = 60; strength = 155; break;
+    case FINISH_GLASS: strength = 0; lower = 0.54; upper = 1.75; break;
+    case FINISH_GRILLE: y = 2; w = 60; h = 12; strength = 255; turn = 1; break;
+    case FINISH_RAIL: x = 106; y = 42; w = h = 20; strength = 185; break;
+    }
+    for (int i = 0; i < 4; ++i) {
+        uint8_t *v = vb->p + vb->size - (4 - i) * MAP_VERTEX_STRIDE;
+        const int u = x + ((i & (turn ? 2 : 1)) ? w : 0);
+        const int t = y + ((i & (turn ? 1 : 2)) ? h : 0);
+        le_wr16(v + 6, (uint16_t)MAP_SURFACE_UV(u, t));
+        v[11] = (uint8_t)strength;
+        if (face >= 2)
+            for (int c = 8; c <= 10; ++c) v[c] = c8(v[c] * (i < 2 ? lower : upper));
+    }
+}
+
 /* Oriented box along A->B (half width hw, y0..y1): the faces in mask
  * (1 top, 2 bottom, 4 left, 8 right, 16 ends), shaded by facing. */
 static uint32_t obox(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, double ax, double az, double bx, double bz,
-                     double hw, double y0, double y1, const double alb[3], const float *light, int mask, double *ymin, double *ymax)
+                     double hw, double y0, double y1, const double alb[3], const float *light, int mask, int finish, double *ymin, double *ymax)
 {
     double tx = bx - ax, tz = bz - az;
     const double l = sqrt(tx * tx + tz * tz);
@@ -496,11 +527,13 @@ static uint32_t obox(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, do
         }
         const double nrm[5][3] = { { 0, 1, 0 }, { 0, -1, 0 }, { -tz, 0, tx }, { tz, 0, -tx }, { -tx, 0, -tz } };
         tris += oquad(vb, ib, v0, ox, oz, P, nrm[f], rgb, ymin, ymax);
+        prop_face(vb, finish, f, l < 2 * hw);
         if (f == 4) {                                   /* the B end too */
             const int e[4][2] = { { 3, 0 }, { 2, 0 }, { 3, 1 }, { 2, 1 } };
             for (int q = 0; q < 4; ++q) { P[q][0] = cxs[e[q][0]]; P[q][1] = e[q][1] ? y1 : y0; P[q][2] = czs[e[q][0]]; }
             const double nb[3] = { tx, 0, tz };
             tris += oquad(vb, ib, v0, ox, oz, P, nb, rgb, ymin, ymax);
+            prop_face(vb, finish, f, l < 2 * hw);
         }
     }
     return tris;
@@ -527,23 +560,32 @@ uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *i
         tx /= l; tz /= l;
         const double ext = b->foot ? 0.5 : 2.0;              /* a little past the banks */
         const double ax = b->x0 - tx * ext, az = b->z0 - tz * ext, bx = b->x1 + tx * ext, bz = b->z1 + tz * ext;
-        tris += obox(vb, ib, v0, ox, oz, ax, az, bx, bz, b->half_w, top - thick, top, deck_c, light, 1 | 2 | 4 | 8 | 16, ymin, ymax);
+        const int material = b->foot ? FINISH_WOOD : FINISH_CONCRETE;
+        const int spans = b->foot && !lod ? 6 : 1;
+        if (spans > 1)
+            tris += obox(vb, ib, v0, ox, oz, ax, az, bx, bz, b->half_w, top - thick, top, deck_c, light, 30, material, ymin, ymax);
+        for (int j = 0; j < spans; ++j) {
+            const double a = (double)j / spans, c = (double)(j + 1) / spans;
+            tris += obox(vb, ib, v0, ox, oz, ax + a*(bx-ax), az + a*(bz-az), ax + c*(bx-ax), az + c*(bz-az),
+                         b->half_w, top - thick, top, deck_c, light, spans == 1 ? 31 : 1, material, ymin, ymax);
+        }
         /* Rails along both edges (LOD0: posts + bar; LOD1: one slab each side). */
         const double px = -tz, pz = tx, rh = b->foot ? 0.95 : 1.0, rt = b->foot ? 0.08 : 0.15;
         for (int side = -1; side <= 1; side += 2) {
             const double off = side * (b->half_w - rt);
             const double rax = ax + px * off, raz = az + pz * off, rbx = bx + px * off, rbz = bz + pz * off;
             if (lod == 0 && b->foot) {
-                tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt, top + rh - 0.08, top + rh, wood, light, 1 | 4 | 8, ymin, ymax);
+                tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt, top + rh - 0.08, top + rh, wood, light, 1 | 4 | 8, FINISH_WOOD, ymin, ymax);
+                tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt * 0.55, top + 0.40, top + 0.48, wood, light, 13, FINISH_WOOD, ymin, ymax);
                 const int posts = (int)((l + 2.0 * ext) / 2.0) + 1;
                 for (int k = 0; k <= posts; ++k) {
                     const double f = (double)k / posts, qx = rax + (rbx - rax) * f, qz = raz + (rbz - raz) * f;
                     tris += obox(vb, ib, v0, ox, oz, qx - tx * 0.05, qz - tz * 0.05, qx + tx * 0.05, qz + tz * 0.05,
-                                 rt, top, top + rh, wood, light, 4 | 8 | 16, ymin, ymax);
+                                 rt, top, top + rh, wood, light, 4 | 8 | 16, FINISH_NONE, ymin, ymax);
                 }
             } else {
                 tris += obox(vb, ib, v0, ox, oz, rax, raz, rbx, rbz, rt, top, top + rh, b->foot ? wood : rail_c, light,
-                             1 | 4 | 8 | 16, ymin, ymax);
+                             1 | 4 | 8 | 16, b->foot ? FINISH_WOOD : FINISH_RAIL, ymin, ymax);
             }
         }
         /* Piers down to the bed: one per ~12 m of span. */
@@ -554,7 +596,7 @@ uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *i
             if (bed >= top - thick) continue;
             const double pw = b->foot ? 0.12 : 0.5;
             tris += obox(vb, ib, v0, ox, oz, qx - tx * pw, qz - tz * pw, qx + tx * pw, qz + tz * pw, b->half_w * (b->foot ? 1.0 : 0.8),
-                         bed, top - thick, b->foot ? wood : concrete, light, 4 | 8 | 16, ymin, ymax);
+                         bed, top - thick, b->foot ? wood : concrete, light, 4 | 8 | 16, material, ymin, ymax);
         }
     }
     return tris;
@@ -562,7 +604,7 @@ uint32_t bridges_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *i
 
 /* Vertical frustum (r0 at y0, r1 at y1; n sides) with a top cap when r1 > 0, shaded by facing like obox. */
 static uint32_t ocyl(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, double cx, double cz, double r0, double r1,
-                     int n, int cap, double y0, double y1, const double alb[3], const float *light, double *ymin, double *ymax)
+                     int n, int cap, double y0, double y1, const double alb[3], const float *light, int finish, double *ymin, double *ymax)
 {
     uint32_t tris = 0;
     const double slope = (r0 - r1) / (y1 - y0 > 1e-6 ? y1 - y0 : 1e-6);
@@ -577,6 +619,7 @@ static uint32_t ocyl(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, do
         const double P[4][3] = { { cx + r0 * cos(a0), y0, cz + r0 * sin(a0) }, { cx + r0 * cos(a1), y0, cz + r0 * sin(a1) },
                                  { cx + r1 * cos(a0), y1, cz + r1 * sin(a0) }, { cx + r1 * cos(a1), y1, cz + r1 * sin(a1) } };
         tris += oquad(vb, ib, v0, ox, oz, P, nrm, rgb, ymin, ymax);
+        prop_face(vb, finish, 2, 0);
     }
     if (cap && r1 > 0.05) {                             /* top cap as a fan of quads (pairs of rim points + centre) */
         double rgb[3];
@@ -681,6 +724,49 @@ static uint32_t ostair(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, 
     return tris;
 }
 
+/* Octagonal tyre, recessed steel hub. The chassis hides the inner cap. */
+static uint32_t wheel(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d,
+                      const float *light, double *ymin, double *ymax)
+{
+    const double dx = d->x1 - d->x0, dz = d->z1 - d->z0, len = sqrt(dx*dx + dz*dz);
+    const double axis[3] = { dx/len, 0, dz/len };
+    double rim[8][3], hub[8][3], tyre[3], metal[3];
+    for (int c = 0; c < 3; ++c) {
+        tyre[c] = d->rgb[c] * light[c] * 0.76;
+        metal[c] = 113 * light[c];
+    }
+    for (int i = 0; i < 8; ++i) {
+        const double a = (i + 0.5) * 0.7853981633974483;
+        const double radial[3] = { axis[2]*cos(a), sin(a), -axis[0]*cos(a) };
+        const double centre[3] = { d->x1, d->y1, d->z1 };
+        for (int c = 0; c < 3; ++c) {
+            rim[i][c] = centre[c] + radial[c]*d->r0;
+            hub[i][c] = centre[c] + radial[c]*d->r1 - axis[c]*0.04;
+        }
+    }
+    uint32_t tris = 0;
+    for (int i = 0; i < 8; ++i) {
+        const int j = (i + 1) % 8;
+        double p[4][3], normal[3];
+        const double centre[3] = { d->x1, d->y1, d->z1 };
+        for (int c = 0; c < 3; ++c) {
+            p[0][c] = rim[i][c]; p[1][c] = rim[j][c];
+            p[2][c] = rim[i][c] - len*axis[c]; p[3][c] = rim[j][c] - len*axis[c];
+            normal[c] = rim[i][c] + rim[j][c] - 2*centre[c];
+        }
+        tris += oquad(vb, ib, v0, ox, oz, p, normal, tyre, ymin, ymax);
+        memcpy(p[2], hub[i], sizeof p[2]); memcpy(p[3], hub[j], sizeof p[3]);
+        tris += oquad(vb, ib, v0, ox, oz, p, axis, tyre, ymin, ymax);
+    }
+    for (int i = 1; i <= 5; i += 2) {
+        double p[4][3];
+        memcpy(p[0], hub[0], sizeof p[0]); memcpy(p[1], hub[i], sizeof p[1]);
+        memcpy(p[2], hub[i+2], sizeof p[2]); memcpy(p[3], hub[i+1], sizeof p[3]);
+        tris += oquad(vb, ib, v0, ox, oz, p, axis, metal, ymin, ymax);
+    }
+    return tris;
+}
+
 /* Beam: a box along a 3D segment (tilted excavator booms, rams). */
 static uint32_t obeam(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d, const float *light,
                       double *ymin, double *ymax)
@@ -740,7 +826,7 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         case DECO_CYL: {
             int n = (d->nseg & 0x7F) ? (d->nseg & 0x7F) : 8;    /* bit 7: no top cap (a lower segment of a stack) */
             if (lod == 1 && n > 6) n = 6;
-            tris += ocyl(vb, ib, v0, ox, oz, d->x0, d->z0, d->r0, d->r1, n, !(d->nseg & 0x80), d->y0, d->y1, d->rgb, lt, ymin, ymax);
+            tris += ocyl(vb, ib, v0, ox, oz, d->x0, d->z0, d->r0, d->r1, n, !(d->nseg & 0x80), d->y0, d->y1, d->rgb, lt, d->finish, ymin, ymax);
             break;
         }
         case DECO_WEDGE:
@@ -752,13 +838,14 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         case DECO_HIDDEN:
             break;
         case DECO_BEAM:
-            tris += obeam(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            if (d->finish == FINISH_WHEEL) tris += wheel(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
+            else tris += obeam(vb, ib, v0, ox, oz, d, lt, ymin, ymax);
             break;
         case DECO_OBOX:
-            tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);
+            tris += obox(vb, ib, v0, ox, oz, d->x0, d->z0, d->x1, d->z1, d->r0, d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, d->finish, ymin, ymax);
             break;
         default:
-            tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, ymin, ymax);
+            tris += obox(vb, ib, v0, ox, oz, d->x0, mz, d->x1, mz, 0.5 * (d->z1 - d->z0), d->y0, d->y1, d->rgb, lt, 1 | 4 | 8 | 16, d->finish, ymin, ymax);
             break;
         }
     }

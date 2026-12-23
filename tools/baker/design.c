@@ -421,6 +421,11 @@ static Deco *lbeam(Map *m, double cx, double cz, double rot, double lx0, double 
     return d;
 }
 
+static void finish(Deco *d, uint8_t material)
+{
+    if (d) d->finish = material;
+}
+
 /* Deterministic hash in 0..1 for procedural props (ruins). */
 static double hash01(double x, double z, int k)
 {
@@ -756,8 +761,15 @@ static void landmarks(Map *m)
             ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
             const double b = hi + 0.3, top = b + H;
             cyl(m, x, z, r + 0.5, r + 0.5, lo - 0.3, b, RGB_(0x9A9890), FLOOR_, 0, 12);
-            cyl(m, x, z, r, r, b, top, RGB_(0xDCDAD2), SOLID_, 0, 12 | 0x80);
-            cyl(m, x, z, r + 0.05, r + 0.05, b + H * 0.48, b + H * 0.56, RGB_(0x9AA0A4), 0, 1, 12 | 0x80);
+            finish(cyl(m, x, z, r, r, b, top, RGB_(0xDCDAD2), SOLID_, 0, 12 | 0x80), FINISH_TANK);
+            cyl(m, x, z, r + 0.05, r + 0.05, b + H * 0.48, b + H * 0.56, RGB_(0xB85032), 0, 1, 12 | 0x80);
+            /* External service pipe, two elbows and a valve housing. */
+            deco(m, x - 0.12, z + r + 0.14, x + 0.12, z + r + 0.38, b + 0.6, top - 0.45, RGB_(0x505861), 0, 1);
+            for (int j = 0; j < 2; ++j) {
+                const double y = j ? top - 0.45 : b + 0.6;
+                deco(m, x - 0.12, z + r - 0.1, x + 0.12, z + r + 0.38, y - 0.12, y + 0.12, RGB_(0x505861), 0, 1);
+            }
+            deco(m, x - 0.22, z + r + 0.10, x + 0.22, z + r + 0.5, b + 1.0, b + 1.38, RGB_(0xBE502E), 0, 1);
             cyl(m, x, z, r + 0.1, r * 0.22, top, top + r * 0.25, RGB_(0xC8C8C2), 0, 0, 12);
             deco(m, x + r, z - 0.3, x + r + 0.12, z + 0.3, b, top + 0.2, RGB_(0x46484A), 0, 1);
             deco(m, x - r - 1.6, z - 0.25, x - r + 0.2, z + 0.25, b + 0.3, b + 0.8, RGB_(0x6E7276), MAP_COLL_MOVE | MAP_COLL_SHOT, 1);
@@ -769,7 +781,7 @@ static void landmarks(Map *m)
             ground_span(m, x - r, z - r, x + r, z + r, &lo, &hi);
             const double b = hi + 0.2, top = b + H;
             cyl(m, x, z, r + 0.3, r + 0.3, lo - 0.3, b, RGB_(0x9A9890), FLOOR_, 0, 10);
-            cyl(m, x, z, r, r, b, top, RGB_(0xB8BAB2), SOLID_, 0, 10 | 0x80);
+            finish(cyl(m, x, z, r, r, b, top, RGB_(0xB8BAB2), SOLID_, 0, 10 | 0x80), FINISH_TANK);
             cyl(m, x, z, r + 0.04, r + 0.04, b + H * 0.3, b + H * 0.33, RGB_(0x8E9088), 0, 1, 10 | 0x80);
             cyl(m, x, z, r + 0.04, r + 0.04, b + H * 0.66, b + H * 0.69, RGB_(0x8E9088), 0, 1, 10 | 0x80);
             cyl(m, x, z, r + 0.15, 0.35, top, top + r * 0.65, RGB_(0xA8AAA4), 0, 0, 10);
@@ -845,8 +857,8 @@ static void landmarks(Map *m)
             const unsigned yel = 0xE0B028, yel_d = 0xB08A20, trk = 0x2E3030, steel = 0xC8CCD0;
             for (int sd = -1; sd <= 1; sd += 2) {                      /* tracks with sloped ends */
                 const double lz = sd * 1.25;
-                lbox(m, x, z, a, -2.05, lz - 0.36, 2.05, lz + 0.36, g - 0.1, g + 0.45, RGB_(trk), SOLID_, 0);   /* long lower run */
-                lbox(m, x, z, a, -1.65, lz - 0.36, 1.65, lz + 0.36, g + 0.45, g + 0.85, RGB_(trk), SOLID_, 0);  /* shorter top */
+                finish(lbox(m, x, z, a, -2.05, lz - 0.36, 2.05, lz + 0.36, g - 0.1, g + 0.45, RGB_(0x494C4C), SOLID_, 0), FINISH_TRACK);
+                finish(lbox(m, x, z, a, -1.65, lz - 0.36, 1.65, lz + 0.36, g + 0.45, g + 0.85, RGB_(trk), SOLID_, 0), FINISH_TRACK);
                 lbeam(m, x, z, a, 1.52, g + 0.72, lz, 1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);       /* bevels */
                 lbeam(m, x, z, a, -1.52, g + 0.72, lz, -1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);
                 lbox(m, x, z, a, -1.62, lz - 0.37, 1.62, lz + 0.37, g + 0.82, g + 0.87, RGB_(0x46484A), 0, 1);   /* track plates */
@@ -860,8 +872,14 @@ static void landmarks(Map *m)
             lbox(m, x, z, a, -2.00, -1.22, -1.45, 1.22, g + 1.10, g + 1.95, RGB_(yel_d), SOLID_, 0);    /* counterweight */
             lbeam(m, x, z, a, -2.00, g + 1.95, 0.0, -1.30, g + 2.12, 0.0, 1.22, 0.06, RGB_(yel_d), 1); /* its bevelled top */
             lbox(m, x, z, a, 0.10, -1.30, 1.22, -0.12, g + 2.05, g + 3.30, RGB_(yel), SOLID_, 0);       /* cab */
-            lbox(m, x, z, a, 1.20, -1.24, 1.26, -0.18, g + 2.30, g + 3.18, RGB_(0x2C3A48), 0, 1);       /* windscreen */
-            lbox(m, x, z, a, 0.18, -1.33, 1.14, -1.27, g + 2.40, g + 3.18, RGB_(0x2C3A48), 0, 1);       /* side window */
+            finish(lbox(m, x, z, a, 1.20, -1.24, 1.26, -0.18, g + 2.30, g + 3.18, RGB_(0x48677C), 0, 1), FINISH_GLASS);
+            finish(lbox(m, x, z, a, 0.06, -1.22, 0.11, -0.20, g + 2.40, g + 3.18, RGB_(0x48677C), 0, 1), FINISH_GLASS);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                const double wz = -0.71 + sd * 0.59;
+                finish(lbox(m, x, z, a, 0.18, wz - 0.03, 1.14, wz + 0.03, g + 2.40, g + 3.18, RGB_(0x48677C), 0, 1), FINISH_GLASS);
+                const double vz = sd * 1.31;
+                finish(lbox(m, x, z, a, -1.3, vz - 0.025, -0.34, vz + 0.025, g + 1.32, g + 1.88, RGB_(0x403A30), 0, 1), FINISH_GRILLE);
+            }
             lbox(m, x, z, a, 0.05, -1.35, 1.27, -0.07, g + 3.30, g + 3.38, RGB_(yel_d), 0, 1);          /* roof lip */
             cyl(m, x + (-1.0) * cos(a * 0.0174532925) - 0.75 * sin(a * 0.0174532925),
                 z + (-1.0) * sin(a * 0.0174532925) + 0.75 * cos(a * 0.0174532925), 0.07, 0.06, g + 2.05, g + 2.75,
@@ -883,8 +901,20 @@ static void landmarks(Map *m)
             const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
             lbox(m, x, z, a, -3.2, -1.15, 3.3, 1.15, g, g + 1.0, RGB_(0x2A2C2C), SOLID_, 0);
             lbox(m, x, z, a, 2.0, -1.15, 3.3, 1.15, g + 1.0, g + 2.8, v[3], v[4], v[5], SOLID_, 0);
-            lbox(m, x, z, a, 3.0, -1.0, 3.32, 1.0, g + 1.9, g + 2.6, RGB_(0x303A44), 0, 1);
-            lbox(m, x, z, a, -3.2, -1.15, 1.8, 1.15, g + 1.0, g + 2.7, v[3] * 0.85, v[4] * 0.85, v[5] * 0.85, SOLID_, 0);
+            finish(lbox(m, x, z, a, 3.0, -1.0, 3.34, 1.0, g + 1.9, g + 2.6, RGB_(0x496579), 0, 1), FINISH_GLASS);
+            finish(lbox(m, x, z, a, -3.2, -1.15, 1.8, 1.15, g + 1.0, g + 2.7, v[3] * 0.85, v[4] * 0.85, v[5] * 0.85, SOLID_, 0), FINISH_CARGO);
+            finish(lbox(m, x, z, a, 3.28, -0.6, 3.35, 0.6, g + 1.1, g + 1.76, RGB_(0x383A3C), 0, 1), FINISH_GRILLE);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                double wz = sd * 1.16;
+                /* Axle runs from the chassis out to the visible hub. */
+                for (int i = 0; i < 3; ++i) {
+                    const double wx = i == 2 ? 2.58 : -2.48 + i * 1.32;
+                    finish(lbeam(m, x, z, a, wx, g + 0.52, sd * 1.12, wx, g + 0.52, sd * 1.33,
+                                 0.58, 0.26, RGB_(0x222426), 1), FINISH_WHEEL);
+                }
+                finish(lbox(m, x, z, a, 2.13, wz - 0.03, 3.12, wz + 0.03, g + 1.9, g + 2.6, RGB_(0x496579), 0, 1), FINISH_GLASS);
+                lbox(m, x, z, a, 3.28, sd * 0.87 - 0.14, 3.37, sd * 0.87 + 0.14, g + 1.30, g + 1.53, RGB_(0xEEE2B4), 0, 1);
+            }
             break;
         }
         case PF_CRANE: {                     /* X Z ROT: dock gantry crane, boom out along local +x */
@@ -900,6 +930,16 @@ static void landmarks(Map *m)
             lbox(m, x, z, a, -3.0, -1.8, 1.2, 1.8, g + 13.8, g + 16.0, RGB_(0xE8E4D8), 0, 0);
             lbox(m, x, z, a, -6.5, -1.4, -4.5, 1.4, g + 11.6, g + 13.8, RGB_(0x5A5C5E), 0, 1);
             lbox(m, x, z, a, 11.9, -0.08, 12.1, 0.08, g + 6.0, g + 12.8, RGB_(0x2E3032), 0, 1);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                for (int end = -1; end <= 1; end += 2)
+                    lbeam(m, x, z, a, end * 3.5, g + 8.5, sd * 3, end * 0.5, g + 12.1, sd * 3, 0.14, 0.16, RGB_(c), 1);
+                finish(lbox(m, x, z, a, -2.7, sd * 1.8 - 0.04, 0.9, sd * 1.8 + 0.04, g + 14.5, g + 15.77, RGB_(0x40566A), 0, 1), FINISH_GLASS);
+                lbeam(m, x, z, a, 0, g + 12.4, sd * 3, 0, g + 12.4, 0, 0.38, 0.33, RGB_(c), 0);
+            }
+            lbox(m, x, z, a, 11.3, -0.85, 12.7, 0.85, g + 12.2, g + 12.8, RGB_(0x424648), 0, 1);
+            lbox(m, x, z, a, 11.5, -0.3, 12.5, 0.3, g + 5.5, g + 6.25, RGB_(0xE5A430), 0, 1);
+            lbeam(m, x, z, a, 12, g + 5.5, 0, 12.32, g + 4.95, 0, 0.09, 0.09, RGB_(0x35383A), 1);
+            lbeam(m, x, z, a, 12.32, g + 4.95, 0, 12.68, g + 5.27, 0, 0.09, 0.09, RGB_(0x35383A), 1);
             break;
         }
         case PF_CONTAINER: {                 /* X Z ROT R G B [STACK] */
@@ -907,7 +947,13 @@ static void landmarks(Map *m)
             const int n = D.pre[k].n > 6 ? (int)v[6] : 1;
             for (int q = 0; q < n && q < 3; ++q) {
                 const double f = q == 1 ? 0.82 : (q == 2 ? 1.1 : 1.0);
-                lbox(m, x, z, a, -3.05, -1.22, 3.05, 1.22, g - 0.05 + q * 2.6, g + 2.55 + q * 2.6, v[3] * f, v[4] * f, v[5] * f, SOLID_, 0);
+                const double y = g - 0.05 + q * 2.6;
+                finish(lbox(m, x, z, a, -3.05, -1.22, 3.05, 1.22, y, g + 2.55 + q * 2.6, v[3] * f, v[4] * f, v[5] * f, SOLID_, 0), FINISH_CARGO);
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    const double rod = sd * 0.54;
+                    lbox(m, x, z, a, -3.12, rod - 0.035, -3.04, rod + 0.035, y + 0.14, y + 2.46, RGB_(0xBDC0B9), 0, 1);
+                    lbox(m, x, z, a, -3.15, rod - 0.18, -3.08, rod + 0.18, y + 0.93, y + 1.02, RGB_(0x414649), 0, 1);
+                }
             }
             break;
         }
@@ -916,7 +962,7 @@ static void landmarks(Map *m)
             const double x = v[0], z = v[1], g = h_bilinear(m, x, z);
             for (int q = 0; q < (int)v[2] && q < 6; ++q) {
                 const double px = x + off[q][0], pz = z + off[q][1], y = g - 0.05 + off[q][2] * 1.2;
-                deco(m, px - 0.6, pz - 0.6, px + 0.6, pz + 0.6, y, y + 1.2, 0x9A - q * 4, 0x74 - q * 3, 0x48, SOLID_, 1);
+                finish(deco(m, px - 0.6, pz - 0.6, px + 0.6, pz + 0.6, y, y + 1.2, 0x9A - q * 4, 0x74 - q * 3, 0x48, SOLID_, 1), FINISH_CRATE);
             }
             break;
         }
@@ -931,7 +977,7 @@ static void landmarks(Map *m)
             const double x = v[0], z = v[1];
             for (int q = 0; q < (int)v[2] && q < 9; ++q) {
                 const double px = x + (q % 3) * 0.66, pz = z + (q / 3) * 0.66, g = h_bilinear(m, px, pz);
-                cyl(m, px, pz, 0.3, 0.3, g - 0.05, g + 0.9, RGB_(col[q % 3]), MAP_COLL_MOVE | MAP_COLL_SHOT, 1, 6);
+                finish(cyl(m, px, pz, 0.3, 0.3, g - 0.05, g + 0.9, RGB_(col[q % 3]), MAP_COLL_MOVE | MAP_COLL_SHOT, 1, 6), FINISH_TANK);
             }
             break;
         }
