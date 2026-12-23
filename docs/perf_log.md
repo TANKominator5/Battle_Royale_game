@@ -1003,3 +1003,9 @@ Lava A3, 720×405, swap 1, 126 singles per sample. Military Base (152,744 north,
 Map 10,434,160 B. Only the mesh, chunk and stats sections changed. The existing track patch in props.bin carries the new shoe pattern. Collision, navigation inputs, loot and landing data unchanged. Audit 17,167 triangles / 28 draws over 30,752 views; air peak 16,364. Area maxima 3,598 / 672. Vault sweep 97.5%.
 
 [Bucket fix](shots/Quarry_bucket.png). Lava A3 at 720×405: 57.44 FPS facing the cab (126 single refreshes). Three Quarry views including nearby bots peaked at 17,867 triangles / 46 draws. GPU window means 6.49–7.60 ms, maximum 17.82 ms above the 8 ms target. Verified lock and installed release 17,781,930 B; startup 540 ms, map 123.4 ms, zero GL init errors. Startup PSS 9,662 KiB; world VB + IB 9,680,430 B plus atlas 174,762 B.
+
+## 2026-12-23 - Jump animation (0.0.44-jump)
+
+[Filmstrip](shots/Jump_strip.png) (top: standing, bottom: running; PC render of the game's own animation code). Replaces one fixed air pose and a landing crouch that snapped on in one frame. Jump height, speed and air time unchanged. Lowest sole on the flat test spot -0.4 cm standing, -1.2 cm running (from the run cycle). Player selftest 0 failures, vault sweep 97.5%.
+
+Lava A3, 720x405, swap 1, 6 dummies (one hopping): 57.42 FPS, 126 single refreshes, 17,015 triangles / 44 draws maximum, actors 0.40 / 0.70 ms mean / max. Release 17,781,930 B, start 398 ms, zero GL init errors. The running jump was not captured on the phone.

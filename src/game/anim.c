@@ -40,6 +40,29 @@ static const GaitKey k_run[4] = {
 #define CH_PULL_FA_ROLL   35.0f
 #define CH_PULL_FA_PITCH  72.0f
 
+/* Jump keys over AnimState.jump_u. Lead = the knee that drives up, trail = the leg that pushed
+ * off; arms are the empty-handed ones (the lead side's arm swings back), gun = both arms lift
+ * the rifle by this much. The last running key is the run cycle's contact pose, so the lead
+ * foot lands straight into the next stride. */
+typedef struct JumpKey {
+    float u, thL, shL, thT, shT, chest, uaL, faL, uaT, faT, roll, gun;
+} JumpKey;
+#define JUMP_KEYS 5
+static const JumpKey k_jump_stand[JUMP_KEYS] = {
+    { 0.00f,   4, -10,  -6,  -8,   2,   24, 50,  18, 50,  12,   8 },   /* push-off: legs long, arms swing up */
+    { 0.20f,  26, -48,  14, -38,  -4,   30, 66,  22, 66,  18,  12 },   /* knees follow */
+    { 0.50f,  46, -82,  32, -70, -12,   14, 62,   6, 62,  26,   5 },   /* top: tucked */
+    { 0.80f,  26, -40,  16, -34,  -8,    4, 44,  -2, 44,  30,   8 },   /* legs reach down, arms out for balance */
+    { 1.00f,  16, -28,  10, -22,  -8,    6, 36,   2, 36,  26,  10 },   /* touchdown on soft knees */
+};
+static const JumpKey k_jump_run[JUMP_KEYS] = {
+    { 0.00f,  48, -70, -28, -10,  -8,  -35, 80,  45, 85,   8,   6 },   /* lead knee up, trail leg pushes back */
+    { 0.20f,  62, -82, -30, -28,  -9,  -32, 75,  48, 80,  14,  10 },
+    { 0.50f,  56, -58, -24, -52, -10,  -24, 65,  38, 70,  22,   5 },   /* top: long split */
+    { 0.80f,  42, -26, -18, -58,  -9,  -24, 68,  32, 72,  20,   6 },   /* lead leg reaches */
+    { 1.00f,  36, -18, -20, -58, -10,  -30, 78,  36, 84,  12,   4 },   /* contact, as in k_run[0] */
+};
+
 static void descent_root(const AnimState *s, float m[12]);
 
 static GaitKey mirror(const GaitKey *k)
@@ -140,6 +163,32 @@ void anim_init(AnimState *s, float yaw_deg)
     s->on_ground = 1;
 }
 
+/* Jump and fall: the pose is keyed on the vertical speed, so it fits the arc whatever its
+ * length; walking off an edge starts past the top (legs already reaching down). */
+static void jump_step(AnimState *s, const AnimInput *in, float dt)
+{
+    const float m = s->dir > 0.0f ? clamp01((s->speed - 1.5f) / 2.5f) : 0.0f;
+    if (!in->on_ground) {
+        if (s->on_ground) {
+            s->jumped = in->vy > 1.0f;
+            s->jump_m = m;
+            s->lead_r = s->phase > 0.15f && s->phase < 0.65f;   /* the knee already coming forward */
+            s->land = 0.0f;
+        }
+        s->jump_m = approach(s->jump_m, m, 3.0f, dt);
+        s->fall_v = in->vy;
+        const float u = clamp01(0.5f - 0.5f * in->vy / PLAYER_JUMP_V);
+        s->jump_u = s->jumped ? u : lerpf(0.7f, 1.0f, clamp01(2.0f * u - 1.0f));
+    } else if (!s->on_ground && s->fall_v < -ANIM_LAND_MIN_MPS) {
+        s->land = 1.0f;
+        s->land_k = clampf(ANIM_LAND_FLEX * -s->fall_v / PLAYER_JUMP_V, 0.0f, 1.1f) * (1.0f - 0.5f * s->jump_m);
+        if (s->jump_m > 0.3f) s->phase = s->lead_r ? 0.5f : 0.0f;   /* the run goes on from the lead foot */
+    }
+    s->on_ground = in->on_ground;
+    s->air = approach(s->air, in->on_ground ? 0.0f : 1.0f, in->on_ground || s->jumped ? 10.0f : 5.0f, dt);
+    s->land = approach(s->land, 0.0f, 1.0f / ANIM_LAND_S, dt);
+}
+
 void anim_step(AnimState *s, const AnimInput *in, float dt)
 {
     s->t += dt;
@@ -175,10 +224,7 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
         s->phase -= floorf(s->phase);
     }
 
-    if (in->on_ground && !s->on_ground && s->air > 0.3f) s->land = 1.0f;
-    s->on_ground = in->on_ground;
-    s->air = approach(s->air, in->on_ground ? 0.0f : 1.0f, in->on_ground ? 12.0f : 6.0f, dt);
-    s->land = approach(s->land, 0.0f, 4.0f, dt);
+    jump_step(s, in, dt);
     s->crouch = approach(s->crouch, in->crouch ? 1.0f : 0.0f, 6.0f, dt);
     s->aim = approach(s->aim, in->aim ? 1.0f : 0.0f, 8.0f, dt);
     s->ff = approach(s->ff, in->freefall ? 1.0f : 0.0f, 3.0f, dt);
@@ -189,7 +235,7 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     s->hl = approach(s->hl, in->heal ? 1.0f : 0.0f, 6.0f, dt);
     if (s->hl <= 0.0f) s->heal_kind = ANIM_HEAL_NONE;
     /* Window vault (after M31): the pose follows the climb; landing on the far side flexes the knees. */
-    if (in->vault <= 0.0f && s->vw > 0.99f && s->vu > 0.99f && in->on_ground) s->land = 0.6f;
+    if (in->vault <= 0.0f && s->vw > 0.99f && s->vu > 0.99f && in->on_ground) { s->land = 0.75f; s->land_k = 0.4f; }
     if (in->vault > 0.0f) { s->vu = in->vault; s->vh[0] = in->vault_hand[0]; s->vh[1] = in->vault_hand[1]; }
     s->vw = approach(s->vw, in->vault > 0.0f ? 1.0f : 0.0f, in->vault > 0.0f ? 16.0f : 6.0f, dt);
     s->swap = in->swap;                          /* user after milestone 3: keyed directly on the action's progress */
@@ -418,11 +464,78 @@ static void melee_pose(const AnimState *s, float (*r)[3])
     }
 }
 
+/* Smooth curve through the keys (no stop at each one). */
+static JumpKey jump_key(const JumpKey k[JUMP_KEYS], float u)
+{
+    int i = 0;
+    while (i < JUMP_KEYS - 2 && u > k[i + 1].u) ++i;
+    const JumpKey *a = &k[i], *b = &k[i + 1], *p = i > 0 ? a - 1 : a, *n = i < JUMP_KEYS - 2 ? b + 1 : b;
+    const float h = b->u - a->u, t = clamp01((u - a->u) / h), t2 = t * t, t3 = t2 * t;
+    const float h0 = 2.0f * t3 - 3.0f * t2 + 1.0f, h1 = 1.0f - h0;
+    const float m0 = (t3 - 2.0f * t2 + t) * h / (b->u - p->u), m1 = (t3 - t2) * h / (n->u - a->u);
+    JumpKey r;
+    const float *pa = &a->u, *pb = &b->u, *pp = &p->u, *pn = &n->u;
+    float *pr = &r.u;
+    for (int j = 0; j < (int)(sizeof(JumpKey) / sizeof(float)); ++j)
+        pr[j] = h0 * pa[j] + h1 * pb[j] + m0 * (pb[j] - pp[j]) + m1 * (pn[j] - pa[j]);
+    return r;
+}
+
+/* Hip-to-sole height of a leg, metres (thigh and knee angles in degrees). */
+static float leg_reach(float th, float sh)
+{
+    return ANIM_SK_THIGH_M * cosf(th * DEG) + ANIM_SK_SHIN_M * cosf((th + sh) * DEG);
+}
+
+static void jump_pose(const AnimState *s, float a, int armed, float (*r)[3], AnimPose *o)
+{
+    const JumpKey st = jump_key(k_jump_stand, s->jump_u), ru = jump_key(k_jump_run, s->jump_u);
+    JumpKey k;
+    const float *ps = &st.u, *pr = &ru.u;
+    float *pk = &k.u;
+    for (int j = 0; j < (int)(sizeof(JumpKey) / sizeof(float)); ++j) pk[j] = lerpf(ps[j], pr[j], s->jump_m);
+    const int R = s->lead_r;
+    const int thL = R ? ACT_THIGH_R : ACT_THIGH_L, thT = R ? ACT_THIGH_L : ACT_THIGH_R;
+    const int shL = R ? ACT_SHIN_R : ACT_SHIN_L, shT = R ? ACT_SHIN_L : ACT_SHIN_R;
+    r[thL][1] = lerpf(r[thL][1], k.thL, a); r[shL][1] = lerpf(r[shL][1], k.shL, a);
+    r[thT][1] = lerpf(r[thT][1], k.thT, a); r[shT][1] = lerpf(r[shT][1], k.shT, a);
+    r[ACT_CHEST][1] = lerpf(r[ACT_CHEST][1], k.chest, a);
+    if (armed) {                                          /* both hands stay on the rifle */
+        r[ACT_UARM_L][1] += k.gun * a;
+        r[ACT_UARM_R][1] += k.gun * a;
+    } else {
+        const int uL = R ? ACT_UARM_R : ACT_UARM_L, uT = R ? ACT_UARM_L : ACT_UARM_R;
+        const int fL = R ? ACT_FARM_R : ACT_FARM_L, fT = R ? ACT_FARM_L : ACT_FARM_R;
+        r[uL][1] = lerpf(r[uL][1], k.uaL, a); r[fL][1] = lerpf(r[fL][1], k.faL, a);
+        r[uT][1] = lerpf(r[uT][1], k.uaT, a); r[fT][1] = lerpf(r[fT][1], k.faT, a);
+        r[ACT_UARM_L][2] = lerpf(r[ACT_UARM_L][2], -k.roll, a);
+        r[ACT_UARM_R][2] = lerpf(r[ACT_UARM_R][2], k.roll, a);
+    }
+    /* Coming down, the lower foot meets the feet point: it touches the ground on the landing step. */
+    const float eL = leg_reach(k.thL, k.shL), eT = leg_reach(k.thT, k.shT);
+    o->root_y += ((eL > eT ? eL : eT) - ANIM_SK_HIP_Y) * smooth01((s->jump_u - 0.6f) / 0.4f) * a;
+}
+
+/* Landing: the knees give and push back up, the feet stay on the ground. */
+static void land_pose(const AnimState *s, int armed, float (*r)[3], AnimPose *o)
+{
+    const float x = 1.0f - s->land;
+    const float k = s->land_k * (x < 0.25f ? smooth01(x / 0.25f) : 1.0f - smooth01((x - 0.25f) / 0.75f)) * (1.0f - 0.6f * s->crouch);
+    const float th = 46.0f * k, sh = -88.0f * k;
+    r[ACT_THIGH_L][1] += th; r[ACT_THIGH_R][1] += th;
+    r[ACT_SHIN_L][1] += sh; r[ACT_SHIN_R][1] += sh;
+    r[ACT_CHEST][1] -= 18.0f * k;
+    r[ACT_UARM_L][1] -= (armed ? 8.0f : 16.0f) * k;      /* the arms sink with the weight */
+    r[ACT_UARM_R][1] -= (armed ? 8.0f : 16.0f) * k;
+    o->root_y += leg_reach(th, sh) - ANIM_SK_HIP_Y;
+}
+
 void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, AnimPose *o)
 {
+    const float air = smooth01(s->air);
     memset(o, 0, sizeof *o);
     float (*r)[3] = o->rot;                      /* [part][0 yaw, 1 pitch, 2 roll] */
-    const float amp = clamp01(s->speed / 1.0f) * (1.0f - s->air);
+    const float amp = clamp01(s->speed / 1.0f) * (1.0f - air);
     const float breath = sinf(s->t * 6.2831853f / 3.6f);
 
     /* Gait (walk/run blend), scaled in by speed. */
@@ -468,21 +581,8 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
         r[ACT_CHEST][1] -= 14.0f * c;
         o->root_y -= 0.40f * c;
     }
-    /* In the air: one knee up, legs tucked. */
-    if (s->air > 0.0f) {
-        const float a = s->air;
-        r[ACT_THIGH_L][1] = lerpf(r[ACT_THIGH_L][1], 34.0f, a); r[ACT_SHIN_L][1] = lerpf(r[ACT_SHIN_L][1], -52.0f, a);
-        r[ACT_THIGH_R][1] = lerpf(r[ACT_THIGH_R][1], 6.0f, a);  r[ACT_SHIN_R][1] = lerpf(r[ACT_SHIN_R][1], -24.0f, a);
-        r[ACT_UARM_L][2] -= 10.0f * a;
-    }
-    /* Landing: absorb with the knees. */
-    if (s->land > 0.0f) {
-        const float l = s->land * s->land;
-        r[ACT_THIGH_L][1] += 26.0f * l; r[ACT_THIGH_R][1] += 26.0f * l;
-        r[ACT_SHIN_L][1] -= 48.0f * l; r[ACT_SHIN_R][1] -= 48.0f * l;
-        r[ACT_CHEST][1] -= 8.0f * l;
-        o->root_y -= 0.10f * l;
-    }
+    if (air > 0.0f) jump_pose(s, air, armed, r, o);
+    if (s->land > 0.0f) land_pose(s, armed, r, o);
     /* Aim: rifle to the shoulder, arms and head follow the camera pitch. */
     if (armed && s->aim > 0.0f) {
         const float a = s->aim, pitch = aim_pitch * 0.85f;

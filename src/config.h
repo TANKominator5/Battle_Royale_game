@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.43-quarry"
+#define GAME_VERSION  "0.0.44-jump"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -169,6 +169,9 @@
 #define ANIM_WALK_CYCLE_M        1.5f   /* metres per gait cycle (two steps): stride matches speed */
 #define ANIM_RUN_CYCLE_M         2.6f
 #define ANIM_CROUCH_CYCLE_M      1.1f
+#define ANIM_LAND_S              0.38f  /* landing: knees give, then push back up */
+#define ANIM_LAND_FLEX           0.75f  /* knee bend after a normal standing jump (1 = 88 deg) */
+#define ANIM_LAND_MIN_MPS        2.0f   /* slower touchdowns (kerbs, stairs) do not bend the knees */
 #define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
 #define ANIM_HIP_TWIST           0.30f  /* share of the strafe turn taken by the pelvis; the thighs turn for the rest (user: the waist split) */
 #define ANIM_TORSO_FOLLOW        0.20f  /* share of the strafe turn the upper body follows (user); the head keeps looking ahead */

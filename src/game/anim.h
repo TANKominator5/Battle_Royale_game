@@ -20,7 +20,13 @@ typedef struct AnimState {
     float   speed;          /* smoothed ground speed, m/s */
     float   t;              /* time, s (breathing) */
     float   air;            /* 0..1 in-air weight */
-    float   land;           /* 0..1 landing recovery weight */
+    float   land;           /* landing recovery: 1 at touchdown .. 0 done */
+    float   land_k;         /* how deep the knees give (from the impact speed) */
+    float   jump_u;         /* place in the jump: 0 push-off, 0.5 top, 1 touchdown (linear in time) */
+    float   jump_m;         /* 0 standing jump .. 1 running jump */
+    float   fall_v;         /* last vertical speed in the air, m/s */
+    uint8_t jumped;         /* left the ground by jumping, not by walking off an edge */
+    uint8_t lead_r;         /* running jump: the right knee leads */
     float   crouch;         /* 0..1 */
     float   aim;            /* 0..1 */
     float   body_yaw;       /* facing, degrees (0 = -Z) */
@@ -50,6 +56,7 @@ typedef struct AnimState {
 
 typedef struct AnimInput {
     float   vx, vz;         /* ground velocity, m/s */
+    float   vy;             /* vertical velocity in the air, m/s (+ = up) */
     float   view_yaw;       /* camera yaw, degrees */
     uint8_t on_ground;
     uint8_t crouch;

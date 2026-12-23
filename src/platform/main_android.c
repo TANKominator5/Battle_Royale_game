@@ -816,6 +816,7 @@ static void dummies_step(App *a, float dt)
         memset(&in, 0, sizeof in);
         in.vx = (a->dum_pos[i][0] - a->dum_prev[i][0]) / dt;
         in.vz = (a->dum_pos[i][2] - a->dum_prev[i][2]) / dt;
+        in.vy = a->dum_vy[i];
         in.on_ground = a->dum_pos[i][1] <= world_height(&a->world, a->dum_pos[i][0], a->dum_pos[i][2]) + 0.001f;
         in.crouch = i == 3;
         in.aim = i == 4;
@@ -2469,6 +2470,7 @@ static void app_frame(App *a)
             memset(&ain, 0, sizeof ain);
             ain.vx = (pl->x - pl->px) / sdt;
             ain.vz = (pl->z - pl->pz) / sdt;
+            ain.vy = pl->vy;
             ain.view_yaw = a->game.yaw_deg;
             ain.on_ground = pl->on_ground;
             ain.aim = (uint8_t)(a->inv.active != INV_NO_SLOT && (a->wctl.scoped || controls_held(&a->controls, BTN_FIRE)));

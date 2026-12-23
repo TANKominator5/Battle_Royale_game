@@ -881,6 +881,7 @@ void bots_step(Bots *bs, GameState *g, const World *w, float match_t, float dt, 
         memset(&ai, 0, sizeof ai);
         ai.vx = (b->p.x - b->p.px) / dt;
         ai.vz = (b->p.z - b->p.pz) / dt;
+        ai.vy = b->p.vy;
         ai.on_ground = b->p.on_ground;
         ai.view_yaw = b->yaw;
         ai.aim = (uint8_t)(b->state == BS_ATTACK);

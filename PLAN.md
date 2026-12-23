@@ -727,3 +727,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | East gate | **implemented** | Curved asphalt connection to the southern ring. Both roads stop at the entrances. | Audit 16,797 / 28. A3 57.42 FPS playing, 56.88 with full map. GPU peaks above target. |
 | Trucks | **implemented** | Four raised truck frames, six separate tyres each, three axles and open collision gaps. | Audit 17,167 / 28; A3 Military Base 19,206 / 50 at 57.43 FPS. GPU peaks above target. |
 | Quarry | **implemented** | Both excavators have wraparound steel tracks, dished wheels, rollers, hydraulic linkages and an open bucket. | Area maxima 3,598 / 672; bake audit 17,167 / 28. See docs/perf_log.md. |
+| Jump | **implemented** | Separate standing and running jumps keyed on vertical speed; planted landing on bending knees; a running jump lands into the next stride. | A3 57.42 FPS with 6 dummies; see docs/perf_log.md. |
