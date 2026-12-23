@@ -973,3 +973,11 @@ Default samples 126 single refreshes, native without timing 124 singles / two do
 Map 10,292,832 B; world VB + IB 9,540,642 B, atlas 174,762 B. Dev PSS 9,481 KiB. [Map comparison](shots/Roads_compare.png), [Crossroads](shots/Roads_cross.png), [Southport](shots/Roads_port.png), [Westvale](shots/Roads_town.png).
 
 Lava A3 Crossroads (280,520 facing south, botsnear 20), 720×405: 18,847 triangles / 48 draws. Both SurfaceFlinger samples 57.42 FPS, 126 single refreshes each. GPU 7.07–7.08 ms mean, 10.13 ms peak exceeds 8 ms. Spot checks only. Verified lock and installed release: 17,642,666 B APK, cold start 522 ms, map load 127 ms, zero GL init errors.
+
+## 2026-12-23 — Military Base (0.0.40-base)
+
+West road ends at (92,772), flush with the six-metre entrance. The full map and minimap use the wall colliders (34 pieces merged into six runs), replacing the 160 m square with the 140 × 116 m perimeter. Ring centreline distance from the southwest and southeast corners rose from 2.79 / 2.70 m to 7.17 / 9.37 m. Road half-width 3 m.
+
+Map 10,291,616 B. All 21 paths connected, 3,760 road triangles at each LOD, zero inverted triangles or sampled terrain intrusions. Audit 16,885 triangles / 28 draws, areas 3,598 / 672. Both gates, zero unreachable sites or doors. House, door and landing X/Z unchanged. One outdoor loot point moved 3.4 m near the Southport approach, one fewer rock. Vault sweep 97.5%.
+
+[Phone comparison](shots/Base_compare.png). A3 at (152,744) facing north, botsnear 20, 720×405 swap 1: SurfaceFlinger 57.45 FPS (126 singles), 18,912 triangles / 50 draws. GPU 7.27 ms mean, 10.07 ms peak over the 8 ms target. PSS 9,888 KiB, world VB + IB 9,539,502 B plus 174,762 B atlas. Verified and installed release, 17,638,570 B, cold start 558 ms, map load 132.7 ms, zero GL init errors.

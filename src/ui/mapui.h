@@ -29,7 +29,9 @@ typedef struct MapUi {
     float seg[MAPUI_MAX_SEGS][4];          /* road runs: x0, z0, x1, z1 (metres) */
     int   nhouse;
     float house[MAP_MAX_HOUSES][4];        /* footprints: x0, z0, x1, z1 */
-    int   comp;                            /* the compound wall square */
+    int   nwall, gate_seg;
+    float wall[96][4];                     /* perimeter runs, separated at gates */
+    int   comp;                            /* fallback label */
     float comp_x, comp_z, comp_r;
     int   ntown;
     float town[MAP_MAX_SITES][3];          /* x, z, r */

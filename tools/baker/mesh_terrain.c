@@ -181,6 +181,7 @@ static uint32_t road_node(const Map *m, int ri, int k, Bytes *vb, Bytes *ib, uin
     const double x = r->x[k], z = r->z[k];
     const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
     if (!r->junction[k]) {
+        if (r->gate_end && k == r->n-1) return 0;
         /* Actual destinations get a semicircular end instead of a cut edge. */
         double px,pz;
         road_perp(r,k,&px,&pz);

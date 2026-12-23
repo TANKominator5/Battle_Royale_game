@@ -73,6 +73,36 @@ void mapui_build(MapUi *m, const World *w)
         float *o = m->house[m->nhouse++];
         o[0] = h->x - hw; o[1] = h->z - hd; o[2] = h->x + hw; o[3] = h->z + hd;
     }
+    /* The site radius includes the surrounding ground. Trace the collision
+     * perimeter instead, merging adjacent pieces but leaving the gates open. */
+    m->gate_seg = -1;
+    for (uint32_t i = 0; i < w->ncolliders; ++i) {
+        const Collider *c = &w->colliders[i];
+        if (!(c->flags & MAP_COLL_PERIMETER)) continue;
+        if (m->nwall) {
+            float *last = m->wall[m->nwall-1];
+            if (last[0] == c->x0 && last[2] == c->x1 && last[3] == c->z0) {
+                last[3] = c->z1;
+                continue;
+            }
+            if (last[1] == c->z0 && last[3] == c->z1 && last[2] == c->x0) {
+                last[2] = c->x1;
+                continue;
+            }
+        }
+        if (m->nwall >= (int)(sizeof m->wall / sizeof m->wall[0])) break;
+        float *s = m->wall[m->nwall++];
+        s[0] = c->x0; s[1] = c->z0; s[2] = c->x1; s[3] = c->z1;
+    }
+    for (int i = 1; i < m->nwall; ++i) {
+        const float *a = m->wall[i-1], *d = m->wall[i];
+        if (a[0] != d[0] || a[2] != d[2]) continue;
+        for (int j = 0; j < m->nseg; ++j) {
+            const float *s = m->seg[j];
+            if (s[2] >= a[0] && s[2] <= a[2] && s[3] > a[3] && s[3] < d[1])
+                m->gate_seg = j;
+        }
+    }
     for (int i = 0; i < w->nsites; ++i) {
         const MapSite *s = &w->sites[i];
         if (s->type == (int)MAP_SITE_COMPOUND) { m->comp = 1; m->comp_x = s->x; m->comp_z = s->z; m->comp_r = s->r; }
@@ -83,13 +113,14 @@ void mapui_build(MapUi *m, const World *w)
 
 /* ---- drawing helpers (reference units -> pixels) ------------------------------ */
 
-static void line(Batch *b, const Px *p, float x0, float y0, float x1, float y1, float wd, uint32_t c)
+static void line(Batch *b, const Px *p, float x0, float y0, float x1, float y1, float wd, uint32_t c, int gate)
 {
     const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
     if (l < 1e-3f) return;
     const float nx = -dy / l * wd * 0.5f, ny = dx / l * wd * 0.5f;
     if (c == COL_ROAD) { /* half-width end caps cover the wedge between successive runs */
-        x0 -= ny; y0 += nx; x1 += ny; y1 -= nx;
+        x0 -= ny; y0 += nx;
+        if (!gate) { x1 += ny; y1 -= nx; }
     }
     const float xs[4] = { (x0 + nx) * p->kx, (x1 + nx) * p->kx, (x0 - nx) * p->kx, (x1 - nx) * p->kx };
     const float ys[4] = { (y0 + ny) * p->ky, (y1 + ny) * p->ky, (y0 - ny) * p->ky, (y1 - ny) * p->ky };
@@ -194,15 +225,14 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         float x0 = v->ox + g[0] * v->k, y0 = v->oy + g[1] * v->k, x1 = v->ox + g[2] * v->k, y1 = v->oy + g[3] * v->k;
         View in = *v;                                      /* inset by half the width: the ends stay inside */
         in.x0 += road_w * 0.5f; in.y0 += road_w * 0.5f; in.x1 -= road_w * 0.5f; in.y1 -= road_w * 0.5f;
-        if (clip(&in, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, road_w, COL_ROAD);
+        if (clip(&in, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, road_w, COL_ROAD, i == m->gate_seg);
     }
-    if (m->comp) {                                         /* compound walls */
-        const float x0 = v->ox + (m->comp_x - m->comp_r) * v->k, y0 = v->oy + (m->comp_z - m->comp_r) * v->k;
-        const float d = 2.0f * m->comp_r * v->k, t = 1.6f;
-        rect_in(b, p, v, x0, y0, d, t, COL_WALL);
-        rect_in(b, p, v, x0, y0 + d - t, d, t, COL_WALL);
-        rect_in(b, p, v, x0, y0, t, d, COL_WALL);
-        rect_in(b, p, v, x0 + d - t, y0, t, d, COL_WALL);
+    for (int i = 0; i < m->nwall; ++i) {
+        const float *wall = m->wall[i];
+        const float x = v->ox + wall[0]*v->k, y = v->oy + wall[1]*v->k;
+        const float w = (wall[2]-wall[0])*v->k, h = (wall[3]-wall[1])*v->k, t = 1.6f;
+        if (w > h) rect_in(b,p,v,x,y+(h-t)*0.5f,w,t,COL_WALL);
+        else rect_in(b,p,v,x+(w-t)*0.5f,y,t,h,COL_WALL);
     }
     for (int i = 0; i < m->nhouse; ++i) {
         const float *h = m->house[i];
@@ -216,7 +246,10 @@ static void draw_world(Batch *b, const Px *p, const MapUi *m, const View *v, flo
         for (int i = 0; i < b->nnames; ++i) {
             const float hw = batch_hud_text_width(b, 8.0f * p->ky, b->name[i]) / p->kx * 0.5f + 2.0f;
             float x = v->ox + b->name_xz[i][0] * v->k;
-            const float y = v->oy + b->name_xz[i][1] * v->k - 4.5f;
+            float y = v->oy + b->name_xz[i][1] * v->k - 4.5f;
+            /* Put the base name above its north wall so both gates stay visible. */
+            if (m->nwall && b->name_xz[i][0] == m->comp_x && b->name_xz[i][1] == m->comp_z)
+                y = v->oy + m->wall[0][1] * v->k - 12.0f;
             if (x - hw < v->x0) x = v->x0 + hw;                /* keep the label inside the map frame */
             if (x + hw > v->x1) x = v->x1 - hw;
             text_centre(b, p, x + 0.8f, y + 0.8f, 8.0f, 0x101010C8u, b->name[i]);
@@ -231,7 +264,7 @@ static void draw_marks(Batch *b, const Px *p, const View *v, const MapMarks *k, 
 {
     if (k->flight) {
         float x0 = v->ox + k->fx0 * v->k, y0 = v->oy + k->fz0 * v->k, x1 = v->ox + k->fx1 * v->k, y1 = v->oy + k->fz1 * v->k;
-        if (clip(v, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, 1.6f, COL_FLIGHT);
+        if (clip(v, &x0, &y0, &x1, &y1)) line(b, p, x0, y0, x1, y1, 1.6f, COL_FLIGHT, 0);
         const float hx = v->ox + k->hx * v->k, hy = v->oy + k->hz * v->k;
         if (hx > v->x0 + 5.0f && hx < v->x1 - 5.0f && hy > v->y0 + 5.0f && hy < v->y1 - 5.0f)
             batch_shape(b, SHAPE_DISC, hx * p->kx, hy * p->ky, 5.0f * p->kx, 0x141410E0u);

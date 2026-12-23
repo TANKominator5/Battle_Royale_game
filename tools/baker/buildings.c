@@ -600,7 +600,14 @@ static void compound_walls(Map *m, const Site *st)
     double CX, CZ, HX, HZ;
     comp_rect(m, st, &CX, &CZ, &HX, &HZ);
     for (int r = 0; r < m->nroads; ++r) {
-        const Road *rd = &m->roads[r];
+        Road *rd = &m->roads[r];
+        const int end = rd->n - 1;
+        /* A driveway ending on the perimeter never crosses into the yard. */
+        if (m->design && end > 0 && rd->x[end] == CX-HX && rd->x[end-1] < CX-HX &&
+            fabs(rd->z[end]-CZ) < HZ-COMP_GATE_W && ngate[3] < 8) {
+            gate_u[3][ngate[3]++] = rd->z[end]-CZ;
+            rd->gate_end = 1;
+        }
         for (int k = 0; k + 1 < rd->n; ++k) {
             const double ax = rd->x[k] - CX, az = rd->z[k] - CZ, bx = rd->x[k + 1] - CX, bz = rd->z[k + 1] - CZ;
             const int ain = fabs(ax) < HX && fabs(az) < HZ, bin = fabs(bx) < HX && fabs(bz) < HZ;
@@ -1478,7 +1485,7 @@ void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors)
         le_wr16(e + MCL_MAXX, (uint16_t)cq(w[2])); le_wr16(e + MCL_MAXY, (uint16_t)cq(m->wall_y + COMP_WALL_H));
         le_wr16(e + MCL_MAXZ, (uint16_t)cq(w[3]));
         e[MCL_TYPE] = MAP_COLL_BOX;
-        e[MCL_FLAGS] = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA;
+        e[MCL_FLAGS] = MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_CAMERA | MAP_COLL_PERIMETER;
         le_wr16(e + MCL_OWNER, MAP_COLL_OWNER_NONE);
     }
     for (int hi = 0; hi < m->nhouses; ++hi) {

@@ -42,6 +42,7 @@ typedef struct Road {
     double   length_m, grade_max;  /* grade measured on the carved heightmap */
     uint8_t  bridge[MAX_ROAD_PTS]; /* design maps: 1 = point on a bridge deck over water */
     uint8_t  junction[MAX_ROAD_PTS]; /* shared sample, set before the carve */
+    int      gate_end;               /* last section meets the compound threshold */
 } Road;
 
 /* Design maps: bridge spans (road bridges are found over water; foot bridges are listed). */

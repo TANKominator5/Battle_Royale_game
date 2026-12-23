@@ -180,6 +180,7 @@ enum MapSectionId {
 #define MAP_COLL_CAMERA       4u   /* pushes the third-person camera in (walls; not thin trunks) */
 #define MAP_COLL_DOOR         8u   /* door blocker: active only while its door is closed (owner = door) */
 #define MAP_COLL_FLOOR        16u  /* walkable top (upper floors, stair steps) */
+#define MAP_COLL_PERIMETER    32u  /* compound wall segment for both map views */
 #define MAP_COLL_OWNER_NONE   0xFFFFu
 
 /* ---- Houses (M13) -------------------------------------------------------------
