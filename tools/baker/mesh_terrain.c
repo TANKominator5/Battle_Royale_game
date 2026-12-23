@@ -690,7 +690,7 @@ static void prop_face(Bytes *vb, int finish, int face, int crosswise)
         if (!face) { y = 2; w = 60; h = 12; turn = !crosswise; strength = 155; }
         break;
     case FINISH_CRATE: x = 106; w = h = 20; break;
-    case FINISH_TRACK: y = 50; h = 12; lower = 0.91; upper = 1.38; break;
+    case FINISH_TRACK: y = 50; h = 12; strength = 250; lower = upper = 1.0; break;
     case FINISH_TANK: x = 106; y = 42; w = h = 20; break;
     case FINISH_WOOD: y = 2; w = 60; h = 12; turn = !face; strength = 160; break;
     case FINISH_CONCRETE: y = 66; w = 60; h = 20; strength = 155; break;
@@ -938,6 +938,199 @@ static uint32_t ostair(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, 
     return tris;
 }
 
+/* Crawler track. Local X follows the belt, Y is up, Z faces the viewer
+ * on the outside of either track. All of this is emitted at bake time. */
+typedef struct Crawler {
+    double x,y,z,tx,tz;
+    Bytes *vb,*ib;
+    uint32_t v0;
+    const float *light;
+    double *ymin,*ymax;
+} Crawler;
+
+static void crawler_face(const Crawler *t, const double p[4][3], double nx, double ny, double nz,
+                         unsigned colour, double shade, int finish)
+{
+    double w[4][3], rgb[3];
+    const double normal[3] = { nx*t->tx-nz*t->tz, ny, nx*t->tz+nz*t->tx };
+    for (int i=0;i<4;++i) {
+        w[i][0] = t->x+p[i][0]*t->tx-p[i][2]*t->tz;
+        w[i][1] = t->y+p[i][1];
+        w[i][2] = t->z+p[i][0]*t->tz+p[i][2]*t->tx;
+    }
+    for (int k=0;k<3;++k) rgb[k] = ((colour >> (16-8*k)) & 255)*t->light[k]*shade;
+    oquad(t->vb,t->ib,t->v0,0,0,w,normal,rgb,t->ymin,t->ymax);
+    prop_face(t->vb,finish,2,0);
+}
+
+/* Folded steel bucket. The profile runs from the cutting lip up the back
+ * to the hinge. Leave the mouth open and close the two side cheeks. */
+static void scoop(const Crawler *t, double w)
+{
+    /* The world pass draws both windings. Give the liner its own depth
+     * instead of shading identical triangles twice. The two profiles meet
+     * only via the four rim faces, including the cutting edge. */
+    static const double path[2][6][2] = {
+        {{-0.47,0.12},{0.18,0.15},{0.49,0.40},{0.50,0.96},{0.24,1.46},{-0.06,1.38}},
+        {{-0.43,0.24},{0.14,0.26},{0.38,0.45},{0.39,0.93},{0.18,1.33},{-0.10,1.26}}
+    };
+    double shell[2][2][6][3];
+    for (int layer=0;layer<2;++layer) {
+        const double width=layer ? w-0.085 : w;
+        const int sign=layer ? -1 : 1;
+        for (int s=0;s<2;++s)
+            for (int i=0;i<6;++i) {
+                shell[layer][s][i][0]=path[layer][i][0];
+                shell[layer][s][i][1]=path[layer][i][1];
+                shell[layer][s][i][2]=s ? width : -width;
+            }
+        for (int i=0;i<5;++i) {
+            double p[4][3];
+            const double nx=sign*(path[layer][i+1][1]-path[layer][i][1]);
+            const double ny=sign*(path[layer][i][0]-path[layer][i+1][0]);
+            for (int j=0;j<4;++j) memcpy(p[j],shell[layer][j&1][i+(j>>1)],sizeof p[j]);
+            crawler_face(t,p,nx,ny,0,layer ? 0x494743 : 0x656463,0.82+0.45*ny,0);
+        }
+        for (int s=0;s<2;++s)
+            for (int i=1;i<=3;i+=2) {
+                const int idx[4]={0,i,i+2,i+1};
+                double p[4][3];
+                for (int j=0;j<4;++j) memcpy(p[j],shell[layer][s][idx[j]],sizeof p[j]);
+                crawler_face(t,p,0,0,s ? sign : -sign,layer ? 0x35332E : 0x686766,0.82,0);
+            }
+    }
+    for (int s=0;s<2;++s) {
+        double cheek[4][3], lip[4][3];
+        for (int j=0;j<4;++j) {
+            memcpy(cheek[j],shell[j>>1][s][(j&1)*5],sizeof cheek[j]);
+            memcpy(lip[j],shell[j>>1][j&1][s*5],sizeof lip[j]);
+        }
+        crawler_face(t,cheek,-1,0.33,0,0xB0A99C,0.94,0);
+        crawler_face(t,lip,-1,0.33,0,s ? 0x898274 : 0xB8B2A1,0.93,0);
+    }
+}
+
+/* Dished end wheels and the smaller lower rollers. Each ring steps out
+ * from the dark web, with a lighter upper bevel and a recessed centre. */
+static void crawler_roller(const Crawler *t, double x, double y, double z, double r, int big)
+{
+    const int n = big ? 10 : 8;
+    double circle[10][2], face[10][3];
+    for (int j=0;j<n;++j) {
+        const double a = (j+0.5)*6.283185307179586/n;
+        circle[j][0] = cos(a);
+        circle[j][1] = sin(a);
+    }
+    const double radii[] = {1.0,0.84,0.54,0.33};
+    const double depth[] = {0,0.085,0.055,0.105};
+    const unsigned paint[] = {0x585652,0xBE994F,0x594321};
+    const int rings = big ? 3 : 2;
+    for (int k=0;k<rings;++k)
+        for (int j=0;j<n;++j) {
+            double p[4][3];
+            for (int q=0;q<4;++q) {
+                const int a = (j+(q&1))%n, b = k+(q>>1);
+                const double radius = r*radii[b];
+                p[q][0] = x+radius*circle[a][0];
+                p[q][1] = y+radius*circle[a][1];
+                p[q][2] = z+depth[b];
+            }
+            const double light = 0.86+0.22*(circle[j][1]+circle[(j+1)%n][1]);
+            crawler_face(t,p,0,0,1,!big && k==1 ? 0xAC9B7C : paint[k],light,0);
+            if (k+1==rings) memcpy(face[j],p[2],sizeof face[j]);
+        }
+    for (int i=1;i<n-1;i+=2) {
+        double p[4][3];
+        const int idx[] = {0,i,i+2,i+1};
+        for (int j=0;j<4;++j) memcpy(p[j],face[idx[j]],sizeof p[j]);
+        crawler_face(t,p,0,0,1,big ? 0xD0AD67 : 0x443F39,0.91,0);
+    }
+}
+
+static uint32_t crawler(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d,
+                        const float *light, int lod, double *ymin, double *ymax)
+{
+    const double dx=d->x1-d->x0, dz=d->z1-d->z0, len=sqrt(dx*dx+dz*dz);
+    const Crawler t = { (d->x0+d->x1)*0.5-ox,d->y0,(d->z0+d->z1)*0.5-oz,
+                        dx/len,dz/len,vb,ib,v0,light,ymin,ymax };
+    const uint32_t start = ib->size;
+    const int run=lod ? 1 : 14, arc=lod ? 4 : 6;
+    const double half=len*0.5, r=d->r1, w=d->r0, inside=lod ? r : r-0.095;
+    if (d->finish == FINISH_BUCKET) {
+        scoop(&t,w);
+        return (ib->size-start)/6;
+    }
+    if (d->finish == FINISH_PIN) {
+        /* Turn the local frame so its outward axis follows the hinge. */
+        for (int s=-1;s<=1;s+=2) {
+            Crawler pin=t;
+            pin.tx=s*t.tz; pin.tz=-s*t.tx;
+            crawler_roller(&pin,0,0,half-0.095,w,0);
+        }
+        return (ib->size-start)/6;
+    }
+    /* Two straight runs and two semicircles. A shoe spans the entire width;
+     * its side edge bevels into the recessed roller housing. */
+    for (int side=-1;side<=1;side+=2) {
+        for (int i=0;i<run+arc;++i) {
+            double a[4][3], b[4][3], nx=0, ny=0;
+            for (int j=0;j<2;++j) {
+                const double angle = (i<run ? 0 : (i+j-run)*3.14159265358979/arc);
+                const double cx = side*half*(i<run ? 2.0*(i+j)/run-1 : 1);
+                const double u=side*sin(angle), v=side*cos(angle);
+                nx+=0.5*u; ny+=0.5*v;
+                for (int k=0;k<2;++k) {
+                    const int q=j*2+k;
+                    a[q][0]=cx+r*u; a[q][1]=r*v; a[q][2]=k ? w : -w;
+                    b[q][0]=cx+(k ? r : inside)*u; b[q][1]=(k ? r : inside)*v;
+                    b[q][2]=k ? w : w-0.105;
+                }
+            }
+            if (i>=run || side>0) /* underside lies on the pit floor */
+                crawler_face(&t,a,nx,ny,0,0x827D73,0.85+0.22*ny,lod ? 0 : FINISH_TRACK);
+            if (!lod) {
+                crawler_face(&t,b,0,0,1,0x989286,0.85+0.14*ny,FINISH_TRACK);
+                /* Raised transverse grousers catch light even when the
+                 * individual shoe texture has shrunk to a few pixels. */
+                if (ny > -0.95) {
+                    double cleat[4][3];
+                    for (int j=0;j<2;++j) {
+                        for (int q=0;q<4;++q) {
+                            const int k=q&1, peak=(q>>1)!=j;
+                            const double u=peak ? 0.326 : (j ? 0.49 : 0.18);
+                            cleat[q][0]=a[k][0]*(1-u)+a[k+2][0]*u+(peak ? nx*0.038 : 0);
+                            cleat[q][1]=a[k][1]*(1-u)+a[k+2][1]*u+(peak ? ny*0.038 : 0);
+                            cleat[q][2]=k ? w : -w;
+                        }
+                        crawler_face(&t,cleat,nx,ny,0,j ? 0x444446 : 0xBBB6AA,0.84+0.14*ny,0);
+                    }
+                }
+            }
+        }
+        /* Fill each side with strips, extending to the full outline on the inner face. */
+        const double radius = side<0 ? r : inside;
+        const double z = side<0 ? -w : (lod ? w : w-0.105);
+        for (int i=0;i<arc;++i) {
+            double p[4][3];
+            for (int q=0;q<4;++q) {
+                const double angle=(i+(q>>1))*3.14159265358979/arc;
+                p[q][0]=(q&1 ? 1 : -1)*(half+radius*sin(angle));
+                p[q][1]=radius*cos(angle); p[q][2]=z;
+            }
+            crawler_face(&t,p,0,0,side,0x282828,1.0,0);
+        }
+    }
+    if (!lod) {
+        const double web=w-0.105;
+        for (int i=-1;i<=1;i+=2) crawler_roller(&t,i*half,0,web,0.329,1);
+        for (int i=0;i<6;++i) crawler_roller(&t,(i-2.5)*0.427,-0.145,web,0.207,0);
+        const double rail[4][3] = {{-1.29,0.096,web+0.035},{1.29,0.096,web+0.035},
+                                   {-1.29,0.225,web+0.035},{1.29,0.225,web+0.035}};
+        crawler_face(&t,rail,0,0,1,0x8A7649,1,FINISH_RAIL);
+    }
+    return (ib->size-start)/6;
+}
+
 /* Closed octagonal tyres with steel rims and dark axle caps. */
 static uint32_t wheel(Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz, const Deco *d,
                       const float *light, double *ymin, double *ymax)
@@ -1043,7 +1236,7 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         double mx, mz;
         deco_centre(d, &mx, &mz);
         if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
-        if (lod == 1 && d->small) continue;
+        if (d->collision_only || (lod == 1 && d->small)) continue;
         int xi = (int)(mx / HM_STEP_M + 0.5), zi = (int)(mz / HM_STEP_M + 0.5);
         xi = xi < 0 ? 0 : (xi > HM_N - 1 ? HM_N - 1 : xi);
         zi = zi < 0 ? 0 : (zi > HM_N - 1 ? HM_N - 1 : zi);
@@ -1065,7 +1258,9 @@ uint32_t decos_emit(const Map *m, int cx, int cz, int lod, Bytes *vb, Bytes *ib,
         case DECO_HIDDEN:
             break;
         case DECO_BEAM:
-            if (d->finish == FINISH_WHEEL && lod) {
+            if (d->finish == FINISH_TRACK || d->finish == FINISH_BUCKET || d->finish == FINISH_PIN) {
+                tris += crawler(vb,ib,v0,ox,oz,d,lt,lod,ymin,ymax);
+            } else if (d->finish == FINISH_WHEEL && lod) {
                 /* Keep six independent silhouettes even at a distance. */
                 const double r = d->r0*cos(3.14159265358979/8);
                 tris += obox(vb,ib,v0,ox,oz,d->x0,d->z0,d->x1,d->z1,r*0.85,

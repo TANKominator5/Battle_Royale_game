@@ -48,11 +48,13 @@ static int industrial(int u, int v, int noise)
         return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
     }
     if (u < 80) {
-        if (v >= 96) { /* segmented tread and inset rollers */
-            const int dy = v - 112, dx = u % 12 - 6;
-            const int r = dx * dx + dy * dy;
-            if (r < 30) return r < 6 ? 221 : r < 16 ? 107 : 55;
-            return (u % 5 == 0 ? 62 : u % 5 == 1 ? 186 : 136) + noise;
+        if (v >= 96) { /* One steel shoe, across the belt: joint, cleat, bolt heads. */
+            const int t = v-96, dx = abs(u-40)-22, dy = t-21;
+            if (t < 7 || t >= 26) return 32 + noise/2;
+            if (t == 7 || t == 25) return 189 + noise;
+            if (t >= 10 && t <= 15) return (t < 13 ? 224 : 68) + noise;
+            if (dx*dx + dy*dy <= 12) return dy < 0 ? 197 : 57;
+            return 126 + noise + (int)(hash2(u/3,6,17)&15);
         }
         const int y = v - 32;
         if (u < 6 || u >= 74 || y < 6 || y >= 58) return 83 + noise;

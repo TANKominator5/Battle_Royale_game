@@ -726,3 +726,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | Military Base | **implemented** | West driveway ends at the entrance. Ring road clears both southern corners. Both maps trace the physical perimeter and gate openings. | 13.2% maximum grade, 3,598 / 672 per area, 16,885 triangles / 28 draws in the bake audit. |
 | East gate | **implemented** | Curved asphalt connection to the southern ring. Both roads stop at the entrances. | Audit 16,797 / 28. A3 57.42 FPS playing, 56.88 with full map. GPU peaks above target. |
 | Trucks | **implemented** | Four raised truck frames, six separate tyres each, three axles and open collision gaps. | Audit 17,167 / 28; A3 Military Base 19,206 / 50 at 57.43 FPS. GPU peaks above target. |
+| Quarry | **implemented** | Both excavators have wraparound steel tracks, dished wheels, rollers, hydraulic linkages and an open bucket. | Area maxima 3,598 / 672; bake audit 17,167 / 28. See docs/perf_log.md. |

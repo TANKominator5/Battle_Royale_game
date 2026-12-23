@@ -91,3 +91,4 @@
 | 2026-12-23 | Re-lock the Military Base approaches and perimeter for the requested west gate endpoint and map alignment. Keep both gates and all budgets. | user |
 | 2026-12-23 | Re-lock for the marked east gate road from Military Base to the southern ring. Preserve the existing loot positions and budget limits. | user |
 | 2026-12-23 | Re-lock for the requested removal of solid truck undersides. Match collision to the raised frame, wheels and axles. Preserve truck locations and existing budgets. | user |
+| 2026-12-23 | Re-lock for the requested Quarry machinery improvements. Update both tracked excavators and their tread texture under the graphics approval. Keep the existing collision and gameplay data. | user |

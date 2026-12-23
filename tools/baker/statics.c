@@ -232,6 +232,12 @@ void statics_contact(Map *m)
     for (int i = 0; i < m->ndecos; ++i) {
         const Deco *d = &m->decos[i];
         if (d->finish == FINISH_WHEEL) contact_disc(m,d->x0,d->z0,3.2,0.68);
+        if (d->finish == FINISH_TRACK) {
+            for (int j=0;j<=2;++j) {
+                const double t=j*0.5;
+                contact_disc(m,d->x0+(d->x1-d->x0)*t,d->z0+(d->z1-d->z0)*t,3.0,0.62);
+            }
+        }
     }
     for (int i = 0; i < m->ntrees; ++i) {
         const Tree *t = &m->trees[i];

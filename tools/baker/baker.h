@@ -56,13 +56,14 @@ enum { DECO_BOX = 0, DECO_OBOX = 1, DECO_CYL = 2, DECO_WEDGE = 3, DECO_STAIR = 4
 /* Host-only surface tags. The baked vertex carries the atlas coordinates. */
 enum { FINISH_NONE, FINISH_CARGO, FINISH_CRATE, FINISH_TRACK, FINISH_TANK,
        FINISH_WOOD, FINISH_CONCRETE, FINISH_GLASS, FINISH_GRILLE, FINISH_RAIL, FINISH_WHEEL,
-       FINISH_FRAME };
+       FINISH_FRAME, FINISH_BUCKET, FINISH_PIN };
 typedef struct Deco {
     uint8_t finish;
     double   x0, z0, x1, z1, y0, y1;  /* BOX / WEDGE: AABB; OBOX: segment (x0,z0)-(x1,z1); CYL: centre in x0,z0 */
     double   rgb[3];                /* albedo 0..255 */
     uint8_t  flags;                 /* collider flags (0 = no collider) */
     uint8_t  small;                 /* skipped in the far (LOD1) meshes */
+    uint8_t  collision_only;        /* keep original oriented bounds without emitting faces */
     uint8_t  shape;                 /* DECO_* */
     uint8_t  nseg;                  /* CYL: sides (0 = 8); WEDGE: high edge 0 -z, 1 +x, 2 +z, 3 -x; STAIR: steps */
     uint8_t  dir;                   /* STAIR: climbs towards 0 -z, 1 +x, 2 +z, 3 -x (y0 foot, y1 top tread) */

@@ -863,19 +863,19 @@ static void landmarks(Map *m)
         case PF_EXCAVATOR: {                 /* X Z ROT: tracked excavator, boom up, stick and bucket down (user: no more bricks) */
             const double x = v[0], z = v[1], a = v[2], g = h_bilinear(m, x, z);
             const unsigned yel = 0xE0B028, yel_d = 0xB08A20, trk = 0x2E3030, steel = 0xC8CCD0;
-            for (int sd = -1; sd <= 1; sd += 2) {                      /* tracks with sloped ends */
+            for (int sd = -1; sd <= 1; sd += 2) {
                 const double lz = sd * 1.25;
-                finish(lbox(m, x, z, a, -2.05, lz - 0.36, 2.05, lz + 0.36, g - 0.1, g + 0.45, RGB_(0x494C4C), SOLID_, 0), FINISH_TRACK);
-                finish(lbox(m, x, z, a, -1.65, lz - 0.36, 1.65, lz + 0.36, g + 0.45, g + 0.85, RGB_(trk), SOLID_, 0), FINISH_TRACK);
-                lbeam(m, x, z, a, 1.52, g + 0.72, lz, 1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);       /* bevels */
-                lbeam(m, x, z, a, -1.52, g + 0.72, lz, -1.98, g + 0.30, lz, 0.355, 0.16, RGB_(trk), 0);
-                lbox(m, x, z, a, -1.62, lz - 0.37, 1.62, lz + 0.37, g + 0.82, g + 0.87, RGB_(0x46484A), 0, 1);   /* track plates */
+                /* Retain the two original collision volumes. The visual beam runs
+                 * between the axle centres, with its left normal facing out. */
+                Deco *low = lbox(m,x,z,a,-2.05,lz-0.36,2.05,lz+0.36,g-0.1,g+0.45,RGB_(trk),SOLID_,0);
+                Deco *high = lbox(m,x,z,a,-1.65,lz-0.36,1.65,lz+0.36,g+0.45,g+0.85,RGB_(trk),SOLID_,0);
+                if (low && high) low->collision_only = high->collision_only = 1;
+                finish(lbeam(m,x,z,a,-1.62*sd,g+0.43,lz,1.62*sd,g+0.43,lz,0.36,0.43,
+                             RGB_(0x656362),0),FINISH_TRACK);
             }
-            {   /* slew ring between the tracks and the house */
-                const double c0 = cos(a * 3.14159265358979 / 180.0), s0 = sin(a * 3.14159265358979 / 180.0);
-                (void)c0; (void)s0;
-                cyl(m, x, z, 0.95, 0.95, g + 0.85, g + 1.05, RGB_(0x3A3C3C), 0, 1, 8);
-            }
+            /* Crossmember and rotating bearing support the upper structure. */
+            finish(lbox(m,x,z,a,-0.88,-1.03,0.88,1.03,g+0.55,g+0.86,RGB_(0x37393B),0,0),FINISH_FRAME);
+            cyl(m,x,z,0.85,0.85,g+0.86,g+1.05,RGB_(0x474A4B),0,0,10);
             lbox(m, x, z, a, -1.45, -1.30, 1.20, 1.30, g + 1.05, g + 2.05, RGB_(yel), SOLID_, 0);       /* house */
             lbox(m, x, z, a, -2.00, -1.22, -1.45, 1.22, g + 1.10, g + 1.95, RGB_(yel_d), SOLID_, 0);    /* counterweight */
             lbeam(m, x, z, a, -2.00, g + 1.95, 0.0, -1.30, g + 2.12, 0.0, 1.22, 0.06, RGB_(yel_d), 1); /* its bevelled top */
@@ -889,19 +889,42 @@ static void landmarks(Map *m)
                 finish(lbox(m, x, z, a, -1.3, vz - 0.025, -0.34, vz + 0.025, g + 1.32, g + 1.88, RGB_(0x403A30), 0, 1), FINISH_GRILLE);
             }
             lbox(m, x, z, a, 0.05, -1.35, 1.27, -0.07, g + 3.30, g + 3.38, RGB_(yel_d), 0, 1);          /* roof lip */
+            /* Cab door, glazing bars, lower rub strip and engine access step. */
+            lbox(m,x,z,a,0.20,-1.34,1.12,-1.29,g+1.57,g+2.31,RGB_(0x344955),0,1);
+            lbox(m,x,z,a,0.45,-1.36,0.51,-1.32,g+1.55,g+3.21,RGB_(0x242A2C),0,1);
+            lbox(m,x,z,a,1.25,-1.25,1.28,-0.17,g+2.52,g+2.58,RGB_(0x23292C),0,1);
+            lbox(m,x,z,a,-1.96,-1.32,1.21,1.32,g+1.07,g+1.22,RGB_(0x35393B),0,1);
+            lbox(m,x,z,a,-1.28,-0.9,-0.12,0.5,g+2.04,g+2.24,RGB_(yel_d),0,1);
+            lbox(m,x,z,a,-0.21,-1.43,1.22,-1.27,g+1.25,g+1.33,RGB_(0x74767A),0,1);
             cyl(m, x + (-1.0) * cos(a * 0.0174532925) - 0.75 * sin(a * 0.0174532925),
                 z + (-1.0) * sin(a * 0.0174532925) + 0.75 * cos(a * 0.0174532925), 0.07, 0.06, g + 2.05, g + 2.75,
                 RGB_(0x2A2A2A), 0, 1, 4);                                                          /* exhaust stack */
             /* boom (two pieces with the knuckle), its ram, the stick, its ram, the bucket and its teeth */
             lbeam(m, x, z, a, 0.95, g + 1.85, 0.30, 2.95, g + 4.45, 0.30, 0.20, 0.27, RGB_(yel), 0);
             lbeam(m, x, z, a, 2.85, g + 4.40, 0.30, 3.95, g + 4.62, 0.30, 0.19, 0.25, RGB_(yel), 0);
-            lbeam(m, x, z, a, 0.90, g + 1.35, 0.30, 1.75, g + 2.70, 0.30, 0.10, 0.10, RGB_(0x3A3C3C), 1);
-            lbeam(m, x, z, a, 1.70, g + 2.62, 0.30, 2.35, g + 3.62, 0.30, 0.06, 0.06, RGB_(steel), 1);
+            for (int sd=-1;sd<=1;sd+=2) {
+                const double rz=0.30+sd*0.28;
+                lbeam(m,x,z,a,1.10,g+1.52,rz,1.98,g+2.71,rz,0.09,0.10,RGB_(0x393C40),1);
+                lbeam(m,x,z,a,1.97,g+2.70,rz,2.62,g+4.03,rz,0.045,0.055,RGB_(steel),1);
+            }
             lbeam(m, x, z, a, 3.90, g + 4.62, 0.30, 4.55, g + 1.55, 0.30, 0.17, 0.21, RGB_(yel), 0);
             lbeam(m, x, z, a, 2.60, g + 4.70, 0.30, 3.35, g + 5.05, 0.30, 0.09, 0.09, RGB_(0x3A3C3C), 1);
             lbeam(m, x, z, a, 3.30, g + 5.02, 0.30, 3.95, g + 4.98, 0.30, 0.05, 0.05, RGB_(steel), 1);
-            lbeam(m, x, z, a, 4.55, g + 1.55, 0.30, 4.15, g + 0.55, 0.30, 0.55, 0.26, RGB_(0x3A3C3C), 0);   /* bucket */
-            lbeam(m, x, z, a, 4.25, g + 0.40, 0.30, 4.70, g + 0.48, 0.30, 0.55, 0.05, RGB_(0x8A8C8E), 1);   /* teeth */
+            lbeam(m,x,z,a,3.94,g+4.97,0.30,3.95,g+4.55,0.30,0.12,0.09,RGB_(yel_d),1);
+            lbeam(m,x,z,a,4.27,g+3.95,0.30,4.78,g+2.52,0.30,0.11,0.10,RGB_(0x414345),1);
+            lbeam(m,x,z,a,4.76,g+2.56,0.30,4.82,g+1.68,0.30,0.06,0.055,RGB_(steel),1);
+            lbeam(m,x,z,a,4.52,g+1.51,0.30,4.82,g+1.68,0.30,0.14,0.07,RGB_(yel_d),1);
+            lbeam(m,x,z,a,4.48,g+1.31,0.30,4.55,g+1.60,0.30,0.25,0.12,RGB_(0x46443C),0);
+            /* Pin ends are visible beyond the side plates. */
+            static const double pin[][2] = {{2.62,4.03},{3.95,4.60},{4.53,1.50}};
+            for (int i=0;i<3;++i)
+                finish(lbeam(m,x,z,a,pin[i][0],g+pin[i][1],-0.075,pin[i][0],g+pin[i][1],0.675,
+                             0.13,0.065,RGB_(0x4A4945),1),FINISH_PIN);
+            finish(lbeam(m,x,z,a,3.85,g,0.30,4.85,g,0.30,0.55,0.05,RGB_(0x434548),0),FINISH_BUCKET);
+            for (int i=-2;i<=2;++i) {
+                const double tz=0.30+i*0.22;
+                lbeam(m,x,z,a,3.73,g+0.055,tz,4.02,g+0.17,tz,0.057,0.045,RGB_(0xB4ACA0),1);
+            }
             lbox(m, x, z, a, 3.85, -0.30, 4.85, 0.90, g - 0.05, g + 1.20, 0, 0, 0, MAP_COLL_MOVE | MAP_COLL_SHOT, 1)->shape = DECO_HIDDEN;
             break;
         }
