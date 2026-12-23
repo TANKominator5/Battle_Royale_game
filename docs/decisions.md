@@ -87,3 +87,4 @@
 | 2026-12-23 | G2 trial approved: typical 18,000 triangles / 60 draws; heavy hard caps 20,000 / 90. Keep 3,600 / 700 per area. Re-lock the visual changes to pines, rocks, grass and roads under the 2026-12-21 approval. Audit counts the 1,780-triangle player. | user |
 | 2026-12-23 | G3 re-lock under the 2026-12-21 graphics approval: industrial props, vehicles and bridges. Gameplay sections unchanged. Continue the G2 trial and retain the 3,600 / 700 area limits. | user |
 | 2026-12-23 | G4: user allowed a small budget increase if needed. None used. Re-locked the shared atlas under the graphics approval: concrete panel UVs remapped to free space for cloth. No layout or gameplay changes. | user |
+| 2026-12-23 | Re-lock for the annotated road removals and junction repairs. Keep both Military Base gates, the G4 building layout and existing area and frame limits. | user |

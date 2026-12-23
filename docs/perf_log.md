@@ -965,3 +965,11 @@ Lava A3, full gear, vsync on. SurfaceFlinger over 126 intervals, profile maxima 
 | Crossroads 280 520 180, 20 bots | 854×480 | 19,464 / 53 | 56.52 | off |
 
 Default samples 126 single refreshes, native without timing 124 singles / two doubles. The 8 ms GPU target remains exceeded on peaks and on the native average. Spot checks only. PSS 9,926 KiB, world VB + IB 9,420,072 B and RGB565 atlas 174,762 B unchanged. Soldier 1,780 / 382 / 132 tris, one draw, 28 more near vertices (+336 B). Cloth uses a 128×80 region in the existing atlas. Only vertex UV bytes changed in map payloads. Skeleton, helicopter and chute identical to G3. Actor rebake and map verification passed, player self-test passed, vault sweep 97.5%. Release installed: APK 17,519,786 B, cold start 341 ms, map load 114.9 ms, zero GL init errors.
+
+## 2026-12-23 — Roads (0.0.39-roads)
+
+7,502 m across 21 connected paths, 28 shared junctions and seven rounded destination ends. Maximum grade 13.4%. Both meshes have the same 3,781 road triangles; no inverted triangles, broken boundaries or sampled terrain intrusions (91 samples per triangle per LOD). Audit: 30,752 views, peak 16,824 triangles / 28 draws, areas 3,598 / 672. Both gates retained, zero unreachable sites or doors. All 101 house and 107 door X/Z positions preserved. Four floor heights and 21 of 238 loot positions changed with the terrain and vegetation. Vault sweep 97.5%.
+
+Map 10,292,832 B; world VB + IB 9,540,642 B, atlas 174,762 B. Dev PSS 9,481 KiB. [Map comparison](shots/Roads_compare.png), [Crossroads](shots/Roads_cross.png), [Southport](shots/Roads_port.png), [Westvale](shots/Roads_town.png).
+
+Lava A3 Crossroads (280,520 facing south, botsnear 20), 720×405: 18,847 triangles / 48 draws. Both SurfaceFlinger samples 57.42 FPS, 126 single refreshes each. GPU 7.07–7.08 ms mean, 10.13 ms peak exceeds 8 ms. Spot checks only. Verified lock and installed release: 17,642,666 B APK, cold start 522 ms, map load 127 ms, zero GL init errors.

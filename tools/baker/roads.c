@@ -400,12 +400,44 @@ int road_add_design(Map *m, const double *x, const double *z, int n, int asphalt
     if (n < 2 || m->nroads >= MAX_ROADS) return -1;
     int k = 0;
     for (int i = 0; i < n && k < TMP_PTS / 16; ++i) { s_px[k] = x[i]; s_pz[k] = z[i]; ++k; }
+    /* Snap to an actual resampled point before smoothing. This also makes
+     * branches agree with the trunk after Chaikin has cut its corners. */
+    int joined[2] = {0,0};
+    for (int e = 0; e < 2; ++e) {
+        const int end = e ? k-1 : 0;
+        double best = 6.0*6.0;
+        Road *host = NULL;
+        int at = 0;
+        for (int j = 0; j < m->nroads; ++j) {
+            Road *other = &m->roads[j];
+            for (int i = 0; i < other->n; ++i) {
+                double dx = other->x[i]-s_px[end], dz = other->z[i]-s_pz[end];
+                if (dx*dx+dz*dz < best) { best = dx*dx+dz*dz; host = other; at = i; }
+            }
+        }
+        if (host) {
+            s_px[end] = host->x[at]; s_pz[end] = host->z[at];
+            host->junction[at] = 1;
+            joined[e] = 1;
+        }
+    }
     for (int it = 0; it < 3; ++it) k = chaikin(k);
     Road *r = &m->roads[m->nroads];
     memset(r, 0, sizeof *r);
     r->a = r->b = -1;
     r->asphalt = asphalt;
     resample(r, k);
+    /* Keep the exact endpoint, folding a tiny final step into the approach. */
+    int last = r->n-1;
+    r->x[last] = s_px[k-1]; r->z[last] = s_pz[k-1];
+    if (last >= 2) {
+        const double dx = r->x[last]-r->x[last-1], dz = r->z[last]-r->z[last-1];
+        if (dx*dx+dz*dz < 4.0) {
+            r->x[last-1] = r->x[last]; r->z[last-1] = r->z[last];
+            --r->n; --last;
+        }
+    }
+    r->junction[0] = (uint8_t)joined[0]; r->junction[last] = (uint8_t)joined[1];
     for (int i = 0; i < r->n; ++i) {
         double px, pz;
         const int a = i > 0 ? i - 1 : 0, b = i + 1 < r->n ? i + 1 : r->n - 1;
@@ -443,7 +475,9 @@ int road_add_design(Map *m, const double *x, const double *z, int n, int asphalt
     }
     for (int it = 0; it < 6; ++it) {
         for (int i = 0; i < r->n; ++i) if (r->bridge[i]) r->y[i] = deck;
+        if (joined[0]) r->y[0] = ye[0];
         for (int i = 1; i < r->n; ++i) if (!r->bridge[i]) r->y[i] = clampd(r->y[i], r->y[i - 1] - lim[i], r->y[i - 1] + lim[i]);
+        if (joined[1]) r->y[last] = ye[1];
         for (int i = r->n - 2; i >= 0; --i) if (!r->bridge[i]) r->y[i] = clampd(r->y[i], r->y[i + 1] - lim[i + 1], r->y[i + 1] + lim[i + 1]);
     }
     for (int i = 0; i < r->n; ++i) if (r->bridge[i]) r->y[i] = deck;

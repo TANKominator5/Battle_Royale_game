@@ -130,6 +130,195 @@ static void road_perp(const Road *r, int k, double *px, double *pz)
     *px = -tz; *pz = tx;
 }
 
+/* Keep the same edge height when neighbouring chunks switch detail at
+ * different times. Use the higher of the collision and near mesh surfaces:
+ * the coarser terrain triangles can otherwise cut through an approach. */
+static double pavement_y(const Map *m, double x, double z)
+{
+    const int step = CHUNK_SAMPLES / MAP_LOD0_QUADS;
+    const double u = x / (step * HM_STEP_M), v = z / (step * HM_STEP_M);
+    const int i = (int)u * step, j = (int)v * step;
+    const double a = u - (int)u, b = v - (int)v;
+    const double h10 = hq_m(m,i+step,j), h01 = hq_m(m,i,j+step);
+    const double h = a+b <= 1 ? hq_m(m,i,j)*(1-a-b)+a*h10+b*h01 :
+                      hq_m(m,i+step,j+step)*(a+b-1)+(1-b)*h10+(1-a)*h01;
+    const double ground = hm_bilinear(m,x,z);
+    return (ground > h ? ground : h) + 0.22;
+}
+
+/* A junction replaces the last two segments on every approach. Its rim
+ * uses the exact ribbon cross sections, joined by rounded inside corners.
+ * One indexed fan fills the intersection, with no overlapping road layers. */
+typedef struct RoadArm {
+    double angle, x[2], z[2];
+    int asphalt;
+} RoadArm;
+
+static int near_join(const Road *r, int k, int radius)
+{
+    for (int j = k-radius; j <= k+radius; ++j)
+        if (j >= 0 && j < r->n && r->junction[j]) return 1;
+    return 0;
+}
+
+static void paving_vertex(const Map *m, Bytes *vb, double ox, double oz, double x, double z,
+                          int asphalt, double *ymax)
+{
+    double rgb[3];
+    const double y = pavement_y(m,x,z);
+    if (y > *ymax) *ymax = y;
+    road_colour(m,x,z,asphalt,rgb);
+    put_vertex(vb,x-ox,y,z-oz,rgb,80);
+    /* Sample the middle of the road patch, away from painted edges. */
+    const int u = 32 + (int)((x-ox-31)*0.4), v = 96 + (int)((z-oz-31)*0.6);
+    le_wr16(vb->p+vb->size-MAP_VERTEX_STRIDE+6,(uint16_t)MAP_SURFACE_UV(u,v));
+}
+
+static uint32_t road_node(const Map *m, int ri, int k, Bytes *vb, Bytes *ib, uint32_t v0,
+                          double ox, double oz, double *ymax)
+{
+    const Road *r = &m->roads[ri];
+    const double x = r->x[k], z = r->z[k];
+    const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
+    if (!r->junction[k]) {
+        /* Actual destinations get a semicircular end instead of a cut edge. */
+        double px,pz;
+        road_perp(r,k,&px,&pz);
+        const double out = k ? 1 : -1;
+        for (int j = 0; j <= 6; ++j) {
+            const double t = j*3.14159265358979/6, u = ROAD_HALF_M*cos(t), v = out*ROAD_HALF_M*sin(t);
+            paving_vertex(m,vb,ox,oz,x+px*u+pz*v,z+pz*u-px*v,r->asphalt,ymax);
+            if (j > 1) put_tri(ib,base,base+j-(k ? 1 : 0),base+j-(k ? 0 : 1));
+        }
+        return 5;
+    }
+    RoadArm arms[2*MAX_ROADS];
+    int count = 0, asphalt = 0;
+    for (int i = 0; i < m->nroads; ++i) {
+        const Road *a = &m->roads[i];
+        for (int p = 0; p < a->n; ++p) {
+            if (!a->junction[p] || a->x[p] != x || a->z[p] != z) continue;
+            if (i < ri) return 0; /* earliest road owns this fan */
+            asphalt |= a->asphalt;
+            for (int d = -1; d <= 1; d += 2) {
+                const int q = p+2*d;
+                if (p+d < 0 || p+d >= a->n) continue;
+                if (q < 0 || q >= a->n || count >= 2*MAX_ROADS || a->bridge[q] ||
+                    a->junction[p+d] || a->junction[q] || (q+d >= 0 && q+d < a->n && a->junction[q+d])) {
+                    fprintf(stderr,"Road %d sample %d: insufficient junction clearance\n",i,p);
+                    exit(8);
+                }
+                double px,pz;
+                road_perp(a,q,&px,&pz);
+                const double angle = atan2(a->z[q]-z,a->x[q]-x);
+                int idx = count++;
+                while (idx && arms[idx-1].angle > angle) { arms[idx] = arms[idx-1]; --idx; }
+                RoadArm *arm = &arms[idx];
+                arm->angle = angle; arm->asphalt = a->asphalt;
+                for (int s = 0; s < 2; ++s) {
+                    double side = (s ? d : -d)*ROAD_HALF_M;
+                    arm->x[s] = a->x[q]+side*px;
+                    arm->z[s] = a->z[q]+side*pz;
+                }
+            }
+        }
+    }
+    paving_vertex(m,vb,ox,oz,x,z,asphalt,ymax);
+    for (int i = 0; i < count; ++i) {
+        const RoadArm *a = &arms[i], *b = &arms[(i+1)%count];
+        for (int s = 0; s < 2; ++s)
+            paving_vertex(m,vb,ox,oz,a->x[s],a->z[s],a->asphalt,ymax);
+        const double gap = b->angle - a->angle + (i+1 == count ? 6.28318530717958 : 0);
+        if (gap < 0.85 || gap > 3.7) {
+            fprintf(stderr,"Road %d sample %d: unsafe junction angle %.1f degrees\n",ri,k,gap*57.29578);
+            exit(8);
+        }
+        const double mid = a->angle+gap*0.5;
+        const double radius = ROAD_HALF_M / sin(0.5*gap);
+        const double cx = x+radius*cos(mid), cz = z+radius*sin(mid);
+        for (int j = 1; j <= 2; ++j) {
+            const double u = j/3.0, v = 1-u;
+            paving_vertex(m,vb,ox,oz,v*v*a->x[1]+2*u*v*cx+u*u*b->x[0],
+                          v*v*a->z[1]+2*u*v*cz+u*u*b->z[0],asphalt,ymax);
+        }
+    }
+    const uint32_t n = (uint32_t)count*4;
+    for (uint32_t i = 0; i < n; ++i) put_tri(ib,base,base+1+(i+1)%n,base+1+i);
+    return n;
+}
+
+/* Where a coarse terrain edge would bridge over a road cutting, retain
+ * its near midpoint. Both incident triangles make the same decision,
+ * including across chunk borders. The road can then use one height at
+ * both LODs without a seam or a floating far ribbon. */
+static uint8_t split_edge[HM_N * HM_N];
+
+static void mark_cuttings(const Map *m)
+{
+    const int step = CHUNK_SAMPLES / MAP_LOD1_QUADS;
+    memset(split_edge,0,sizeof split_edge);
+    for (int z=0;z<HM_N-1;z+=step)
+        for (int x=0;x<HM_N-1;x+=step) {
+            const int p = z*HM_N+x, q = p+step, r = p+step*HM_N, s = r+step;
+            const int corners[2][3] = {{p,r,q},{q,r,s}};
+            for (int t=0;t<2;++t) {
+                const int *v = corners[t];
+                int near = 0;
+                double worst = 0;
+                for (int i=0;i<3;++i) {
+                    const int a=v[i], b=v[(i+1)%3], mid=(a+b)/2;
+                    if (m->roadmask[a] || m->roadmask[mid]) near = 1;
+                    const double excess = (0.5*(m->hq[a]+m->hq[b])-m->hq[mid])/MAP_HEIGHT_UNITS;
+                    if (excess > 0.10 && (m->roadmask[a] || m->roadmask[b] || m->roadmask[mid]))
+                        split_edge[mid] = 1;
+                    if (excess > worst) worst = excess;
+                }
+                if (near && worst > 0.32)
+                    for (int i=0;i<3;++i) split_edge[(v[i]+v[(i+1)%3])/2] = 1;
+            }
+        }
+}
+
+static uint32_t road_ground(const Map *m, Bytes *vb, Bytes *ib, uint32_t v0,
+                            int cx, int cz, uint32_t a, uint32_t b, uint32_t c, double *ymin, double *ymax)
+{
+    const int step = CHUNK_SAMPLES/MAP_LOD1_QUADS, row = MAP_LOD1_QUADS+1;
+    const uint32_t v[3] = {a,b,c};
+    uint32_t mid[3] = {0};
+    int cuts = 0;
+    for (int i = 0; i < 3; ++i) {
+        const int p = (int)v[i], q = (int)v[(i+1)%3];
+        const int x0 = cx*CHUNK_SAMPLES+(p%row)*step, z0 = cz*CHUNK_SAMPLES+(p/row)*step;
+        const int x1 = cx*CHUNK_SAMPLES+(q%row)*step, z1 = cz*CHUNK_SAMPLES+(q/row)*step;
+        const int x = (x0+x1)/2, z = (z0+z1)/2;
+        if (!split_edge[z*HM_N+x]) continue;
+        const double h = hq_m(m,x,z);
+        if (h < *ymin) *ymin = h;
+        if (h > *ymax) *ymax = h;
+        mid[i] = vb->size / MAP_VERTEX_STRIDE - v0;
+        double rgb[3];
+        sample_colour(m,x,z,rgb);
+        put_vertex(vb,(x-cx*CHUNK_SAMPLES)*HM_STEP_M,h,(z-cz*CHUNK_SAMPLES)*HM_STEP_M,rgb,sample_detail(m,x,z));
+        ++cuts;
+    }
+    if (!cuts) put_tri(ib,a,b,c);
+    else if (cuts == 3) {
+        for (int i=0;i<3;++i) put_tri(ib,v[i],mid[i],mid[(i+2)%3]);
+        put_tri(ib,mid[0],mid[1],mid[2]);
+    } else {
+        int i = 0;
+        while (!mid[i] || mid[(i+2)%3]) ++i;
+        const int j=(i+1)%3, k=(i+2)%3;
+        put_tri(ib,v[i],mid[i],v[k]);
+        if (cuts == 1) put_tri(ib,mid[i],v[j],v[k]);
+        else {
+            put_tri(ib,mid[i],v[j],mid[j]);
+            put_tri(ib,mid[i],mid[j],v[k]);
+        }
+    }
+    return (uint32_t)cuts+1;
+}
+
 /* One LOD of one chunk. Returns vertex count; appends to vb/ib. */
 static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Bytes *vb, Bytes *ib,
                           double *ymin, double *ymax, uint32_t *tris, MapStats *st)
@@ -155,6 +344,11 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
                 hm_in_water(m, xi, zi + step) && hm_in_water(m, xi + step, zi + step))
                 continue;                  /* fully under the opaque water plane */
             const uint32_t a = (uint32_t)(j * row + i), b = a + 1, c = a + (uint32_t)row, d = c + 1;
+            if (lod && m->design) {
+                t += road_ground(m,vb,ib,v0,cx,cz,a,c,b,ymin,ymax);
+                t += road_ground(m,vb,ib,v0,cx,cz,b,c,d,ymin,ymax);
+                continue;
+            }
             put_tri(ib, a, c, b);          /* CCW seen from above */
             put_tri(ib, b, c, d);
             t += 2;
@@ -173,7 +367,12 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
             const uint32_t bot = vb->size / MAP_VERTEX_STRIDE - v0;
             put_vertex(vb, i * step * HM_STEP_M, y, j * step * HM_STEP_M, rgb, sample_detail(m, xi, zi));
             if (y < *ymin) *ymin = y;
-            if (k > 0) { put_tri(ib, prev_top, top, prev_bot); put_tri(ib, top, bot, prev_bot); t += 2; }
+            /* A split border already matches both neighbouring LODs. A
+             * straight skirt here would stick up across a road cutting. */
+            const int along = (e == 0 || e == 3) ? 1 : HM_N;
+            if (k > 0 && !(lod && m->design && split_edge[zi*HM_N+xi-along*(step/2)])) {
+                put_tri(ib, prev_top, top, prev_bot); put_tri(ib, top, bot, prev_bot); t += 2;
+            }
             prev_top = top;
             prev_bot = bot;
         }
@@ -225,7 +424,15 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
     for (int r = 0; r < m->nroads; ++r) {
         const Road *rd = &m->roads[r];
         const double lift_r = lift + (rd->asphalt ? 0.03 : 0.0);
+        if (m->design) for (int k = 0; k < rd->n; ++k) {
+            if (k && k+1 < rd->n && !rd->junction[k]) continue;
+            if ((int)(rd->x[k]/MAP_CHUNK_M) != cx || (int)(rd->z[k]/MAP_CHUNK_M) != cz) continue;
+            const uint32_t added = road_node(m,r,k,vb,ib,v0,ox,oz,ymax);
+            t += added;
+            if (!lod) st->road_tris += added;
+        }
         for (int k = 0; k + 1 < rd->n; ++k) {
+            if (m->design && (near_join(rd,k,1) || near_join(rd,k+1,1))) continue;
             const double mx = 0.5 * (rd->x[k] + rd->x[k + 1]), mz = 0.5 * (rd->z[k] + rd->z[k + 1]);
             if ((int)(mx / MAP_CHUNK_M) != cx || (int)(mz / MAP_CHUNK_M) != cz) continue;
             const uint32_t base = vb->size / MAP_VERTEX_STRIDE - v0;
@@ -235,9 +442,14 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
                 road_perp(rd, pk, &px, &pz);
                 const double side = (q & 1) ? -ROAD_HALF_M : ROAD_HALF_M;
                 const double wx = rd->x[pk] + px * side, wz = rd->z[pk] + pz * side;
-                const double y = (rd->bridge[pk] ? rd->y[pk] : hm_bilinear(m, wx, wz)) + lift_r;   /* decks: the profile */
+                double y = (rd->bridge[pk] ? rd->y[pk] : hm_bilinear(m, wx, wz)) + lift_r;
+                int strength = rd->asphalt ? 205 : 165;
+                if (m->design) {
+                    y = rd->bridge[pk] ? rd->y[pk]+0.20 : pavement_y(m,wx,wz);
+                    if (near_join(rd,pk,2) || pk == 0 || pk+1 == rd->n) strength = 0;
+                }
                 road_colour(m, wx, wz, rd->asphalt, rgb);
-                put_vertex(vb, wx - ox, y, wz - oz, rgb, (uint8_t)(rd->asphalt ? 205 : 165));
+                put_vertex(vb, wx - ox, y, wz - oz, rgb, (uint8_t)strength);
                 /* Coordinates follow the ribbon through bends and chunk seams. */
                 le_wr16(vb->p + vb->size - MAP_VERTEX_STRIDE + 6,
                         (uint16_t)MAP_SURFACE_UV((q & 1) ? 62 : 2, (pk & 1) ? 126 : 66));
@@ -287,6 +499,7 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
 
 void terrain_mesh_build(const Map *m, TerrainMesh *t, MapStats *s)
 {
+    if (m->design) mark_cuttings(m);
     memset(t->chunks, 0, sizeof t->chunks);
     s->terrain_vertices = 0;
     s->terrain_tris_lod0 = s->terrain_tris_lod1 = 0;

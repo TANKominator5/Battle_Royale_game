@@ -41,6 +41,7 @@ typedef struct Road {
     double   x[MAX_ROAD_PTS], z[MAX_ROAD_PTS], y[MAX_ROAD_PTS];
     double   length_m, grade_max;  /* grade measured on the carved heightmap */
     uint8_t  bridge[MAX_ROAD_PTS]; /* design maps: 1 = point on a bridge deck over water */
+    uint8_t  junction[MAX_ROAD_PTS]; /* shared sample, set before the carve */
 } Road;
 
 /* Design maps: bridge spans (road bridges are found over water; foot bridges are listed). */
@@ -229,6 +230,7 @@ typedef struct Map {
     double   walls[96][4];
     double   wall_y;
     double   wall_rect[4];         /* perimeter {x0, z0, x1, z1} (design maps may set it; else the square) */
+    double   east_gate_z;
 } Map;
 
 typedef struct MapStats {

@@ -43,11 +43,12 @@ static struct {
     int      nfoot;
     double   foot[8][4];
     int      nhouse;
-    struct { int site, type, rot; double x, z, lift; } house[160];
+    struct { int site, type, rot; double x, z, lift, style; } house[160];
+    uint8_t fixed_lots[MAP_MAX_SITES];
     int      npre;                       /* landmark prefabs (milestone 2): keyword index + arguments */
     struct { int kind, n; double v[12]; } pre[768];
     int      has_walls;
-    double   walls[4];
+    double   walls[5];
     int      npool, nlounger, numbrella, npier;
     double   pool[8][4], lounger[32][3], umbrella[32][5], pier[8][4];
     int      nterrace, nbox, nfountain, nlamp, nflag, ncourt, ngazebo, nportico;
@@ -170,16 +171,20 @@ int design_load(const char *path)
             }
         } else if (!strcmp(k, "footbridge") && nt == 5 && D.nfoot < 8) {
             if (nums(tok, nt, 1, D.foot[D.nfoot], 4) != 4) bad = 1; else ++D.nfoot;
-        } else if (!strcmp(k, "house") && (nt == 6 || nt == 7) && D.nhouse < 160) {
-            if (nums(tok, nt, 1, v, 6) != nt - 1) bad = 1;
+        } else if (((!strcmp(k, "house") && (nt == 6 || nt == 7)) || (!strcmp(k,"lot") && nt == 7)) && D.nhouse < 160) {
+            const int lot = !strcmp(k,"lot");
+            if (nums(tok, nt, 1, v, 6) != nt - 1 ||
+                (lot && (v[0] < 0 || v[0] >= D.nsite || v[5] < 0 || v[5] >= 1))) bad = 1;
             else {
                 D.house[D.nhouse].site = (int)v[0]; D.house[D.nhouse].type = (int)v[1];
                 D.house[D.nhouse].x = v[2]; D.house[D.nhouse].z = v[3]; D.house[D.nhouse].rot = (int)v[4] & 3;
-                D.house[D.nhouse].lift = nt == 7 ? v[5] : 0.0;
+                D.house[D.nhouse].lift = !lot && nt == 7 ? v[5] : 0.0;
+                D.house[D.nhouse].style = lot ? v[5] : -1.0;
+                if (lot) D.fixed_lots[(int)v[0]] = 1;
                 ++D.nhouse;
             }
-        } else if (!strcmp(k, "walls") && nt == 5) {
-            if (nums(tok, nt, 1, D.walls, 4) != 4) bad = 1; else D.has_walls = 1;
+        } else if (!strcmp(k, "walls") && (nt == 5 || nt == 6)) {
+            if (nums(tok, nt, 1, D.walls, 5) != nt-1) bad = 1; else D.has_walls = 1;
         } else if (!strcmp(k, "pool") && nt == 5 && D.npool < 8) {
             if (nums(tok, nt, 1, D.pool[D.npool], 4) != 4) bad = 1; else ++D.npool;
         } else if (!strcmp(k, "lounger") && nt == 4 && D.nlounger < 32) {
@@ -1190,7 +1195,8 @@ void design_build(Map *m)
         const double dx = D.house[k].x - st->x, dz = D.house[k].z - st->z;
         const double y = ((st->pad && dx * dx + dz * dz < st->r * st->r) ? st->y : h_bilinear(m, D.house[k].x, D.house[k].z)) + D.house[k].lift;
         if (D.house[k].type < 0 || D.house[k].type >= (int)MAP_HOUSE_TYPES) continue;
-        if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, rng_unit(&rs))) {
+        double style = D.house[k].style < 0 ? rng_unit(&rs) : D.house[k].style;
+        if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, style)) {
             D.house_index[k] = m->nhouses - 1;
             m->houses[m->nhouses - 1].lift = D.house[k].lift;
         }
@@ -1199,10 +1205,16 @@ void design_build(Map *m)
     }
     props(m);
     /* Automatic fill: towns, the farm and the compound; special places keep only their hand-placed buildings. */
-    if (D.has_walls) memcpy(m->wall_rect, D.walls, sizeof m->wall_rect);
+    if (D.has_walls) {
+        memcpy(m->wall_rect, D.walls, sizeof m->wall_rect);
+        m->east_gate_z = D.walls[4];
+    }
     {
         int keep[MAP_MAX_SITES];
-        for (int s = 0; s < m->nsites; ++s) { keep[s] = m->sites[s].type; if (D.site[s].type < 0) m->sites[s].type = 0; }
+        for (int s = 0; s < m->nsites; ++s) {
+            keep[s] = m->sites[s].type;
+            if (D.site[s].type < 0 || D.fixed_lots[s]) m->sites[s].type = 0;
+        }
         settlements_place_more(m);
         for (int s = 0; s < m->nsites; ++s) m->sites[s].type = keep[s];
     }

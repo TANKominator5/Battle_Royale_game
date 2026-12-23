@@ -617,6 +617,8 @@ static void compound_walls(Map *m, const Site *st)
             if (!dup && ngate[side] < 8) gate_u[side][ngate[side]++] = u;
         }
     }
+    if (!ngate[1] && m->east_gate_z > CZ-HZ+COMP_GATE_W && m->east_gate_z < CZ+HZ-COMP_GATE_W)
+        gate_u[1][ngate[1]++] = m->east_gate_z - CZ;
     int total = ngate[0] + ngate[1] + ngate[2] + ngate[3];
     if (total == 0) { gate_u[0][ngate[0]++] = 0.0; total = 1; }
     if (total == 1) {                                          /* second gate opposite the first */

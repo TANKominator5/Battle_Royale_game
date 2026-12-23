@@ -8,7 +8,7 @@
 #include "core/strbuf.h"
 #include "ui/font.h"
 
-#define COL_ROAD     0x4E4C46E0u
+#define COL_ROAD     0x514F48FFu
 #define COL_HOUSE    0xA85E40F0u
 #define COL_HOUSE_E  0x2A1E18C0u
 #define COL_WALL     0x2C2E2CF0u
@@ -47,10 +47,24 @@ void mapui_build(MapUi *m, const World *w)
 {
     memset(m, 0, sizeof *m);
     if (!w->info.ok) return;
+    /* Simplifying a bend must not move the trunk away from a side road.
+     * All coincident junction samples are exact multiples of 1/16 m. */
+    uint8_t keep[MAP_MAX_ROAD_POINTS / 8] = {0};
+    for (int i = 0; i < w->nroad_pts; ++i) {
+        if (i && i+1 < w->nroad_pts && w->road_id[i-1] == w->road_id[i] && w->road_id[i+1] == w->road_id[i]) continue;
+        for (int k = 0; k < w->nroad_pts; ++k)
+            if (w->road_x[k] == w->road_x[i] && w->road_z[k] == w->road_z[i])
+                keep[k/8] |= (uint8_t)(1u << (k%8));
+    }
     for (int i = 0; i < w->nroad_pts;) {
         int j = i + 1;
         while (j < w->nroad_pts && w->road_id[j] == w->road_id[i]) ++j;
-        add_road(m, &w->road_x[i], &w->road_z[i], j - i, MAPUI_ROAD_TOL_M);
+        int start = i;
+        for (int k = i+1; k < j; ++k) {
+            if (!(keep[k/8] & (1u << (k%8)))) continue;
+            add_road(m, &w->road_x[start], &w->road_z[start], k-start+1, MAPUI_ROAD_TOL_M);
+            start = k;
+        }
         i = j;
     }
     for (int i = 0; i < w->nhouses && i < (int)MAP_MAX_HOUSES; ++i) {
@@ -74,6 +88,9 @@ static void line(Batch *b, const Px *p, float x0, float y0, float x1, float y1, 
     const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
     if (l < 1e-3f) return;
     const float nx = -dy / l * wd * 0.5f, ny = dx / l * wd * 0.5f;
+    if (c == COL_ROAD) { /* half-width end caps cover the wedge between successive runs */
+        x0 -= ny; y0 += nx; x1 += ny; y1 -= nx;
+    }
     const float xs[4] = { (x0 + nx) * p->kx, (x1 + nx) * p->kx, (x0 - nx) * p->kx, (x1 - nx) * p->kx };
     const float ys[4] = { (y0 + ny) * p->ky, (y1 + ny) * p->ky, (y0 - ny) * p->ky, (y1 - ny) * p->ky };
     const uint32_t cs[4] = { c, c, c, c };
