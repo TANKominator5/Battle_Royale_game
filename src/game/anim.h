@@ -31,7 +31,11 @@ typedef struct AnimState {
     float   aim;            /* 0..1 */
     float   body_yaw;       /* facing, degrees (0 = -Z) */
     float   leg_yaw;        /* legs relative to the body, degrees (strafing) */
-    float   dir;            /* +1 forwards, -1 backwards gait */
+    float   hip_y, hip_v;   /* pelvis, chest and head turned towards the run (degrees off the facing), and rates */
+    float   tor_y, tor_v;
+    float   hea_y, hea_v;
+    float   face_t;         /* seconds the chest still keeps the facing after a shot or a hit */
+    float   dir;            /* +1 forwards .. -1 backwards gait */
     uint8_t on_ground;
     float   ff, ch;         /* freefall / parachute pose weights */
     float   hl;             /* healing pose weight */

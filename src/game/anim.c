@@ -231,6 +231,16 @@ static void jump_step(AnimState *s, const AnimInput *in, float dt)
     s->land = approach(s->land, 0.0f, 1.0f / ANIM_LAND_S, dt);
 }
 
+/* Running at an angle (reference video): the legs turn first, then the hips, the chest and the head
+ * follow, so the body runs where it goes instead of strafing square to the camera. */
+static void run_turn_step(AnimState *s, float face, int quick, float dt)
+{
+    const float y = s->leg_yaw, hz = quick ? ANIM_FACE_HZ : ANIM_RUN_TURN_HZ;
+    spring(&s->hip_y, &s->hip_v, y * lerpf(ANIM_RUN_HIP, ANIM_HIP_TWIST, face), 1.25f * hz, 0.95f, dt);
+    spring(&s->tor_y, &s->tor_v, y * lerpf(ANIM_RUN_CHEST, ANIM_TORSO_FOLLOW * (1.0f - s->aim), face), hz, 0.95f, dt);
+    spring(&s->hea_y, &s->hea_v, y * lerpf(ANIM_RUN_HEAD, 0.0f, face), hz, 1.0f, dt);
+}
+
 void anim_step(AnimState *s, const AnimInput *in, float dt)
 {
     s->t += dt;
@@ -254,16 +264,19 @@ void anim_step(AnimState *s, const AnimInput *in, float dt)
     float rel = sp > 0.3f ? wrap180(move_yaw - s->body_yaw) : 0.0f;
     float dir = 1.0f;
     if (rel > 100.0f || rel < -100.0f) { dir = -1.0f; rel = wrap180(rel - 180.0f); }
-    if (rel > 70.0f) rel = 70.0f;
-    if (rel < -70.0f) rel = -70.0f;
-    s->leg_yaw = approach(s->leg_yaw, rel, 360.0f, dt);
-    s->dir = dir;
+    s->face_t = in->aim || in->melee > 0.0f ? ANIM_FACE_HOLD_S : approach(s->face_t, 0.0f, 1.0f, dt);
+    const int fight = s->face_t > 0.0f;
+    const float face = fight || dir < 0.0f ? 1.0f : 0.0f;         /* the chest keeps the facing */
+    rel = clampf(rel, face > 0.0f ? -70.0f : -90.0f, face > 0.0f ? 70.0f : 90.0f);
+    s->leg_yaw = approach(s->leg_yaw, rel, ANIM_LEG_TURN_DEG_S, dt);
+    s->dir = approach(s->dir, dir, 10.0f, dt);                    /* the stride slows and turns round, no snap */
+    run_turn_step(s, face, fight, dt);
 
     /* Gait phase from distance travelled: the stride matches the speed. */
     float cycle = lerpf(ANIM_WALK_CYCLE_M, ANIM_RUN_CYCLE_M, s->run);
     cycle = lerpf(cycle, ANIM_CROUCH_CYCLE_M, s->crouch);
     if (in->on_ground) {
-        s->phase += dir * sp * dt / cycle;
+        s->phase += s->dir * sp * dt / cycle;
         s->phase -= floorf(s->phase);
     }
 
@@ -589,15 +602,13 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
     r[ACT_THIGH_R][1] = g.thB * leg_amp; r[ACT_SHIN_R][1] = g.shB * leg_amp;
     o->root_y = g.bob * amp + 0.004f * breath * (1.0f - amp);
     /* Part yaw is about +Y (counter-clockwise from above); game yaw turns clockwise. */
-    /* Legs follow the travel direction: the pelvis takes only part of the turn (the waist seam can't
-     * twist far), the thighs turn at the hips for the rest; the chest keeps the facing. */
-    const float hip = s->leg_yaw * ANIM_HIP_TWIST;
-    const float torso = s->leg_yaw * ANIM_TORSO_FOLLOW * (1.0f - s->aim);   /* the upper body turns a little too, not while aiming */
-    r[ACT_PELVIS][0] = g.pelv_yaw * amp - hip;
-    r[ACT_CHEST][0] = g.chest_yaw * amp + hip - torso;
-    r[ACT_THIGH_L][0] = r[ACT_THIGH_R][0] = -(s->leg_yaw - hip);
-    r[ACT_HEAD][0] = torso;                                           /* the head keeps looking ahead */
-    r[ACT_CHEST][1] = lerpf(0.8f * breath, g.chest_pitch, amp);
+    /* Legs follow the travel direction: hips, chest and head turn after them (run_turn_step), the
+     * thighs turn at the hips for what is left. The lean goes where the chest points: into the run. */
+    r[ACT_PELVIS][0] = g.pelv_yaw * amp - s->hip_y;
+    r[ACT_CHEST][0] = g.chest_yaw * amp + s->hip_y - s->tor_y;
+    r[ACT_THIGH_L][0] = r[ACT_THIGH_R][0] = -(s->leg_yaw - s->hip_y);
+    r[ACT_HEAD][0] = s->tor_y - s->hea_y;
+    r[ACT_CHEST][1] = lerpf(0.8f * breath, g.chest_pitch, amp) - ANIM_RUN_LEAN_DEG * clamp01(fabsf(s->tor_y) / 45.0f) * amp;
 
     if (armed) {
         /* Arms: rifle held at low ready, a little swing from the gait. */
@@ -612,8 +623,9 @@ void anim_pose(const AnimState *s, float aim_pitch, float ground_dy, int armed, 
         o->hidden |= 1u << ACT_RIFLE;
         r[ACT_UARM_L][1] = g.uaA * amp + 2.0f * breath; r[ACT_UARM_L][2] = -7.0f;
         r[ACT_UARM_R][1] = g.uaB * amp - 2.0f * breath; r[ACT_UARM_R][2] = 7.0f;
-        r[ACT_FARM_L][1] = 10.0f + (g.faA - 10.0f) * amp;
-        r[ACT_FARM_R][1] = 10.0f + (g.faB - 10.0f) * amp;
+        const float open = ANIM_RUN_ELBOW_DEG * s->run;    /* swinging back the elbow opens (reference video) */
+        r[ACT_FARM_L][1] = 10.0f + (g.faA - 10.0f - open * clamp01(-g.uaA / 38.0f)) * amp;
+        r[ACT_FARM_R][1] = 10.0f + (g.faB - 10.0f - open * clamp01(-g.uaB / 38.0f)) * amp;
     }
 
     /* Crouch: hips drop, knees fold, chest leans. */

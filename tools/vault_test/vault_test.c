@@ -9,6 +9,8 @@
  *   vault_test.exe <assets dir> [sweep|selftest|pose <out.bmp>] [-v]
  *   vault_test.exe <assets dir> drop <out.bin> <height m> <script> [auto-open m]
  *       the descent with a scripted stick (draw it with tools/vault_test/drop_strip.py)
+ *   vault_test.exe <assets dir> run <out.bin> <SECS:DEG:STICK,...> [armed] [crouch] [aim]
+ *       running at any angle to the camera (draw it with tools/vault_test/run_strip.py)
  */
 #include <math.h>
 #include <stdarg.h>
@@ -938,6 +940,240 @@ static int run_drop(const char *out, float height, const char *script, float aut
     return 0;
 }
 
+/* ---- running with a scripted stick on level ground, camera yaw 0 ----
+ * SCRIPT = SECS:DEG:STICK,... (DEG = travel direction relative to the camera: 0 forward, + right, 180 back).
+ * The player is put back on one spot after every step (the velocity stays), so any length works.
+ * Same file layout as run_drop (drawn by tools/vault_test/run_strip.py); state is always 2 = ground,
+ * land_t 99 (landed long ago). Fields with another meaning here: fwd / side = the stick, ff_t [20] = gait phase,
+ * ch_t [21] = crouch weight, cam_pitch = -5, vh / vs = real speed forward / right (m/s),
+ * [30] = scripted travel direction (deg, + = right), [31] = AnimState.leg_yaw. */
+#define RUN_X         815.0f                               /* the Quarry pit floor: level */
+#define RUN_Z         575.0f
+#define RUN_SEGS      64
+#define RUN_TURN_S    0.6f                                 /* this long after a segment starts counts as the change */
+#define RUN_SOLE_M    0.02f                                /* a sole this close to the ground is standing on it */
+#define RUN_SMP       8192
+
+typedef struct RunSeg { float secs, deg, stick; } RunSeg;
+typedef struct RunSmp { float phase, v[6]; } RunSmp;       /* gait travelled; speed, leg yaw, pelvis, chest, head, waist */
+typedef struct RunSlide { double sum, along; int n; float worst, worst_t; } RunSlide;
+
+static int run_script(const char *s, RunSeg *seg)
+{
+    int n = 0;
+    while (*s) {
+        int used = 0;
+        if (n >= RUN_SEGS || sscanf(s, "%f:%f:%f%n", &seg[n].secs, &seg[n].deg, &seg[n].stick, &used) != 3) return -1;
+        s += used;
+        ++n;
+        if (*s == ',') ++s;
+        else if (*s) return -1;
+    }
+    return n;
+}
+
+static float wrap_deg(float a)
+{
+    a = fmodf(a, 360.0f);
+    return a > 180.0f ? a - 360.0f : (a < -180.0f ? a + 360.0f : a);
+}
+
+/* A part's yaw against the camera: the part yaws down the hierarchy (counter-clockwise), + = right. */
+static float part_yaw(const AnimPose *o, const AnimState *as, int part)
+{
+    float y = as->body_yaw;
+    for (int q = part; q < ACT_PART_COUNT; q = s_sk.parent[q]) y -= o->rot[q][0];
+    return wrap_deg(y);
+}
+
+static void print_worst(const char *what, const DropWorst *a, const DropWorst *b)
+{
+    static const char *k_ax[3] = { "yaw", "pitch", "roll" };
+    printf("  %-26s steady %5.1f deg (%s %s, t %.2f) | within %.1f s of a change %5.1f deg (%s %s, t %.2f)\n", what, a->v, k_part[a->part],
+           k_ax[a->axis], a->t, RUN_TURN_S, b->v, k_part[b->part], k_ax[b->axis], b->t);
+}
+
+static int run_run(const char *out, const char *script, int armed, int crouch, int aim)
+{
+    static RunSeg seg[RUN_SEGS];
+    static RunSmp smp[RUN_SMP];
+    const int nseg = run_script(script, seg);
+    if (nseg <= 0) { fprintf(stderr, "bad script: SECS:DEG:STICK, comma separated\n"); return 2; }
+    if (!load_actors() || !s_cvb) { fprintf(stderr, "actors.bin missing or bad\n"); return 1; }
+    const World *w = &s_world;
+    const float sdt = 1.0f / 57.42f;
+    FILE *f = fopen(out, "wb");
+    if (!f) { fprintf(stderr, "cannot write %s\n", out); return 1; }
+    uint32_t hd[12] = { 0x504F5244u, 1u, 0u, DROP_REC, DROP_INFO, ACT_PART_COUNT, s_nv, s_ni, s_cnv, s_cni, 0u, 0u };   /* "DROP" */
+    fwrite(hd, 4, 12, f);
+    fwrite(s_vb, MAP_VERTEX_STRIDE, s_nv, f); fwrite(s_ib, 2, s_ni, f);
+    fwrite(s_cvb, MAP_VERTEX_STRIDE, s_cnv, f); fwrite(s_cib, 2, s_cni, f);
+
+    Player p;
+    memset(&p, 0, sizeof p);
+    p.x = p.px = RUN_X; p.z = p.pz = RUN_Z;
+    p.y = p.py = ground_at(w, RUN_X, world_height(w, RUN_X, RUN_Z), RUN_Z); p.on_ground = 1;
+    const float y0 = p.y;
+    AnimState as;
+    anim_init(&as, 0.0f);
+    GameInput in;
+    memset(&in, 0, sizeof in);
+    in.crouch = (uint8_t)crouch;
+
+    static float rec[DROP_REC], bones[ACT_PART_COUNT * 12], pbones[ACT_PART_COUNT * 12];
+    AnimPose prev, prev2;
+    memset(&prev, 0, sizeof prev); memset(&prev2, 0, sizeof prev2);
+    DropWorst jw[2], dd[2], waist = { 0 }, hipw = { 0 };   /* [0] steady, [1] just after a change */
+    memset(jw, 0, sizeof jw); memset(dd, 0, sizeof dd);
+    float low = 9.0f, low_t = 0.0f, pyaw = 0.0f, t = 0.0f;
+    int low_foot = 0, have = 0, blocked = 0, air_all = 0, frames_all = 0;
+    uint32_t nfr = 0;
+
+    printf("run %s%s%s, %d segments. Mean over the last whole gait cycles (+- half swing); yaw + = right; slide = the sole's contact point\n",
+           armed ? "armed" : "unarmed", crouch ? " crouched" : "", aim ? " aiming" : "", nseg);
+    printf("  from t   dir stick | speed | leg_yaw (settled) | pelvis yaw    chest yaw     head yaw     | waist twist | slide L / R m/s (along travel) | feet off\n");
+    for (int si = 0; si < nseg; ++si) {
+        const int n = (int)(seg[si].secs / sdt + 0.5f);
+        const float a = seg[si].deg * 0.017453293f, t0 = t;
+        in.move_x = sinf(a) * seg[si].stick;
+        in.move_y = -cosf(a) * seg[si].stick;
+        RunSlide sl[2];
+        memset(sl, 0, sizeof sl);
+        int ns = 0, air = 0;
+        float gait = 0.0f;
+        for (int fr = 0; fr < n; ++fr, t += sdt) {
+            const int turn = (float)fr * sdt < RUN_TURN_S;
+            player_step(&p, w, &in, sdt, 0.0f);
+            blocked += p.blocked;
+            AnimInput ain;
+            fill_anim_input(&ain, &p, sdt, 0.0f);
+            ain.crouch = (uint8_t)crouch;
+            ain.aim = (uint8_t)aim;
+            const float ph0 = as.phase;
+            anim_step(&as, &ain, sdt);
+            gait += fabsf(wrap_deg((as.phase - ph0) * 360.0f)) / 360.0f;
+            AnimPose pose;
+            anim_pose(&as, 0.0f, 0.0f, armed, &pose);
+            pose.hidden |= 1u << ACT_HELMET | 1u << ACT_VEST | 1u << ACT_PACK | 1u << ACT_SHADOW;    /* basic clothes */
+            anim_bones(&pose, &s_sk, bones);
+            const float dx = p.x - p.px, dz = p.z - p.pz;
+
+            /* continuity: change per step, and change of that change (a pop stands out, fast smooth motion does not) */
+            for (int q = 0; q < ACT_PART_COUNT && have; ++q) {
+                if (pose.hidden & (1u << q)) continue;
+                for (int k = 0; k < 3; ++k) {
+                    const float d1 = wrap_deg(pose.rot[q][k] - prev.rot[q][k]), d0 = wrap_deg(prev.rot[q][k] - prev2.rot[q][k]);
+                    worst_of(&jw[turn], fabsf(d1), t, q, k);
+                    if (have > 1) worst_of(&dd[turn], fabsf(d1 - d0), t, q, k);
+                }
+            }
+            const float yp = part_yaw(&pose, &as, ACT_PELVIS), yc = part_yaw(&pose, &as, ACT_CHEST), yh = part_yaw(&pose, &as, ACT_HEAD);
+            const float tw = wrap_deg(yc - yp);
+            worst_of(&waist, fabsf(tw), t, ACT_CHEST, 0);
+            for (int q = 0; q < 2; ++q) worst_of(&hipw, fabsf(pose.rot[q ? ACT_THIGH_R : ACT_THIGH_L][0]), t, q ? ACT_THIGH_R : ACT_THIGH_L, 0);
+            if (ns < RUN_SMP) {
+                const RunSmp m = { gait, { sqrtf(dx * dx + dz * dz) / sdt, as.leg_yaw, yp, yc, yh, tw } };
+                smp[ns++] = m;
+            }
+
+            /* soles: the lowest boot vertex of each foot, now and where that same point was a step ago */
+            int up = 0;
+            for (int q = 0; q < 2; ++q) {
+                const int part = q ? ACT_SHIN_R : ACT_SHIN_L;
+                float best = 9.0f, b[3] = { 0, 0, 0 }, m[3] = { 0, 0, 0 };
+                for (uint32_t i = 0; i < s_nv; ++i) {
+                    const uint8_t *e = s_vb + i * MAP_VERTEX_STRIDE;
+                    if ((int16_t)le_rd16(e + 6) != part || (int16_t)le_rd16(e + 2) > 4) continue;    /* only the sole ring */
+                    const float r[3] = { (float)(int16_t)le_rd16(e) / ACTORS_MESH_UNITS, (float)(int16_t)le_rd16(e + 2) / ACTORS_MESH_UNITS,
+                                         (float)(int16_t)le_rd16(e + 4) / ACTORS_MESH_UNITS };
+                    float v[3];
+                    bone_point(bones + part * 12, r[0], r[1], r[2], v);
+                    if (v[1] < best) { best = v[1]; memcpy(b, v, sizeof b); memcpy(m, r, sizeof m); }
+                }
+                if (best < low) { low = best; low_t = t; low_foot = q; }
+                if (best >= RUN_SOLE_M) { ++up; continue; }
+                float o[3];
+                bone_point(pbones + part * 12, m[0], m[1], m[2], o);
+                if (!have || turn || o[1] >= RUN_SOLE_M) continue;
+                const float c1 = cosf(as.body_yaw * 0.017453293f), s1 = sinf(as.body_yaw * 0.017453293f);
+                const float c0 = cosf(pyaw * 0.017453293f), s0 = sinf(pyaw * 0.017453293f);
+                const float vx = (dx + (c1 * b[0] - s1 * b[2]) - (c0 * o[0] - s0 * o[2])) / sdt;
+                const float vz = (dz + (s1 * b[0] + c1 * b[2]) - (s0 * o[0] + c0 * o[2])) / sdt;
+                const float sp = sqrtf(vx * vx + vz * vz);
+                sl[q].sum += sp;
+                sl[q].along += vx * sinf(a) - vz * cosf(a);
+                ++sl[q].n;
+            }
+            if (up == 2) { ++air; ++air_all; }
+            ++frames_all;
+
+            const float info[DROP_INFO] = { t, 0.0f, as.body_yaw, 0.0f, -in.move_y, in.move_x, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                            0.0f, 2.0f, 0.0f, p.vy, 99.0f, 0.0f, 0.0f, 0.0f,
+                                            as.phase, as.crouch, as.air, as.land, as.speed, pose.root_y, 0.0f, -5.0f, -dz / sdt, dx / sdt,
+                                            seg[si].deg, as.leg_yaw };
+            memset(rec, 0, sizeof rec);                    /* no canopy */
+            memcpy(rec, info, sizeof info);
+            memcpy(rec + DROP_INFO, pose.rot, ACT_PART_COUNT * 3 * sizeof(float));
+            memcpy(rec + DROP_INFO + ACT_PART_COUNT * 3, bones, ACT_PART_COUNT * 12 * sizeof(float));
+            fwrite(rec, sizeof(float), DROP_REC, f);
+            ++nfr;
+            if (s_verbose)
+                printf("    %6.2f dir %4.0f leg_yaw %6.1f phase %.3f pelvis %6.1f chest %6.1f head %6.1f thigh %6.1f %6.1f shin %6.1f %6.1f root %+.3f\n", t,
+                       seg[si].deg, as.leg_yaw, as.phase, yp, yc, yh, pose.rot[ACT_THIGH_L][1], pose.rot[ACT_THIGH_R][1],
+                       pose.rot[ACT_SHIN_L][1], pose.rot[ACT_SHIN_R][1], pose.root_y);
+            prev2 = prev; prev = pose;
+            memcpy(pbones, bones, sizeof pbones);
+            pyaw = as.body_yaw;
+            if (have < 2) ++have;
+            p.x = RUN_X; p.px = RUN_X - dx;                /* back to the spot, same velocity */
+            p.z = RUN_Z; p.pz = RUN_Z - dz;
+            p.y = p.py = y0;
+        }
+        if (!ns) continue;
+        /* the last whole gait cycles, at most back to the end of the change */
+        const int first = (int)(RUN_TURN_S / sdt) < ns - 1 ? (int)(RUN_TURN_S / sdt) : ns - 1;
+        const float cyc = floorf(smp[ns - 1].phase - smp[first].phase);
+        int from = first;
+        if (cyc >= 1.0f) while (from < ns - 1 && smp[ns - 1].phase - smp[from + 1].phase >= cyc) ++from;
+        float mean[6], lo[6], hi[6];
+        for (int k = 0; k < 6; ++k) {
+            double sum = 0.0;
+            lo[k] = 1e9f; hi[k] = -1e9f;
+            for (int i = from; i < ns; ++i) {
+                const float v = smp[i].v[k];
+                sum += v;
+                if (v < lo[k]) lo[k] = v;
+                if (v > hi[k]) hi[k] = v;
+            }
+            mean[k] = (float)(sum / (double)(ns - from));
+        }
+        int set = ns - 1;                                  /* leg_yaw stays within 2 deg of its end value from here */
+        while (set > 0 && fabsf(smp[set - 1].v[1] - smp[ns - 1].v[1]) < 2.0f) --set;
+        printf("  %6.2f  %4.0f  %.2f | %5.2f | %6.1f  (%.2f s)  | %6.1f +-%4.1f %6.1f +-%4.1f %6.1f +-%4.1f | %5.1f +-%4.1f |", t0, seg[si].deg, seg[si].stick,
+               mean[0], smp[ns - 1].v[1], (float)set * sdt, mean[2], 0.5f * (hi[2] - lo[2]), mean[3], 0.5f * (hi[3] - lo[3]), mean[4],
+               0.5f * (hi[4] - lo[4]), mean[5], 0.5f * (hi[5] - lo[5]));
+        for (int q = 0; q < 2; ++q) {
+            if (sl[q].n) printf(" %5.2f (%+5.2f)", sl[q].sum / sl[q].n, sl[q].along / sl[q].n);
+            else printf("   -  (  -  )");
+        }
+        printf(" | %3.0f %%%s\n", 100.0f * (float)air / (float)ns, cyc >= 1.0f ? "" : "  (less than one gait cycle after the change)");
+    }
+    hd[2] = nfr;
+    fseek(f, 0, SEEK_SET);
+    fwrite(hd, 4, 12, f);
+    fclose(f);
+
+    printf("largest change in one 1/57.42 s step:\n");
+    print_worst("joint angle", &jw[0], &jw[1]);
+    print_worst("change of that (pops)", &dd[0], &dd[1]);
+    printf("largest twist: waist (chest against pelvis) %.1f deg (t %.2f), thigh yaw at the hip %.1f deg (t %.2f)\n", waist.v, waist.t, hipw.v, hipw.t);
+    printf("lowest sole vertex %+.3f m (%s foot, t %.2f); both soles over %.0f cm in %.0f %% of the frames\n", low, low_foot ? "right" : "left", low_t,
+           RUN_SOLE_M * 100.0f, 100.0f * (float)air_all / (float)(frames_all ? frames_all : 1));
+    if (blocked) printf("WARNING: %d steps blocked by the map\n", blocked);
+    printf("%u frames (%.2f s) -> %s\n", nfr, (float)nfr * sdt, out);
+    return 0;
+}
+
 static int run_pose(const char *out, int armed)
 {
     const World *w = &s_world;
@@ -1183,6 +1419,12 @@ int main(int argc, char **argv)
     if (!strcmp(mode, "drop")) {                          /* drop OUT.bin HEIGHT SCRIPT [AUTOOPEN]: the descent, see run_drop */
         if (argc < 6) { fprintf(stderr, "usage: drop OUT.bin HEIGHT SCRIPT [AUTOOPEN_M] [-v]\n"); return 2; }
         return run_drop(argv[3], (float)atof(argv[4]), argv[5], argc > 6 && argv[6][0] != '-' ? (float)atof(argv[6]) : CHUTE_AUTO_OPEN_M);
+    }
+    if (!strcmp(mode, "run")) {                           /* run OUT.bin SCRIPT [ARMED] [CROUCH] [AIM]: see run_run */
+        if (argc < 5) { fprintf(stderr, "usage: run OUT.bin SECS:DEG:STICK,... [ARMED] [CROUCH] [AIM] [-v]\n"); return 2; }
+        int o[3] = { 0, 0, 0 };
+        for (int i = 0; i < 3 && 5 + i < argc && argv[5 + i][0] != '-'; ++i) o[i] = atoi(argv[5 + i]) != 0;
+        return run_run(argv[3], argv[4], o[0], o[1], o[2]);
     }
     if (!strcmp(mode, "walk") && argc > 6) return run_walk(&s_world, (float)atof(argv[3]), (float)atof(argv[4]), (float)atof(argv[5]), (float)atof(argv[6]));
     if (!strcmp(mode, "path") && argc > 6) {             /* path X Z  YAW SECS  YAW SECS ...: chained walk, end state per leg (SECS < 0: jump first) */

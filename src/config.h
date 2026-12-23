@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.46-descent"
+#define GAME_VERSION  "0.0.47-diagonal"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -219,8 +219,19 @@
 #define ANIM_LAND_FLEX           0.75f  /* knee bend after a normal standing jump (1 = 88 deg) */
 #define ANIM_LAND_MIN_MPS        2.0f   /* slower touchdowns (kerbs, stairs) do not bend the knees */
 #define ANIM_TURN_DEG_S          900.0f /* body turn rate (the player follows the camera) */
-#define ANIM_HIP_TWIST           0.30f  /* share of the strafe turn taken by the pelvis; the thighs turn for the rest (user: the waist split) */
-#define ANIM_TORSO_FOLLOW        0.20f  /* share of the strafe turn the upper body follows (user); the head keeps looking ahead */
+/* Running at an angle to the view. Aiming, hitting or going backwards the chest keeps the facing: */
+#define ANIM_HIP_TWIST           0.30f  /* share of the turn taken by the pelvis; the thighs turn for the rest (user: the waist split) */
+#define ANIM_TORSO_FOLLOW        0.20f  /* share of the turn the upper body follows (user); the head keeps looking ahead */
+/* ... otherwise the whole body turns into the run and leans that way (user reference video): */
+#define ANIM_RUN_HIP             0.95f  /* shares of the turn: pelvis, */
+#define ANIM_RUN_CHEST           0.95f  /* chest */
+#define ANIM_RUN_HEAD            0.92f  /* and head */
+#define ANIM_RUN_LEAN_DEG        16.0f  /* extra lean into the run at 45 degrees and more (video: 30 in all) */
+#define ANIM_RUN_ELBOW_DEG       45.0f  /* empty hands: the elbow opens this much as the arm swings back */
+#define ANIM_LEG_TURN_DEG_S      540.0f /* the legs turn first ... */
+#define ANIM_RUN_TURN_HZ         2.6f   /* ... then hips, chest and head (video: half way in 0.11 - 0.17 s, no overshoot) */
+#define ANIM_FACE_HZ             4.5f   /* back to the view when aiming or hitting ... */
+#define ANIM_FACE_HOLD_S         0.45f  /* ... and this long after it, so a tapped shot does not leave sideways */
 #define DEV_DUMMIES_MAX          6      /* dev: animated soldiers around the player (debug.sr.dummies) */
 #define LOOT_MARKER_SCALE        1.35f  /* loot drawn larger than life so it reads on a 4.5" screen */
 #define PICKUP_REACH_M           1.8f   /* PICK UP appears for the nearest item within this */

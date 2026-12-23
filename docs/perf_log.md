@@ -1032,3 +1032,17 @@ Falling speed builds up and bleeds off gradually (9.3 m/s2, then eases in). Auto
 Largest whole-body change per 1/57.42 s step while opening 5.75 deg from a full dive (10.3 with the old canopy code at the new speeds). Canopy hands over to the landing collapse exactly. Hands 3.5 cm from the toggles when hanging (16 before), up to 5.8 cm off partway through a pull. Under the canopy the camera flattens steep views (-60 shows as -44 deg), otherwise the wing hid the soldier for about 1 s. Player selftest 0 failures, vault sweep 97.5%, jumps unchanged.
 
 Lava A3, scripted touches: level glide 13.9 / 15.7 m/s, dive 24.4 / 2.1 (still speeding up). 720x405, swap 1, four drops over Military Base, Industrial, the island centre and open ground: SurfaceFlinger 57.26 to 57.45 FPS, 16,563 triangles / 55 draws maximum, game CPU 2.4 to 3.0 ms mean. GPU time not measured.
+
+## 2026-12-23 - Diagonal running (0.0.47-diagonal)
+
+[Before and now](shots/Diagonal_compare.png) (PC render of the game's own animation code). Follows the ground part of the user's second reference video: a diagonal run there is the ordinary run with chest and head turned into the travel direction and leaning that way. Its legs are never in view and it has no pure sideways run; legs and 90 degrees are our own extension.
+
+| Yaw at a 45 / 90 degree run | Pelvis | Chest | Head |
+|---|---|---|---|
+| Before | 14 / 21 | 9 / 14 | 0 / 0 |
+| Now | 43 / 85 | 43 / 86 | 41 / 83 |
+| Video at 48 (by eye, +-12) | not visible | 45 | 47 |
+
+Aiming, shooting, hitting (and 0.45 s after) and running backwards keep the chest on the view as before. Empty hands: the elbow opens as the arm swings back. The change to a backwards run slows the stride and turns it round instead of reversing it in one frame. Foot sliding at 90 degrees 2.6 / 2.4 to 1.6 / 1.8 m/s (left / right foot, running right); unchanged at 45. Crouched soles still reach 12 cm into the ground, as before this change. Player selftest 0 failures, vault sweep 97.5%.
+
+Lava A3, scripted touches, swap 1, open ground: 720x405 57.39 FPS from SurfaceFlinger, 15,320 triangles / 34 draws maximum, soldiers 0.11 ms CPU mean; at the 854x480 setting 56.5 FPS (56.4 in M28c). Measured before the 0.45 s hold was added. GPU time not measured.

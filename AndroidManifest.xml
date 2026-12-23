@@ -2,8 +2,8 @@
 <!-- Survive Royale: pure native app (no Java/Kotlin), no permissions. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.surviveroyale.game"
-    android:versionCode="88"
-    android:versionName="0.0.46-descent"
+    android:versionCode="89"
+    android:versionName="0.0.47-diagonal"
     android:installLocation="internalOnly">
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="23" />
