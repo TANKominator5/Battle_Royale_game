@@ -39,11 +39,15 @@ static double pnoise(int x, int y, int cells, uint32_t s)
     return ab + (cd - ab) * ty;
 }
 
-/* Blue quadrants: pantiles, boards, neutral padding and concrete slabs. */
+/* Blue quadrants: pantiles, boards, road surface and concrete slabs. */
 static int surface(int x, int y, int channel, int grain)
 {
     const int noise = (grain - 128) / 2;
-    if (channel == 1) return grain;
+    if (channel == 1) {
+        /* Fine ground flecks over a quieter low-frequency pattern. */
+        const int speck = (int)(hash2(x, y, 115) & 63) - 32;
+        return 128 + noise + speck + (int)(pnoise(x, y, 96, 103) * 42) - 21;
+    }
     if (channel == 0) {
         const int course = y / 16;
         const int u = (x + 16 * (course & 1)) & 255;
@@ -59,7 +63,14 @@ static int surface(int x, int y, int channel, int grain)
         const int tone = (int)(hash2(u / 8, 3, 8) & 31) - 15;
         return (u % 8 < 2 ? 85 : u % 8 < 4 ? 153 : 136) + tone + noise;
     }
-    if (x < 128) return 128;
+    if (x < 128) {
+        /* Mirror along the road at each segment end to meet without seams. */
+        const int side = u < 64 ? u : 127 - u;
+        const int grit = (int)(hash2(u, v, 197) & 63) - 32;
+        const int edge = side < 10 + (grit + 32) / 16 ? 45 : 0;
+        const int rut = (side > 17 && side < 27) || (side > 43 && side < 53) ? -13 : 0;
+        return 128 + edge + rut + noise + grit;
+    }
     return (u % 24 < 2 || v % 24 < 2 ? 87 : 133) + noise;
 }
 

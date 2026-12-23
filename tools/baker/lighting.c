@@ -48,7 +48,7 @@ static double fbm2(double x, double z, double wl, uint32_t s)
 
 void terrain_light(Map *m)
 {
-    static const double grass[3] = { 0x6F, 0x7B, 0x3F }, dry[3] = { 0xA8, 0x9A, 0x55 };
+    static const double grass[3] = { 91, 124, 61 }, dry[3] = { 182, 157, 88 };
     static const double dirt[3] = { 0x8A, 0x7A, 0x5E }, rock[3] = { 0x77, 0x74, 0x6C };
     static const double sand[3] = { 0xB9, 0xAD, 0x88 }, under[3] = { 0x5E, 0x6B, 0x58 };
     static const double sun_c[3] = { 1.00, 0.91, 0.78 }, amb_c[3] = { 0.663, 0.714, 0.753 };
@@ -77,7 +77,9 @@ void terrain_light(Map *m)
                 weight = 90;
             } else {
                 const double road = m->roadmask[zi * HM_N + xi] / 255.0;
-                mix3(c, grass, dry, (m->design ? (h - 19.0) / 30.0 : (h - 12.0) / 26.0) + (n1 - 0.5) * 0.9);   /* design: greener */
+                const double patch = fbm2(x, z, 12.0, salt + 193u);
+                mix3(c, grass, dry, (m->design ? (h - 17.0) / 32.0 : (h - 12.0) / 26.0)
+                     + (n1 - 0.5) * 1.22 + (patch - 0.5) * 0.65);
                 if (n2 > 0.66) { mix3(t, c, dirt, (n2 - 0.66) / 0.14); memcpy(c, t, sizeof c); }
                 if (h < MAP_SEA_LEVEL_M + 1.3) { mix3(t, sand, c, (h - MAP_SEA_LEVEL_M - 0.6) / 0.7); memcpy(c, t, sizeof c); weight = 140; }
                 const double rk = clamp01((slope - 0.38) / 0.30) + clamp01((h - 37.0) / 6.0);
@@ -96,7 +98,7 @@ void terrain_light(Map *m)
                     if (f == 4) { memcpy(c, pave[(xi ^ zi) & 1], sizeof c); weight = 120; } else
                     memcpy(c, crop[f][row], sizeof c);
                 }
-                if (road > 0.0) { mix3(t, c, dirt, road * 0.55); memcpy(c, t, sizeof c); }   /* road shoulder */
+                if (road > 0.0) { mix3(t, c, dirt, road * (0.60 + 0.35 * patch)); memcpy(c, t, sizeof c); }
             }
 
             /* ---- sun: Lambert x soft shadow (ray-march towards the sun) ---- */

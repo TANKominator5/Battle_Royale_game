@@ -237,7 +237,10 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
                 const double wx = rd->x[pk] + px * side, wz = rd->z[pk] + pz * side;
                 const double y = (rd->bridge[pk] ? rd->y[pk] : hm_bilinear(m, wx, wz)) + lift_r;   /* decks: the profile */
                 road_colour(m, wx, wz, rd->asphalt, rgb);
-                put_vertex(vb, wx - ox, y, wz - oz, rgb, (uint8_t)(rd->asphalt ? 110 : 255));
+                put_vertex(vb, wx - ox, y, wz - oz, rgb, (uint8_t)(rd->asphalt ? 205 : 165));
+                /* Coordinates follow the ribbon through bends and chunk seams. */
+                le_wr16(vb->p + vb->size - MAP_VERTEX_STRIDE + 6,
+                        (uint16_t)MAP_SURFACE_UV((q & 1) ? 62 : 2, (pk & 1) ? 126 : 66));
                 if (y > *ymax) *ymax = y;
             }
             put_tri(ib, base, base + 2, base + 1);

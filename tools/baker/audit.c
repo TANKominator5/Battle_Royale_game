@@ -21,7 +21,7 @@ static int g_audit_debug;
 #define TAN_HALF_V   0.57735026918962576       /* tan(30 deg) = 1/sqrt(3) */
 #define ASPECT       (720.0 / 405.0)
 #define EXTRA_DRAWS  3                          /* player, sky, UI batch */
-#define EXTRA_TRIS   (156 + 64 + 500)
+#define EXTRA_TRIS   (1780 + 64 + 500)          /* current soldier LOD0, sky, HUD estimate */
 
 typedef struct Cam { double x, y, z, fx, fy, fz, rx, rz, ux, uy, uz; } Cam;
 

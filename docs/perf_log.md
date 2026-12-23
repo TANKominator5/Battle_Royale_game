@@ -912,3 +912,24 @@ Native screenshots: [house before](shots/G1_house_before.png), [after](shots/G1_
 ## G1b — doorways and window edges (2026-12-22)
 
 Crossroads 20-bot spot check, A3 at 720x405: 17,466 triangles / 53 draws peak, 57.03 FPS (125/1/0/0), fence GPU 6.55 ms average / 10.38 peak. PSS 9,668 KiB; world VB+IB 8,344,188 bytes; RGB565 detail 174,762 bytes. Map audit 14,500 / 28, area 3,576 / 608. Vault sweep 97.5%. Release verified and installed: cold start 503 ms, map load 104.1 ms, no GL init errors. [House](shots/G1b_house.png), [threshold](shots/G1b_cottage.png), [inside](shots/G1b_inside.png), [window](shots/G1b_window.png).
+
+## G2 — countryside and roads (2026-12-23)
+
+Lava A3, vsync on, 18,000/60 typical and 20,000/90 heavy trial. SurfaceFlinger samples (126 gaps), dev profile window maxima. Crossroads: 20 armed bots at 303 499 70 and 19 at 280 520 180. GPU values are fence mean / peak in ms. The native combat tests were repeated without fences because the measurement slowed presentation.
+
+| Scene | Resolution | Peak tris / draws | Display FPS | GPU ms |
+|---|---|---:|---:|---:|
+| Country 400 650 180 | 720x405 | 13,528 / 32 | 57.43 | 5.90 / 8.79 |
+| Crossroads 20 | 720x405 | 19,268 / 48 | 57.42 | 7.26 / 12.18 |
+| Crossroads 19 | 720x405 | 19,458 / 53 | 57.32 | 7.15 / 15.01 |
+| Country | 854x480 | 13,568 / 34 | 56.52 | 13.47 / 29.60 |
+| Crossroads 20 | 854x480 | 18,528 / 46 | 49.55 | 15.51 / 23.74 |
+| Crossroads 19 | 854x480 | 19,540 / 51 | 50.99 | 14.34 / 21.85 |
+| Crossroads 20, fences off | 854x480 | 18,654 / 48 | 56.52 | — |
+| Crossroads 19, fences off | 854x480 | 19,474 / 52 | 56.09 | — |
+
+GPU peaks exceeded 8 ms at both resolutions; native averages also exceeded it. Native 5.1 min autopilot: first and last 20 windows 56.43 FPS each, battery 24.8 to 26.1 C, 0 crash/ANR lines, PSS 10.4–11.8 MiB, peaks 16,762 triangles and 53 draws. World VB+IB 9,367,392 B (+1,023,204 B); detail texture 174,762 B unchanged. This short run covers part of one match.
+
+Map audit: 30,752 views, max 16,546 / 28 with corrected player estimate (156 to 1,780). Area max 3,576 / 608. Only chunk metadata, world vertices, indices and report changed in map.bin. Player self-test passed, vault sweep 97.5%. Final bake includes the complete audit verdict. Release VERIFY passed; APK 17,466,538 B, map 10,119,984 B, cold start 381 ms, map load 124.7 ms, 0 GL init errors.
+
+[Forest before](shots/G2_forest_before.png) / [after](shots/G2_forest.png), [rock before](shots/G2_stone_before.png) / [after](shots/G2_stone.png), [lane before](shots/G2_lane_before.png) / [after](shots/G2_lane.png), [junction before](shots/G2_road_before.png) / [after](shots/G2_road.png).

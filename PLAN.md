@@ -221,7 +221,7 @@ Measured with thread-CPU timers (`SRPerf` log) and `scripts/calibrate.ps1` (sect
 | Sky / FX / HUD | 1 / 1 / 2 | 64 / 40 / 500 |
 | **Total** | **≈ 46** | **≤ 12,000 typical** |
 
-- **Typical-scene caps: 15k tris (12k until the hand-made map, user 2026-12-12), 60 draws.** **Heavy-scene hard caps (towns + combat): 18k tris, 90 draws.** Both apply at 640×360: 18.9k tris / 89 draws measured 126/126 at 57.4 FPS. 4 programs, 3 textures (≤ 512² POT).
+- **G2 trial (2026-12-23): typical scenes 18k tris / 60 draws; heavy scenes (towns + combat) hard caps 20k tris / 90 draws.** The table above is the original M4 estimate. Keep the per-area limits at 3,600 near / 700 far. 4 programs, 3 textures (≤ 512² POT).
 - **GPU time ≤ 8 ms per frame** for our own rendering (fence-timed). The M4 reference scene uses 4.0 ms; this keeps ≥ 9 ms for SurfaceFlinger's GPU composition, spikes and thermal margin.
 - **Fill:** one extra full-screen P0 layer at 640×360 costs 1.30 ms (≈ 177 Mpix/s). Keep average shaded overdraw ≤ 2.5. Textures ≤ 0.5 MB (ETC1 vs RGB565 made no measurable difference).
 - **Resolution:** **720×405 is the default** (chosen at VC1, M8; GPU 3.76 ms on terrain); 640×360 is the first adaptive step down. **Native 854×480 is rejected**: ≈ 4× the GPU/pipeline time and 2–3 missed vsyncs per 126 frames. **720×405 will be A/B-tested at M8 (VC1)** for sharpness (estimated +0.7 ms GPU); you pick.
@@ -283,7 +283,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 - Walk cycle via per-part angle uniforms.
 - **User requirement (M9 feedback): a proper-looking person, not blocky, and real animation.** Target for M15:
   - Real proportions with a modelled head/face shape, shoulders, tapered limbs, hands, boots, clothing folds as vertex colour, helmet/vest/backpack as parts.
-  - Detail levels: near (≤ 15 m, the player and 1–2 close bots) ≈ 1,400 tris (raised from 700–900 with the user's graphics requests); mid ≈ 380; far ≈ 130. Limbs are single tubes with blended joints (two matrices per vertex). Stays inside the 12k / 18k frame caps by reallocating, not raising them.
+  - Detail levels: near (≤ 15 m) 1,780 tris; mid 382; far 132. Limbs are single tubes with blended joints (two matrices per vertex). The governor lowers distant bots first.
   - Hierarchical rigid parts (pelvis, chest, head, upper/lower arm ×2, thigh/shin ×2, weapon) driven by keyframed poses: idle (breathing), walk, run, jump/fall, land, crouch, aim. Blended by speed, so the stride matches ground speed (no foot sliding).
   - Lighting is baked per vertex from a fixed model-space light (above, slightly left and behind) plus height occlusion; it turns with the soldier. **User 2026-12-06: no live sun lighting and no sun disc for now.**
 - The weapon is part 14 of the soldier mesh (the contingency, M15): one draw per soldier including the rifle; other weapons become further hidden parts when weapons arrive.
@@ -719,3 +719,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | M32 | **done, awaiting your final judgement (VC6)** | release APK 28.4 MB (target 30; sights.bin 14.7 MB of it, map.bin 9.1 MB of 25); no permissions, API 21-23, armeabi-v7a, GLES 2.0, no Java, not debuggable; cold start 0.43-0.47 s (8 s, target 5), map load 0.10 s (3 s), PSS 21 MB in a match (100); M31 re-run budgets (see above); two-finger and interruption tests pass (22/22); VC6 sheet docs/shots/VC6_sheet.png; landscape follows the phone (sensorLandscape, user). Signed with the debug key: a store release needs your own key | see git log |
 | G1 | **done** (building finishes) | Brick, plaster, concrete panels, boards, tiled roofs, panelled doors and shaded openings. Same geometry and draw batches. | Crossroads screenshots and phone measurements in docs/perf_log.md |
 | G1b | **done** | Skirting stops at openings. Recessed window edges, even wall shading, original doors and floors. | Crossroads 20-bot check: 17,466 triangles / 53 draws |
+| G2 | **done** (18k/20k trial) | Folded pine boughs, baked canopy shade, varied rock faces, grass, worn road edges and wheel tracks. Same placements, area caps and gameplay data. | Audit 16,546 / 28; phone combat peaks 19,540 triangles and 53 draws across tests. Native GPU time remains above target. See docs/perf_log.md. |

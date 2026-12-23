@@ -7,7 +7,7 @@
  *          not in water, on roads, on site pads or slopes > 35 deg; 3.2 m spacing.
  *   Rocks: biased to slopes, 3 m spacing from rocks, 2.5 m from pines.
  * Meshes (merged into the chunk meshes, flat-shaded, no alpha):
- *   pine  LOD0 18 / 24 tris (tapered trunk + 3 / 4 jagged tiers), LOD1 6 tris (2 tiers);
+ *   pine  LOD0 24 / 32 tris (tapered trunk + 3 / 4 jagged tiers), LOD1 6 tris (2 tiers);
  *         see "Pines" below
  *   rock  LOD0 18 tris (two jittered hexagonal rings + top), LOD1 4 tris (big rocks only)
  * Lighting: Lambert (wrapped for foliage) x terrain sun visibility at the base,
@@ -229,8 +229,17 @@ static void contact_disc(Map *m, double x, double z, double rc, double strength)
 void statics_contact(Map *m)
 {
     for (int i = 0; i < HM_N * HM_N; ++i) m->contact[i] = 1.0f;
-    for (int i = 0; i < m->ntrees; ++i) contact_disc(m, m->trees[i].x, m->trees[i].z, m->trees[i].r * 1.4, 0.32);
-    for (int i = 0; i < m->nrocks; ++i) contact_disc(m, m->rocks[i].x, m->rocks[i].z, m->rocks[i].r * 1.4, 0.25);
+    for (int i = 0; i < m->ntrees; ++i) {
+        const Tree *t = &m->trees[i];
+        contact_disc(m, t->x, t->z, t->r * 1.8, 0.47);
+        /* Soft canopy shade baked opposite the sun, fading towards the tip. */
+        for (int j = 1; j <= 3; ++j) {
+            double d = t->h * 0.24 * j;
+            contact_disc(m, t->x - d * MAP_SUN_X, t->z - d * MAP_SUN_Z,
+                         t->r * (2.1 - 0.19 * j), 0.37 - 0.04 * j);
+        }
+    }
+    for (int i = 0; i < m->nrocks; ++i) contact_disc(m, m->rocks[i].x, m->rocks[i].z, m->rocks[i].r * 1.9, 0.48);
     /* Houses: -35 % at the walls, fading out 2.5 m away. */
     for (int i = 0; i < m->nhouses; ++i) {
         const House *h = &m->houses[i];
@@ -336,15 +345,13 @@ static void rot(double c, double s, double lx, double lz, double *wx, double *wz
 }
 
 /* ---- Pines ---------------------------------------------------------------------
- * Look pass (user, 2026-12-06): same trees, colliders and triangle counts, nicer
- * shape and colour.
- *   LOD0 small/mid (h < 10.5): trunk 3 + three pentagonal tiers 15 = 18 tris
- *   LOD0 tall:                 trunk 3 + hexagonal tier 6 + three pentagonal 15 = 24
+ *   LOD0 small/mid (h < 10.5): 18 + 2 extra points per tier = 24 tris
+ *   LOD0 tall:                 24 + 2 extra points per tier = 32 tris
  *   LOD1:                      two triangular tiers 3 + 3 = 6 (same layered outline)
  * Tiers narrow towards the top; each ring is jagged (per-vertex reach and droop:
  * the longest branches hang lowest) and turned by a per-tier angle; the top
- * leans a little. Every ring vertex stays inside the old bottom-tier hexagon,
- * so the chunk bounds (and the view audit) cannot grow. Colour: per-tree tint
+ * leans a little. Every ring vertex stays inside the old bottom-tier hexagon.
+ * Colour: per-tree tint
  * between blue-green and yellow-green; light tips, dark inner needles under
  * the tier above, a lit leader at the top. All variation comes from a hash of
  * the tree position (no RNG draws). */
@@ -430,15 +437,15 @@ static void emit_tier(Emit *e, const Tree *t, uint32_t salt, int ti, const Tier 
         else if (d->n == 6) { dx = k_hex[k][0]; dz = k_hex[k][1]; }
         else { dx = k_hex[k * 2][0]; dz = k_hex[k * 2][1]; }
         const double u = jag ? hash01(salt, 16 + ti * 8 + k) : 1.0;
-        const double reach = R * (0.80 + 0.20 * u), droop = H * (jag ? 0.010 + 0.050 * u : 0.02);
+        const double reach = R * (0.75 + 0.25 * u), droop = H * (jag ? 0.005 + 0.075 * u : 0.02);
         double lx, lz, wx, wz;
         rot(rc, rs, dx * reach, dz * reach, &lx, &lz);
         clamp_hex(&lx, &lz, t->r);
         rot(t->c, t->s, lx, lz, &wx, &wz);
         ring[k][0] = t->x + wx; ring[k][1] = t->y + d->y_ring * H - droop; ring[k][2] = t->z + wz;
-        /* tips: a little lighter and warmer, +-4 % per vertex */
-        const double v = 0.96 + 0.08 * hash01(salt, 64 + ti * 8 + k);
-        tip[k][0] = tint[0] * 1.05 * v; tip[k][1] = tint[1] * 1.04 * v; tip[k][2] = tint[2] * 0.99 * v;
+        /* Warmer outer needles, +/-12% per tip. */
+        const double v = 0.88 + 0.24 * hash01(salt, 64 + ti * 8 + k);
+        tip[k][0] = tint[0] * 1.21 * v; tip[k][1] = tint[1] * 1.17 * v; tip[k][2] = tint[2] * 1.02 * v;
     }
     double apex[3] = { t->x, t->y + d->y_apex * H, t->z };
     double in[3];
@@ -458,13 +465,26 @@ static void emit_tier(Emit *e, const Tree *t, uint32_t salt, int ti, const Tier 
         const double alb[3][3] = { { tip[k][0], tip[k][1], tip[k][2] }, { tip[k1][0], tip[k1][1], tip[k1][2] },
                                    { in[0], in[1], in[2] } };
         const double ao[3] = { d->ao_ring, d->ao_ring, d->ao_apex };
-        lit_tri(e, p, alb, ao, sun, 0.5, 0.80, centre, 100);
+        if (jag && (k == 0 || k == d->n / 2)) {
+            /* Fold two edges up and inward to separate drooping boughs. */
+            const double notch[3] = { t->x + 0.32 * (p[0][0] + p[1][0] - 2 * t->x),
+                                      t->y + (d->y_ring + 0.065) * H,
+                                      t->z + 0.32 * (p[0][2] + p[1][2] - 2 * t->z) };
+            for (int j = 0; j < 2; ++j) {
+                double face[3][3], col[3][3];
+                memcpy(face, p, sizeof face);
+                memcpy(col, alb, sizeof col);
+                memcpy(face[j], notch, sizeof notch);
+                for (int c = 0; c < 3; ++c) col[j][c] = tint[c] * 0.68;
+                lit_tri(e, face, col, ao, sun, 0.45, 0.80, centre, 190);
+            }
+        } else lit_tri(e, p, alb, ao, sun, 0.45, 0.80, centre, 190);
     }
 }
 
 static void emit_tree(Emit *e, const Map *m, const Tree *t, int lod)
 {
-    static const double blue[3] = { 0x35, 0x58, 0x3C }, base[3] = { 0x3E, 0x5A, 0x2A }, yellow[3] = { 0x4A, 0x5E, 0x2C };
+    static const double blue[3] = { 43, 84, 69 }, base[3] = { 57, 91, 47 }, yellow[3] = { 88, 106, 45 };
     static const double bark[3] = { 0x5C, 0x43, 0x2E };
     const uint32_t salt = tree_salt(t);
     const double sun = sun_vis(m, t->x, t->z), H = t->h;
@@ -496,7 +516,10 @@ static void emit_tree(Emit *e, const Map *m, const Tree *t, int lod)
         const double alb[3][3] = { { bark[0], bark[1], bark[2] }, { bark[0], bark[1], bark[2] },
                                    { bark[0] * 0.8, bark[1] * 0.8, bark[2] * 0.8 } };
         const double ao[3] = { 0.55, 0.55, 0.40 };
-        lit_tri(e, p, alb, ao, sun, 0.15, 0.80, centre, 80);
+        lit_tri(e, p, alb, ao, sun, 0.15, 0.80, centre, 245);
+        const uint16_t plane = fabs(p[0][0]-p[1][0]) > fabs(p[0][2]-p[1][2]) ? 1 : 2;
+        for (int i = 1; i <= 3; ++i)
+            le_wr16(e->vb->p + e->vb->size - i * MAP_VERTEX_STRIDE + 6, plane);
     }
     static const Tier small[3] = {
         { 5, 0.19, 0.60, 1.00, 0.84, 0.36, 0 }, { 5, 0.41, 0.81, 0.74, 0.90, 0.42, 0 }, { 5, 0.62, 1.00, 0.47, 0.96, 1.00, 1 },
@@ -523,7 +546,8 @@ static double jitter(uint32_t salt, int k)
 
 static void emit_rock(Emit *e, const Map *m, const Rock *r, int lod)
 {
-    static const double stone[3] = { 0x77, 0x74, 0x6C };
+    const double warmth = hash01(r->salt, 33);
+    const double stone[3] = { 103 + 36 * warmth, 113 + 10 * warmth, 119 - 21 * warmth };
     const double sun = sun_vis(m, r->x, r->z);
     const double centre[3] = { r->x, r->y + r->h * 0.3, r->z };
     if (lod == 1) {
@@ -550,7 +574,7 @@ static void emit_rock(Emit *e, const Map *m, const Rock *r, int lod)
         const double mx = (k_hex[k][0] + k_hex[(k + 1) % 6][0]) * 0.5 / 0.86602540378443865;
         const double mz = (k_hex[k][1] + k_hex[(k + 1) % 6][1]) * 0.5 / 0.86602540378443865;
         rot(r->c, r->s, mx * 0.7 * r->r * j1, mz * 0.7 * r->r * j1, &ax, &az);
-        ring1[k][0] = r->x + ax; ring1[k][1] = r->y + 0.55 * r->h * j1; ring1[k][2] = r->z + az;
+        ring1[k][0] = r->x + ax; ring1[k][1] = r->y + (0.64 + 0.17 * mx) * r->h * j1; ring1[k][2] = r->z + az;
     }
     apex[0] = r->x + (jitter(r->salt, 13) - 1.0) * r->r * 0.5;
     apex[1] = r->y + r->h * jitter(r->salt, 12);
@@ -563,10 +587,11 @@ static void emit_rock(Emit *e, const Map *m, const Rock *r, int lod)
                                  { ring1[k1][0], ring1[k1][1], ring1[k1][2] } };
         const double c[3][3] = { { ring1[k][0], ring1[k][1], ring1[k][2] }, { ring1[k1][0], ring1[k1][1], ring1[k1][2] },
                                  { apex[0], apex[1], apex[2] } };
-        const double ao_a[3] = { 0.55, 0.55, 0.85 }, ao_b[3] = { 0.85, 0.55, 0.85 }, ao_c[3] = { 0.85, 0.85, 1.0 };
-        tri(e, a, ao_a, stone, r->var, sun, 0.0, centre, 90);
-        tri(e, b, ao_b, stone, r->var, sun, 0.0, centre, 90);
-        tri(e, c, ao_c, stone, r->var, sun, 0.0, centre, 90);
+        const double ao_a[3] = { 0.36, 0.36, 0.85 }, ao_b[3] = { 0.85, 0.36, 0.85 }, ao_c[3] = { 0.94, 0.94, 1.05 };
+        const double vein = r->var * (0.88 + 0.22 * hash01(r->salt, k + 40));
+        tri(e, a, ao_a, stone, vein, sun, 0.0, centre, 235);
+        tri(e, b, ao_b, stone, vein, sun, 0.0, centre, 235);
+        tri(e, c, ao_c, stone, r->var, sun, 0.0, centre, 210);
     }
 }
 

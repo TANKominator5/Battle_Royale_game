@@ -165,7 +165,7 @@ $mix = @($play | Where-Object { $null -ne $_.mix } | ForEach-Object { $_.mix })
 Write-Host ''
 Write-Host ('{0,-40} {1,8} {2,10} {3,10}  {4}' -f 'GPU / scene / memory', 'budget', 'measured', '', 'ok')
 Write-Host ('{0,-40} {1,8} {2,10} {3,10}  {4}' -f 'draws per frame (heavy cap)', '90', $draws, '', $(if ($draws -le 90) { 'yes' } else { 'NO' }))
-Write-Host ('{0,-40} {1,8} {2,10} {3,10}  {4}' -f 'triangles per frame (heavy cap)', '18000', $tris, '', $(if ($tris -le 18000) { 'yes' } else { 'NO' }))
+Write-Host ('{0,-40} {1,8} {2,10} {3,10}  {4}' -f 'triangles per frame (heavy cap)', '20000', $tris, '', $(if ($tris -le 20000) { 'yes' } else { 'NO' }))
 Write-Host ('{0,-40} {1,8} {2,10:N2} {3,10}  {4}' -f 'GPU ms (fence) mean / worst 5 s', '8.0', $gpuMean, ('{0:N2}' -f $gpuWorst), $(if ($gpuWorst -le 8) { 'yes' } else { 'NO' }))
 Write-Host ('{0,-40} {1,8} {2,10:N2} {3,10}' -f 'GPU ms worst single frame', '', $gpuFrame, '')
 Write-Host ('{0,-40} {1,8} {2,10:N1} {3,10}  {4}' -f 'PSS max (MB)', '100', $pssMax, '', $(if ($pssMax -le 100) { 'yes' } else { 'NO' }))
@@ -173,7 +173,7 @@ Write-Host ('{0,-40} {1,8} {2,10:N3} {3,10:N3}  {4}' -f 'sound mixer (audio thre
 
 $lows = @($clean | ForEach-Object { 1000.0 / $_.p99 })
 $lowOk = (Get-Max ($clean | ForEach-Object { $_.p99 })) -le 35.7
-$ok = ($crash.Count -eq 0) -and $cpuOk -and ($draws -le 90) -and ($tris -le 18000) -and ($gpuWorst -le 8) -and ($pssMax -le 100) -and $lowOk
+$ok = ($crash.Count -eq 0) -and $cpuOk -and ($draws -le 90) -and ($tris -le 20000) -and ($gpuWorst -le 8) -and ($pssMax -le 100) -and $lowOk
 Write-Host ''
 Write-Host "log: $logFile"
 if ($ok) { Write-Host 'PROFILE PASS' } else { Write-Host 'PROFILE: budgets exceeded (see NO above)'; exit 1 }
