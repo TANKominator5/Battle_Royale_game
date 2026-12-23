@@ -1009,3 +1009,7 @@ Map 10,434,160 B. Only the mesh, chunk and stats sections changed. The existing 
 [Filmstrip](shots/Jump_strip.png) (top: standing, bottom: running; PC render of the game's own animation code). Replaces one fixed air pose and a landing crouch that snapped on in one frame. Jump height, speed and air time unchanged. Lowest sole on the flat test spot -0.4 cm standing, -1.2 cm running (from the run cycle). Player selftest 0 failures, vault sweep 97.5%.
 
 Lava A3, 720x405, swap 1, 6 dummies (one hopping): 57.42 FPS, 126 single refreshes, 17,015 triangles / 44 draws maximum, actors 0.40 / 0.70 ms mean / max. Release 17,781,930 B, start 398 ms, zero GL init errors. The running jump was not captured on the phone.
+
+## 2026-12-23 - Crouch while sprint locked (0.0.45-crouch)
+
+The lock cleared the crouch on every frame; now only engaging it stands the player up. Lava A3 two-touch test: 8 / 8, crouched about 2.7 m/s with the lock on, about 7.4 m/s after standing up (rough: timed over adb; the game speeds are 2.5 and 6.6). No rendering change, frame rate not measured again.

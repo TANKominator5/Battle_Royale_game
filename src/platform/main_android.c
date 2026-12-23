@@ -115,6 +115,7 @@ typedef struct App {
     uint8_t    heli_jump;           /* JUMP pressed in the helicopter (latched until a sim step) */
     float      menu_t;
     uint8_t    crouched;            /* crouch toggle (M19) */
+    uint8_t    lock_prev;           /* sprint lock last frame (engaging it stands up) */
     uint32_t   jumps;               /* jump presses (dev: 2-touch tests) */
     float      hp;                  /* mirror of health.hp for the HUD */
     Health     health;              /* M23: HP, meds, damage directions */
@@ -1545,9 +1546,11 @@ static void app_update_input(App *a)
 #if SR_DEV_TOOLS
     if (controls_pressed(c, BTN_FIRE)) a->fire_ray_pending = 1;    /* dev ray readout (M12) */
 #endif
-    /* M19 crouch: tap toggles; sprint lock or JUMP stands up (JUMP from a crouch only stands). */
+    /* M19 crouch: tap toggles; engaging the sprint lock or JUMP stands up (JUMP from a crouch only stands).
+     * CROUCH while locked keeps moving at crouch speed; standing up sprints on (user). */
+    if (c->stick.sprint_lock && !a->lock_prev) a->crouched = 0;
+    a->lock_prev = c->stick.sprint_lock;
     if (controls_pressed(c, BTN_CROUCH)) a->crouched ^= 1u;
-    if (c->stick.sprint_lock) a->crouched = 0;
     if (controls_pressed(c, BTN_JUMP)) {
         /* VAULT works from a crouch too (after M31: it only stood up before) */
         const int vault = a->crouched && player_can_vault(&a->game.player, &a->world, a->game.yaw_deg);
@@ -1555,6 +1558,7 @@ static void app_update_input(App *a)
         else { a->crouched = 0; a->gin.jump_pressed = 1; a->jumps++; }  /* latched */
     }
     a->gin.crouch = a->crouched;
+    if (a->crouched) a->gin.sprint = 0;
     a->controls.btn[BTN_CROUCH].active = a->crouched;
     {   /* per frame: low latency; slower through a magnified sight */
         const Inventory *iv = &a->inv;

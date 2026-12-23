@@ -51,9 +51,9 @@ function Two([int[]]$v, [int]$ms, [int]$on, [int]$off) {
     Get-ToolOutput $Adb $a | Out-Null
     Start-Sleep -Milliseconds 400
 }
-function Reset-Spot {
+function Reset-Spot([string]$at = '500 500 0') {
     Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp ''") | Out-Null; Start-Sleep 1.3   # let the game see the change
-    Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp '500 500 0'") | Out-Null; Start-Sleep 1.5
+    Get-ToolOutput $Adb @('shell', "setprop debug.sr.tp '$at'") | Out-Null; Start-Sleep 1.5
 }
 Get-ToolOutput $Adb @('shell', "setprop debug.sr.god 1") | Out-Null      # the hunting bots (user) must not kill the test player
 $fail = 0
@@ -102,6 +102,22 @@ $s1 = Get-State
 Two @(150, 370, 150, 370, 812, 236, 812, 236) 600 200 300
 $s2 = Get-State
 Check (($s1.Crouch -eq 1) -and ($s2.Crouch -eq 0)) 'move + crouch toggle' ("crouch {0} -> {1} -> {2}" -f $s0.Crouch, $s1.Crouch, $s2.Crouch)
+
+# 5b. CROUCH while sprint locked: crouched and still moving, slower; CROUCH again sprints on (user)
+function Get-Speed {                                          # m/s between two state reads (the read delay is about equal)
+    $p0 = Get-State; $w = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 700
+    $p1 = Get-State; $sec = $w.Elapsed.TotalSeconds
+    $p1 | Add-Member Speed ([math]::Sqrt(($p1.X - $p0.X) * ($p1.X - $p0.X) + ($p1.Z - $p0.Z) * ($p1.Z - $p0.Z)) / $sec) -PassThru
+}
+Reset-Spot '700 400 0'                                        # 75 m of open ground ahead (500 500 runs into the lake)
+Two @(150, 370, 150, 205, 150, 370, 150, 370) 900 0 0
+Two @(812, 236, 812, 236, 812, 236, 812, 236) 120 0 0
+$s1 = Get-Speed
+Two @(812, 236, 812, 236, 812, 236, 812, 236) 120 0 0
+$s2 = Get-Speed
+Check (($s1.Crouch -eq 1) -and ($s1.Sprint -eq 1) -and ($s1.Speed -gt 1.5) -and ($s1.Speed -lt 3.8)) 'sprint lock + crouch' ("crouch {0}, lock {1}, about {2:N1} m/s" -f $s1.Crouch, $s1.Sprint, $s1.Speed)
+Check (($s2.Crouch -eq 0) -and ($s2.Sprint -eq 1) -and ($s2.Speed -gt 4.5)) 'sprint lock + stand up again' ("crouch {0}, lock {1}, about {2:N1} m/s" -f $s2.Crouch, $s2.Sprint, $s2.Speed)
+Two @(150, 370, 150, 370, 150, 370, 150, 370) 150 0 0        # touch the stick: unlock
 
 # 6. move while the inventory is open (BAG tap, then stick)
 Reset-Spot; $s0 = Get-State
