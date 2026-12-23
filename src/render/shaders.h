@@ -93,6 +93,9 @@ static const char k_char_vs[] =
     "attribute vec4 a_col;\n"
     "uniform mat4 u_mvp;\n"
     "uniform vec4 u_bone[48];\n"
+    "uniform float u_cloth;\n"
+    "varying mediump vec2 v_fabric;\n"
+    "varying lowp float v_pattern;\n"
     "uniform vec4 u_tint[16];\n"
     "uniform float u_fog_amt;\n"
     "varying lowp vec3 v_col;\n"
@@ -109,15 +112,22 @@ static const char k_char_vs[] =
     "    gl_Position = u_mvp * vec4(q, 1.0);\n"
     "    v_fog = u_fog_amt;\n"
     "    v_col = a_col.rgb * u_tint[i].rgb;\n"
+    /* Rest pose projection in 1024 units/m. Keep a gutter around the cloth. */
+    "    v_fabric = clamp(vec2(192.0,181.0) + vec2((p.x + 0.37*p.z)*0.20, abs(abs(p.y-520.0)-520.0)*0.13), vec2(133.0,181.0), vec2(251.0,251.0))/256.0;\n"
+    "    v_pattern = (1.0-u_tint[i].a)*u_cloth;\n"
     "}\n";
 
 static const char k_char_fs[] =
     "precision mediump float;\n"
+    "uniform sampler2D u_detail;\n"
+    "varying mediump vec2 v_fabric;\n"
+    "varying lowp float v_pattern;\n"
     "uniform lowp vec3 u_fog_col;\n"
     "varying lowp vec3 v_col;\n"
     "varying lowp float v_fog;\n"
     "void main() {\n"
-    "    gl_FragColor = vec4(mix(v_col, u_fog_col, v_fog), 1.0);\n"
+    "    lowp float dye = (texture2D(u_detail,v_fabric).b - 0.5)*v_pattern;\n"
+    "    gl_FragColor = vec4(mix(v_col * (1.0 + dye*vec3(2.4,1.8,1.5)), u_fog_col, v_fog), 1.0);\n"
     "}\n";
 
 /* M4 calibration scene's character shader (dev builds): rigid parts rotated

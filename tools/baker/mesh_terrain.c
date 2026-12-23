@@ -479,7 +479,7 @@ static void prop_face(Bytes *vb, int finish, int face, int crosswise)
     case FINISH_TRACK: y = 50; h = 12; lower = 0.91; upper = 1.38; break;
     case FINISH_TANK: x = 106; y = 42; w = h = 20; break;
     case FINISH_WOOD: y = 2; w = 60; h = 12; turn = !face; strength = 160; break;
-    case FINISH_CONCRETE: y = 66; w = h = 60; strength = 155; break;
+    case FINISH_CONCRETE: y = 66; w = 60; h = 20; strength = 155; break;
     case FINISH_GLASS: strength = 0; lower = 0.54; upper = 1.75; break;
     case FINISH_GRILLE: y = 2; w = 60; h = 12; strength = 255; turn = 1; break;
     case FINISH_RAIL: x = 106; y = 42; w = h = 20; strength = 185; break;

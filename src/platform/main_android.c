@@ -2218,7 +2218,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     (void)alpha;
     /* Governor: the room the soldiers have left under the heavy-scene cap (the scenery is drawn by now). */
     const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (int)a->rend.counters.tris;
-    const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, room > 1 ? room : 1, &a->rend.counters);
+    const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, room > 1 ? room : 1, a->rend.detail.tex, &a->rend.counters);
 #if SR_DEV_TOOLS
     PF_ADD(a, PF_ACTORS, clock_thread_cpu_ns() - c0);
     a->act_cpu_acc_ns += clock_thread_cpu_ns() - c0;

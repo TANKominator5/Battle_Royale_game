@@ -22,7 +22,7 @@ typedef struct ActorLod {
 typedef struct ActorsGL {
     int          ready;
     GLuint       prog;
-    GLint        u_mvp, u_bone, u_tint, u_fog_amt, u_fog_col;
+    GLint        u_mvp, u_bone, u_tint, u_fog_amt, u_fog_col, u_cloth;
     ActorLod     lod[3];
     ActorLod     heli;              /* helicopter (M20) */
     int          heli_tris;
@@ -53,7 +53,7 @@ void actors_gl_shutdown(ActorsGL *a);
 /* Picks the detail level by distance; returns the triangles drawn. */
 /* tri_budget: triangles the soldiers may use this frame (heavy views); other soldiers drop a level,
  * farthest first, until they fit (the player keeps the near model). <= 0: no limit. */
-int  actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, RenderCounters *rc);
+int  actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, GLuint detail, RenderCounters *rc);
 
 /* Gear tint table: level 0..3 of helmet / vest / backpack (0 = not worn). */
 void actors_gear_tint(float tint[ACT_PART_COUNT * 4], int helmet, int vest, int pack);

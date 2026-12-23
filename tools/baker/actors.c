@@ -40,8 +40,10 @@ static const uint8_t k_parent[ACT_PART_COUNT] = {
 };
 
 /* ---- palette (sRGB 0..255) ---- */
-static const double C_JACKET[3] = { 96, 101, 74 }, C_TROUSER[3] = { 104, 98, 78 }, C_BOOT[3] = { 52, 44, 38 };
-static const double C_SKIN[3] = { 178, 136, 110 }, C_HAIR[3] = { 48, 40, 34 }, C_GLOVE[3] = { 58, 58, 52 };
+static const double C_JACKET[3] = { 141, 148, 98 }, C_TROUSER[3] = { 102, 100, 82 }, C_BOOT[3] = { 51, 46, 43 };
+static const double C_SKIN[3] = { 211, 152, 113 }, C_HAIR[3] = { 42, 32, 28 }, C_GLOVE[3] = { 46, 44, 40 };
+static const double C_WEB[3] = { 49, 52, 48 }, C_EDGE[3] = { 143, 131, 102 }, C_OCHRE[3] = { 246, 156, 53 };
+static const double C_BEARD[3] = { 83, 57, 43 };
 static const double C_BELT[3] = { 60, 54, 44 }, C_GEAR[3] = { 222, 222, 222 }, C_GUN[3] = { 46, 47, 48 };
 static const double C_PAD[3] = { 64, 66, 62 }, C_POCKET[3] = { 92, 87, 70 };
 
@@ -94,7 +96,8 @@ static int is_cloth(const double rgb[3])
 static void head_colour(const double p[3], double rgb[3])
 {
     const double y = p[1], z = p[2], ax = fabs(p[0]);
-    if (y > 1.705 || (z > 0.0 && y > 1.585 && ax < 0.074)) { memcpy(rgb, C_HAIR, sizeof C_HAIR); return; }
+    if (y > 1.706 || (z > 0.022 && y > 1.630) || (ax > 0.066 && y > 1.651)) { memcpy(rgb, C_HAIR, sizeof C_HAIR); return; }
+    if (z > 0.030 && y > 1.595) { rgb[0]=104; rgb[1]=78; rgb[2]=61; return; }
     memcpy(rgb, C_SKIN, sizeof C_SKIN);
     if (z < -0.06) {
         if (y > 1.648 && y < 1.664 && ax > 0.018 && ax < 0.052) { rgb[0] = 40; rgb[1] = 34; rgb[2] = 30; }       /* eyes */
@@ -116,6 +119,8 @@ static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], 
     if (nl > 1e-12) { n[0] /= nl; n[1] /= nl; n[2] /= nl; } else { n[1] = 1.0; }
     double rgb[3] = { base[0], base[1], base[2] };
     if (part == ACT_HEAD && base == C_SKIN) head_colour(p, rgb);
+    if (part == ACT_HEAD && base == C_BEARD && p[2] > -0.012)
+        memcpy(rgb, C_SKIN, sizeof C_SKIN); /* taper the beard before the nape */
     double s = 1.0;
     if (part != ACT_SHADOW) {
         /* Fixed light from above, slightly left and behind (the third-person view sees the back). */
@@ -129,6 +134,8 @@ static uint32_t vtx(AMesh *m, int part, const double p[3], const double nin[3], 
         if (h > 1.0) h = 1.0;
         s *= 0.80 + 0.20 * h;
         if (is_cloth(base)) s *= camo(p);
+        if (part <= ACT_RIFLE && (base == C_GEAR || is_cloth(base) || base == C_SKIN))
+            s += 0.115 + 0.16 * fabs(n[0]) * fabs(n[0]);
     }
     uint8_t *v = bytes_grow(&m->vb, MAP_VERTEX_STRIDE);
     le_wr16(v + 0, (uint16_t)qa(p[0]));
@@ -278,6 +285,22 @@ static void box(AMesh *m, int part, double x0, double y0, double z0, double x1, 
     }
 }
 
+/* Sewn-on detail: a strip following the outside of the garment, with no
+ * hidden bottom or side faces. Positive z faces the chase camera. */
+static void tape(AMesh *m, int part, double x0, double y0, double z0,
+                 double x1, double y1, double z1, double width, const double *rgb)
+{
+    const double dx = x1-x0, dy = y1-y0, k = 0.5*width/sqrt(dx*dx+dy*dy);
+    const double n[3] = {0, 0.32, z0 > 0 ? 1 : -1};
+    const double p[4][3] = {
+        {x0-dy*k,y0+dx*k,z0}, {x0+dy*k,y0-dx*k,z0},
+        {x1-dy*k,y1+dx*k,z1}, {x1+dy*k,y1-dx*k,z1}
+    };
+    const uint32_t a = m->nv;
+    for (int i = 0; i < 4; ++i) vtx(m, part, p[i], n, rgb);
+    tri(m,a,a+1,a+2); tri(m,a+1,a+2,a+3);
+}
+
 /* ---- the soldier ---- */
 static void soldier(AMesh *m, const Lod *L)
 {
@@ -291,42 +314,58 @@ static void soldier(AMesh *m, const Lod *L)
     /* Torso: waist to shoulders, closed at the neck. */
     const Ring tor[] = {
         { 1.05, 0, 0.0, 0.150, 0.102, 2.6, C_JACKET }, { 1.28, 0, -0.005, 0.176, 0.120, 2.6, C_JACKET }, { 1.38, 0, -0.005, 0.190, 0.122, 2.6, C_JACKET },
-        { 1.45, 0, 0.0, 0.186, 0.112, 2.4, C_JACKET }, { 1.50, 0, 0.005, 0.110, 0.078, 2.2, C_JACKET },
+        { 1.45, 0, 0.0, 0.196, 0.112, 2.4, C_JACKET }, { 1.50, 0, 0.005, 0.125, 0.082, 2.2, C_JACKET },
     };
     tube(m, ACT_CHEST, tor, 5, L->torso, 0, 1, co);
     /* Neck + head (face painted in head_colour). */
     const Ring neck[] = { { 1.47, 0, 0.005, 0.050, 0.050, 2.0, C_SKIN }, { 1.57, 0, 0.0, 0.046, 0.048, 2.0, C_SKIN } };
     if (!L->far) tube(m, ACT_HEAD, neck, 2, L->limb > 4 ? 6 : 4, 0, 0, 0);
     const double hc[3] = { 0.0, 1.640, 0.0 }, hr[3] = { 0.084, 0.112, 0.100 };
-    ellipsoid(m, ACT_HEAD, hc, hr, L->head_seg, L->head_rings, 0.0, 3.14159265358979, C_SKIN, L->detail ? 0.22 : 0.0);
+    if (!L->detail) ellipsoid(m, ACT_HEAD, hc, hr, L->head_seg, L->head_rings, 0.0, 3.14159265358979, C_SKIN, 0.0);
     if (L->detail) {
+        static const double lens[3] = { 26, 42, 51 }, sky[3] = { 121, 164, 174 };
+        const Ring face[] = {
+            {1.535,0,-0.035,0.041,0.054,2.8,C_BEARD}, {1.568,0,-0.018,0.064,0.076,2.8,C_BEARD},
+            {1.606,0,0,0.075,0.095,2.6,C_SKIN}, {1.652,0,0,0.081,0.098,2.35,C_SKIN},
+            {1.694,0,0.002,0.080,0.097,2.4,C_SKIN}, {1.702,0,0.001,0.084,0.100,2.5,C_HAIR},
+            {1.735,0,-0.004,0.071,0.084,2.5,C_HAIR}, {1.748,-0.008,-0.009,0.048,0.058,2.4,C_HAIR}
+        };
+        tube(m, ACT_HEAD, face, 8, 10, 1, 1, 0);
         const double nc[3] = { 0.0, 1.622, -0.098 }, nr[3] = { 0.014, 0.026, 0.020 };
         ellipsoid(m, ACT_HEAD, nc, nr, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);           /* nose */
         /* Face features as geometry (vertex colours alone were too coarse to show them). */
-        static const double C_EYE[3] = { 30, 27, 26 }, C_BROW[3] = { 52, 42, 34 }, C_LIP[3] = { 128, 84, 72 };
         for (int sd = -1; sd <= 1; sd += 2) {
-            const double ec2[3] = { sd * 0.033, 1.657, -0.086 }, er2[3] = { 0.012, 0.008, 0.007 };
-            ellipsoid(m, ACT_HEAD, ec2, er2, 4, 2, 0.0, 3.14159265358979, C_EYE, 0.0);       /* eye */
-            box(m, ACT_HEAD, sd > 0 ? 0.016 : -0.054, 1.671, -0.094, sd > 0 ? 0.054 : -0.016, 1.680, -0.080, C_BROW);
+            tape(m,ACT_HEAD,sd*0.005,1.651,-0.108,sd*0.065,1.654,-0.082,0.031,lens);
+            tape(m,ACT_HEAD,sd*0.009,1.661,-0.110,sd*0.062,1.664,-0.085,0.006,sky);
+            tape(m,ACT_HEAD,sd*0.065,1.658,-0.082,sd*0.089,1.650,0.007,0.012,lens);
             const double ac[3] = { sd * 0.086, 1.640, 0.006 }, ar[3] = { 0.012, 0.026, 0.018 };
             ellipsoid(m, ACT_HEAD, ac, ar, 4, 2, 0.0, 3.14159265358979, C_SKIN, 0.0);        /* ear */
         }
-        box(m, ACT_HEAD, -0.021, 1.589, -0.094, 0.021, 1.597, -0.082, C_LIP);                 /* mouth */
+        tape(m,ACT_HEAD,-0.012,1.659,-0.111,0.012,1.659,-0.111,0.009,C_WEB);
+        tape(m,ACT_HEAD,-0.022,1.588,-0.096,0.022,1.588,-0.096,0.006,C_BEARD);
     }
     /* Helmet: dome down to the brow, with a rim. */
     const double kc[3] = { 0.0, 1.668, 0.008 }, kr[3] = { 0.112, 0.100, 0.124 };
-    ellipsoid(m, ACT_HELMET, kc, kr, L->head_seg > 8 ? 8 : L->head_seg, L->head_rings > 4 ? 3 : (L->far ? 1 : 2), 0.0, 1.66,
-              C_GEAR, 0.0);
+    if (!L->detail) ellipsoid(m, ACT_HELMET, kc, kr, L->head_seg, L->far ? 1 : 2, 0.0, 1.66, C_GEAR, 0.0);
     if (L->detail) {
-        const Ring rim[] = { { 1.655, 0, 0.012, 0.120, 0.134, 2.0, C_GEAR }, { 1.672, 0, 0.010, 0.116, 0.130, 2.0, C_GEAR } };
-        tube(m, ACT_HELMET, rim, 2, 8, 0, 0, 0);
+        static const double rubber[3] = { 79, 79, 79 };
+        const Ring shell[] = { { 1.672,0,0.003,0.119,0.136,2.4,rubber }, { 1.686,0,0.003,0.118,0.134,2.4,rubber },
+                               { 1.692,0,0.003,0.116,0.132,2.4,C_GEAR }, { 1.737,0,0.003,0.103,0.117,2.3,C_GEAR },
+                               { 1.768,0,0.003,0.077,0.086,2.2,C_GEAR }, { 1.779,0,0.003,0.041,0.050,2.0,C_GEAR } };
+        tube(m, ACT_HELMET, shell, 6, 8, 0, 1, 0);
+        for (int sd = -1; sd <= 1; sd += 2)
+            box(m,ACT_HELMET,sd*0.097-0.018,1.611,-0.032,sd*0.097+0.018,1.685,0.056,rubber);
+        box(m,ACT_HELMET,-0.031,1.679,-0.134,0.031,1.728,-0.103,rubber);
+        tape(m,ACT_HELMET,-0.018,1.704,-0.136,0.018,1.704,-0.136,0.010,C_GEAR);
+        tape(m,ACT_HELMET,-0.038,1.703,0.126,0.038,1.703,0.126,0.019,rubber);
+        tape(m,ACT_HELMET,-0.022,1.703,0.128,0.022,1.703,0.128,0.010,C_GEAR);
     }
     /* Vest over the torso (tinted per level), pouches at the front. */
     const Ring vest[] = {
         { 1.08, 0, 0.0, 0.170, 0.124, 2.5, C_GEAR }, { 1.32, 0, -0.005, 0.194, 0.134, 2.5, C_GEAR },
         { 1.43, 0, 0.0, 0.178, 0.122, 2.3, C_GEAR },
     };
-    if (!L->far) tube(m, ACT_VEST, vest, 3, L->torso, 1, 1, co);
+    if (!L->far) tube(m, ACT_VEST, vest, 3, L->torso, co, 1, co);
     if (L->detail)
         for (int i = -1; i <= 1; i += 2)
             box(m, ACT_VEST, i * 0.06 - 0.035, 1.10, -0.158, i * 0.06 + 0.035, 1.21, -0.128, C_GEAR);
@@ -334,13 +373,13 @@ static void soldier(AMesh *m, const Lod *L)
      * riding between the shoulder blades, wider at the bottom, a flat top (user: no lump) with a flap, side and
      * front pockets, near-black webbing (compression straps, buckles, shoulder and sternum straps) for contrast and
      * a bedroll strapped under it. Gear is baked grey and tinted per level; the greys keep the contrast. */
-    static const double C_GEAR_D[3] = { 176, 176, 176 }, C_STRAP[3] = { 62, 62, 62 }, C_BUCKLE[3] = { 120, 120, 120 };
+    static const double C_GEAR_D[3] = { 194, 194, 194 }, C_STRAP[3] = { 86, 86, 86 }, C_BUCKLE[3] = { 244, 244, 244 };
     const Ring pack[] = {
         { 1.060, 0, 0.236, 0.122, 0.064, 2.6, C_GEAR }, { 1.100, 0, 0.242, 0.154, 0.094, 3.2, C_GEAR },
         { 1.340, 0, 0.238, 0.150, 0.090, 3.2, C_GEAR }, { 1.470, 0, 0.228, 0.134, 0.080, 3.0, C_GEAR },
         { 1.490, 0, 0.222, 0.116, 0.064, 2.6, C_GEAR },
     };
-    if (!L->far) tube(m, ACT_PACK, pack, 5, L->torso > 6 ? 10 : 4, 1, 1, co);
+    if (!L->far) tube(m, ACT_PACK, pack, 5, L->torso > 6 ? 8 : 4, 1, 1, co);
     if (L->detail) {
         box(m, ACT_PACK, -0.120, 1.395, 0.316, 0.120, 1.478, 0.330, C_GEAR_D);                     /* lid flap over the front */
         for (int sd = -1; sd <= 1; sd += 2) {
@@ -348,17 +387,23 @@ static void soldier(AMesh *m, const Lod *L)
                                 { 1.290, sd * 0.160, 0.250, 0.034, 0.060, 2.6, C_GEAR_D } };
             tube(m, ACT_PACK, sp, 2, 6, 1, 1, 0);                                                  /* side pockets */
             box(m, ACT_PACK, sd * 0.192 - 0.004, 1.230, 0.210, sd * 0.192 + 0.004, 1.250, 0.292, C_STRAP);   /* their straps */
-            box(m, ACT_PACK, sd * 0.100 - 0.013, 1.120, 0.328, sd * 0.100 + 0.013, 1.410, 0.338, C_STRAP);  /* compression */
-            box(m, ACT_PACK, sd * 0.100 - 0.017, 1.360, 0.330, sd * 0.100 + 0.017, 1.392, 0.344, C_BUCKLE); /* buckle */
+            tape(m,ACT_PACK,sd*0.100,1.105,0.329,sd*0.100,1.454,0.336,0.028,C_STRAP);
+            tape(m,ACT_PACK,sd*0.100,1.356,0.342,sd*0.100,1.391,0.342,0.038,C_BUCKLE);
+            tape(m,ACT_PACK,sd*0.100,1.369,0.344,sd*0.100,1.380,0.344,0.024,C_STRAP);
             /* shoulder strap: down the back from the pack top, over the shoulder, down the chest */
             box(m, ACT_PACK, sd * 0.098 - 0.020, 1.420, 0.130, sd * 0.098 + 0.020, 1.492, 0.160, C_STRAP);
             box(m, ACT_PACK, sd * 0.098 - 0.020, 1.468, -0.112, sd * 0.098 + 0.020, 1.494, 0.140, C_STRAP);
             box(m, ACT_PACK, sd * 0.098 - 0.018, 1.400, -0.140, sd * 0.098 + 0.018, 1.480, -0.112, C_STRAP);   /* over the collarbone */
-            box(m, ACT_PACK, sd * 0.098 - 0.018, 1.220, -0.150, sd * 0.098 + 0.018, 1.420, -0.132, C_STRAP);
-            box(m, ACT_PACK, sd * 0.098 - 0.022, 1.210, -0.156, sd * 0.098 + 0.022, 1.236, -0.128, C_BUCKLE);  /* its adjuster */
+            tape(m,ACT_PACK,sd*0.098,1.220,-0.150,sd*0.098,1.420,-0.150,0.036,C_STRAP);
+            tape(m,ACT_PACK,sd*0.098,1.210,-0.156,sd*0.098,1.236,-0.156,0.043,C_BUCKLE);
         }
-        box(m, ACT_PACK, -0.098, 1.310, -0.152, 0.098, 1.328, -0.136, C_STRAP);                    /* sternum strap */
-        box(m, ACT_PACK, -0.020, 1.304, -0.156, 0.020, 1.334, -0.132, C_BUCKLE);                   /* its clip */
+        tape(m,ACT_PACK,-0.098,1.319,-0.154,0.098,1.319,-0.154,0.018,C_STRAP);
+        tape(m,ACT_PACK,-0.020,1.319,-0.158,0.020,1.319,-0.158,0.030,C_BUCKLE);
+        for (int i = 0; i < 3; ++i)
+            tape(m,ACT_PACK,-0.066,1.16+i*0.038,0.353,0.066,1.16+i*0.038,0.353,0.015,C_STRAP);
+        tape(m,ACT_PACK,-0.063,1.433,0.335,0.063,1.433,0.335,0.052,C_STRAP);
+        for (int sd = -1; sd <= 1; sd += 2)
+            tape(m,ACT_PACK,sd*0.044,1.445,0.339,0,1.426,0.339,0.015,C_BUCKLE);
         box(m, ACT_PACK, -0.072, 1.140, 0.326, 0.072, 1.300, 0.350, C_GEAR_D);                     /* front pocket */
         box(m, ACT_PACK, -0.076, 1.270, 0.332, 0.076, 1.306, 0.356, C_STRAP);                      /* its flap */
         const double rc[3] = { 0.0, 1.022, 0.250 }, rr[3] = { 0.176, 0.050, 0.056 };
@@ -368,10 +413,35 @@ static void soldier(AMesh *m, const Lod *L)
     }
     if (L->detail) {
         /* Collar, backpack straps over the shoulders, belt pouches, radio pouch. */
-        const Ring col[] = { { 1.465, 0, 0.004, 0.078, 0.070, 2.0, C_JACKET }, { 1.515, 0, 0.004, 0.064, 0.060, 2.0, C_JACKET } };
-        tube(m, ACT_CHEST, col, 2, 8, 0, 0, 0);
+        const Ring col[] = { { 1.456, 0, 0.004, 0.121, 0.108, 2.4, C_WEB }, { 1.507, 0, 0.004, 0.104, 0.094, 2.4, C_EDGE },
+                             { 1.541, 0, 0.004, 0.078, 0.074, 2.2, C_WEB } };
+        tube(m, ACT_CHEST, col, 3, 8, 0, 0, 0);
         for (int sd = -1; sd <= 1; sd += 2) {
+            /* Shoulder yoke, crossed load straps and brass keepers. */
+            box(m,ACT_CHEST,sd*0.121-0.020,1.455,-0.074,sd*0.121+0.020,1.490,0.080,C_WEB);
+            tape(m,ACT_CHEST,sd*0.124,1.481,0.077,sd*0.107,1.413,0.110,0.044,C_WEB);
+            tape(m,ACT_CHEST,sd*0.107,1.413,0.108,0,1.308,0.126,0.044,C_WEB);
+            tape(m,ACT_CHEST,0,1.308,0.126,sd*0.105,1.090,0.103,0.036,C_WEB);
+            tape(m,ACT_CHEST,sd*0.109,1.414,0.115,sd*0.094,1.400,0.119,0.047,C_EDGE);
+            tape(m,ACT_CHEST,sd*0.075,1.151,0.117,sd*0.084,1.132,0.115,0.039,C_EDGE);
+            tape(m,ACT_CHEST,sd*0.118,1.479,-0.094,sd*0.097,1.397,-0.119,0.044,C_WEB);
+            tape(m,ACT_CHEST,sd*0.097,1.397,-0.119,sd*0.097,1.280,-0.119,0.040,C_WEB);
+            tape(m,ACT_CHEST,sd*0.097,1.280,-0.119,sd*0.117,1.075,-0.082,0.040,C_WEB);
+            tape(m,ACT_CHEST,sd*0.097,1.375,-0.122,sd*0.097,1.352,-0.122,0.045,C_EDGE);
             box(m, ACT_PELVIS, sd * 0.150 - 0.030, 0.96, 0.020, sd * 0.150 + 0.030, 1.06, 0.095, C_BELT);    /* pouch */
+        }
+        tape(m,ACT_CHEST,-0.048,1.311,0.132,0.048,1.311,0.132,0.069,C_WEB);
+        for (int sd = -1; sd <= 1; sd += 2)
+            tape(m,ACT_CHEST,sd*0.031,1.324,0.135,0,1.304,0.135,0.013,C_OCHRE);
+        tape(m,ACT_CHEST,0,1.455,-0.116,0,1.380,-0.126,0.012,C_WEB);
+        tape(m,ACT_CHEST,0,1.380,-0.126,0,1.285,-0.124,0.012,C_WEB);
+        tape(m,ACT_CHEST,0,1.285,-0.124,0,1.059,-0.100,0.012,C_WEB);
+        tape(m,ACT_VEST,-0.066,1.383,-0.139,0.066,1.383,-0.139,0.052,C_STRAP);
+        for (int sd = -1; sd <= 1; sd += 2)
+            tape(m,ACT_VEST,sd*0.039,1.395,-0.141,0,1.375,-0.141,0.012,C_BUCKLE);
+        for (int i = 0; i < 3; ++i) {
+            tape(m,ACT_VEST,-0.094,1.24+i*0.044,0.137,0.094,1.24+i*0.044,0.137,0.020,C_STRAP);
+            tape(m,ACT_VEST,-0.078,1.24+i*0.044,-0.144,0.078,1.24+i*0.044,-0.144,0.020,C_STRAP);
         }
         box(m, ACT_VEST, -0.150, 1.27, -0.160, -0.085, 1.38, -0.130, C_GEAR);                              /* radio */
         box(m, ACT_VEST, 0.015, 1.10, -0.162, 0.070, 1.20, -0.130, C_GEAR);                                /* middle */
@@ -381,7 +451,7 @@ static void soldier(AMesh *m, const Lod *L)
      * bent elbow curves instead of showing two pipes. The hand is the end of the tube. */
     for (int sd = -1; sd <= 1; sd += 2) {
         const int ua = sd < 0 ? ACT_UARM_L : ACT_UARM_R, fa = sd < 0 ? ACT_FARM_L : ACT_FARM_R;
-        const Ring arm[12] = {
+        Ring arm[12] = {
             { 1.478, sd * 0.158, 0.0, 0.026, 0.030, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.55 },   /* curls in to the neck */
             { 1.452, sd * 0.180, 0.0, 0.048, 0.049, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.35 },
             { 1.400, sd * 0.195, 0.0, 0.054, 0.053, 2.0, C_JACKET, ua + 1, ACT_CHEST, 0.08 },
@@ -395,15 +465,25 @@ static void soldier(AMesh *m, const Lod *L)
             { 0.826, sd * 0.227, -0.009, 0.019, 0.033, 2.2, C_SKIN, fa + 1, 0, 0.0 },
             { 0.808, sd * 0.227, -0.009, 0.011, 0.018, 2.0, C_SKIN, fa + 1, 0, 0.0 },
         };
-        static const int k_arm_full[12] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+        for (int i = 1; i <= 5; ++i) {
+            arm[i].rx *= 1.20; arm[i].rz *= 1.23;
+        }
+        arm[4].rgb = C_PAD;
+        arm[6].rgb = C_WEB;
+        for (int i = 7; i <= 10; ++i) arm[i].rgb = C_GLOVE;
+        static const int k_arm_full[] = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 11 };
         static const int k_arm_mid[7] = { 0, 1, 3, 4, 6, 8, 11 };
         static const int k_arm_far[4] = { 1, 4, 6, 11 };
         if (L->far) tube_pick(m, ua, arm, k_arm_far, 4, L->limb, 0, 1);
         else if (L->coarse) tube_pick(m, ua, arm, k_arm_mid, 7, L->limb, 0, 1);
-        else tube_pick(m, ua, arm, k_arm_full, 12, L->limb, 0, 1);
+        else tube_pick(m, ua, arm, k_arm_full, 10, L->limb, 0, 1);
         if (L->detail) {   /* thumb */
             const double tc[3] = { sd * 0.214, 0.878, -0.032 }, tr[3] = { 0.011, 0.023, 0.011 };
-            ellipsoid(m, fa, tc, tr, 5, 3, 0.0, 3.14159265358979, C_SKIN, 0.0);
+            ellipsoid(m, fa, tc, tr, 4, 2, 0.0, 3.14159265358979, C_GLOVE, 0.0);
+            tape(m,ua,sd*0.207,1.390,0.065,sd*0.210,1.298,0.060,0.065,C_WEB);
+            tape(m,ua,sd*0.186,1.383,0.068,sd*0.229,1.383,0.068,0.006,C_EDGE);
+            for (int i = 0; i < 2; ++i)
+                tape(m,ua,sd*0.188,1.360-i*0.023,0.069,sd*0.229,1.371-i*0.023,0.069,0.012,C_OCHRE);
         }
     }
     /* Legs: ONE tube from the hip through the knee to the ankle (blended at hip and knee);

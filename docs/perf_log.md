@@ -949,3 +949,19 @@ Lava A3, vsync on. SurfaceFlinger FPS over 126 gaps, triangle and draw maxima fr
 PSS 10,316 KiB; terrain VB + IB 9,420,072 B (+52,680 B), RGB565 detail texture 174,762 B unchanged. The first deck split exceeded the near area limit by 24 tris. Splitting only the walking surface reduced the maximum to 3,598 near / 608 far. Audit 30,752 views, 16,546 tris / 28 draws. Only map sections 2, 3, 4 and 15 changed against G2. Vault sweep 97.5%. Lock script now checks for both output checksums before writing. Verified release installed: APK 17,519,786 B, map 10,172,672 B, cold start 1,224 ms, map load 120.7 ms, zero GL init errors.
 
 [G2 left, G3 right](shots/G3_compare.jpg) · [Crane](shots/G3_dock.png) · [Truck](shots/G3_truck.png) · [Silos](shots/G3_farm.png) · [Crates](shots/G3_yard.png)
+
+## G4 — soldier and gear (2026-12-23)
+
+[G3 above, G4 below](shots/G4_compare.png) · [Default view](shots/G4_back.png) · [Full gear](shots/G4_pack.png) · [Mixed gear](shots/G4_light.png)
+
+Lava A3, full gear, vsync on. SurfaceFlinger over 126 intervals, profile maxima from settled five-second windows. Bot counts are requested at the start of the fight. Native measurements with and without timing are separate fights.
+
+| View | Resolution | Tris / draws | FPS | Fence mean / peak ms |
+|---|---|---:|---:|---:|
+| Country 400 650 180 | 720×405 | 13,728 / 36 | 57.40 | 6.29 / 12.73 |
+| Crossroads 280 520 180, 20 bots | 720×405 | 19,374 / 51 | 57.42 | 7.57 / 12.36 |
+| Crossroads 303 499 70, 19 bots | 854×480 | 19,290 / 49 | 46.98 | 16.31 / 25.60 |
+| Crossroads 303 499 70, 19 bots | 854×480 | 19,022 / 48 | 56.61 | off |
+| Crossroads 280 520 180, 20 bots | 854×480 | 19,464 / 53 | 56.52 | off |
+
+Default samples 126 single refreshes, native without timing 124 singles / two doubles. The 8 ms GPU target remains exceeded on peaks and on the native average. Spot checks only. PSS 9,926 KiB, world VB + IB 9,420,072 B and RGB565 atlas 174,762 B unchanged. Soldier 1,780 / 382 / 132 tris, one draw, 28 more near vertices (+336 B). Cloth uses a 128×80 region in the existing atlas. Only vertex UV bytes changed in map payloads. Skeleton, helicopter and chute identical to G3. Actor rebake and map verification passed, player self-test passed, vault sweep 97.5%. Release installed: APK 17,519,786 B, cold start 341 ms, map load 114.9 ms, zero GL init errors.

@@ -107,7 +107,12 @@ static int surface(int x, int y, int channel, int grain)
         const int rut = (side > 17 && side < 27) || (side > 43 && side < 53) ? -13 : 0;
         return 128 + edge + rut + noise + grit;
     }
-    return (u % 24 < 2 || v % 24 < 2 ? 87 : 133) + noise;
+    if (v < 48) return (u % 24 < 2 || v % 8 == 0 ? 87 : 133) + noise;
+    /* Lower 128x80: field cloth. Break up broad patches with a second
+     * scale of flecks, then add a faint diagonal twill. */
+    const double patch = 0.58*pnoise(u,v,24,71) + 0.29*pnoise(u,v,58,93) + 0.13*pnoise(u,v,124,51);
+    const int dye = patch < 0.36 ? 60 : patch < 0.49 ? 106 : patch < 0.64 ? 148 : 202;
+    return dye + ((u+v)%3 ? -3 : 6) + noise/2;
 }
 
 static void make_levels(uint8_t *lv[9], int channel)

@@ -236,7 +236,7 @@ Measured with thread-CPU timers (`SRPerf` log) and `scripts/calibrate.ps1` (sect
 | ID | Use | Vertex shader | Fragment shader | Blend |
 |---|---|---|---|---|
 | P0 WORLD | terrain/statics/water chunks, loot markers, blob shadows | highp; chunk-local int16 positions × camera-relative MVP; `uv = pos.xz·DETAIL_SCALE`; per-vertex fog (lowp varying) | mediump: `col·mix(1, detail·2, a)`, then fog mix; varying used directly as the UV | none |
-| P1 CHAR | soldiers, weapons, helicopter, parachute | highp; part rotation via `uniform vec4[part]`, part scale 0 hides gear, tint by level | lowp/mediump | none |
+| P1 CHAR | soldiers, weapons, helicopter, parachute | highp; blended bones, tint by level, cloth UV from rest pose | lowp/mediump | shared world detail atlas, blue channel |
 | P2 UNLIT | sky dome (`z = w`), flash, tracer, puff | highp | lowp | FX additive |
 | P3 UI | HUD, menus, text | mediump | mediump tex × colour | alpha |
 
@@ -721,3 +721,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | G1b | **done** | Skirting stops at openings. Recessed window edges, even wall shading, original doors and floors. | Crossroads 20-bot check: 17,466 triangles / 53 draws |
 | G2 | **done** (18k/20k trial) | Folded pine boughs, baked canopy shade, varied rock faces, grass, worn road edges and wheel tracks. Same placements, area caps and gameplay data. | Audit 16,546 / 28; phone combat peaks 19,540 triangles and 53 draws across tests. Native GPU time remains above target. See docs/perf_log.md. |
 | G3 | **implemented** (GPU peaks over target) | Industrial surfaces, crane, machinery, truck wheels and bridges. Gameplay data unchanged. | Area 3,598 / 608; A3 720×405 combat sample 19,356 tris / 50 draws, 57.47 FPS. See docs/perf_log.md. |
+| G4 | **implemented** (GPU peaks over target) | Soldier silhouette, face, camouflage, harness, helmet and gear. Same LOD counts and budgets. | A3 720×405 combat 57.42 FPS, native 56.52–56.61 without GPU timing. See docs/perf_log.md. |

@@ -79,6 +79,7 @@ int actors_gl_init(ActorsGL *a, AAssetManager *am)
     a->u_bone = glGetUniformLocation(a->prog, "u_bone");
     a->u_tint = glGetUniformLocation(a->prog, "u_tint");
     a->u_fog_amt = glGetUniformLocation(a->prog, "u_fog_amt");
+    a->u_cloth = glGetUniformLocation(a->prog, "u_cloth");
     a->u_fog_col = glGetUniformLocation(a->prog, "u_fog_col");
     a->ready = gl_check_errors("actors_gl_init") == 0;
     LOGI("actors: soldier %d / %d / %d tris, %d parts", a->lod_tris[0], a->lod_tris[1], a->lod_tris[2], ACT_PART_COUNT);
@@ -106,7 +107,7 @@ void actors_gl_shutdown(ActorsGL *a)
     actors_gl_lost(a);
 }
 
-int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, RenderCounters *rc)
+int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, const float cam[3], int tri_budget, GLuint detail, RenderCounters *rc)
 {
     if (!a->ready || n <= 0) return 0;
     glEnable(GL_DEPTH_TEST);
@@ -115,6 +116,9 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
     glUseProgram(a->prog);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, detail);
+    glUniform1f(a->u_cloth, detail ? 1.0f : 0.0f);
     glUniform3f(a->u_fog_col, SKY_FOG_R / 255.0f, SKY_FOG_G / 255.0f, SKY_FOG_B / 255.0f);
     glEnableVertexAttribArray(ATTR_POS);
     glEnableVertexAttribArray(ATTR_COLOR);
@@ -203,12 +207,18 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
 void actors_gear_tint(float tint[ACT_PART_COUNT * 4], int helmet, int vest, int pack)
 {
     /* Level 1..3 colours (multiplied into the light-grey baked gear). */
-    static const float k_helmet[3][3] = { { 0.52f, 0.55f, 0.40f }, { 0.62f, 0.56f, 0.42f }, { 0.44f, 0.46f, 0.44f } };
-    static const float k_vest[3][3]   = { { 0.60f, 0.55f, 0.42f }, { 0.42f, 0.48f, 0.34f }, { 0.38f, 0.40f, 0.38f } };
-    static const float k_pack[3][3]   = { { 0.50f, 0.42f, 0.31f }, { 0.42f, 0.46f, 0.34f }, { 0.40f, 0.40f, 0.36f } };
+    static const float k_helmet[3][3] = { { 0.53f, 0.59f, 0.37f }, { 0.76f, 0.61f, 0.40f }, { 0.40f, 0.49f, 0.55f } };
+    static const float k_vest[3][3]   = { { 0.70f, 0.57f, 0.38f }, { 0.48f, 0.55f, 0.34f }, { 0.38f, 0.45f, 0.50f } };
+    static const float k_pack[3][3]   = { { 0.64f, 0.48f, 0.32f }, { 0.52f, 0.58f, 0.37f }, { 0.49f, 0.55f, 0.57f } };
     for (int p = 0; p < ACT_PART_COUNT; ++p) {
         tint[p * 4 + 0] = tint[p * 4 + 1] = tint[p * 4 + 2] = tint[p * 4 + 3] = 1.0f;
     }
+    /* Tint alpha retains the solid colour. Aircraft and chute use all ones. */
+    tint[4*ACT_CHEST+3] = 0.13f;
+    tint[4*ACT_HELMET+3] = 0.55f;
+    tint[4*ACT_VEST+3] = tint[4*ACT_PACK+3] = 0.62f;
+    for (int p = ACT_UARM_L; p <= ACT_SHIN_R; ++p)
+        tint[4*p+3] = p <= ACT_FARM_R ? 0.16f : 0.54f;
     const struct { int part, level; const float (*tab)[3]; } g[3] = {
         { ACT_HELMET, helmet, k_helmet }, { ACT_VEST, vest, k_vest }, { ACT_PACK, pack, k_pack } };
     for (int i = 0; i < 3; ++i) {
