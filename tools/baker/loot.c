@@ -124,7 +124,7 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
                 r = r * 1664525u + 1013904223u;
                 const int k = (int)((r >> 8) % (uint32_t)nc);
                 double y = fy;
-                if (fl > 0) y = floor_at(cx[k], cz[k], h->y + fl * bt->h);
+                 if (fl > 0 || h->type == HOUSE_CROWNMERE) y = floor_at(cx[k], cz[k], h->y + fl * bt->h);
                 if (y < -1e8) continue;
                 if (!clear_at(cx[k], y, cz[k]) || !far_from(pts, n, cx[k], y, cz[k], LOOT_SPACING)) continue;
                 LootPt *p = &pts[n++];

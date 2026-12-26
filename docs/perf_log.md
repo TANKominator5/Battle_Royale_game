@@ -1046,3 +1046,13 @@ Lava A3, scripted touches: level glide 13.9 / 15.7 m/s, dive 24.4 / 2.1 (still s
 Aiming, shooting, hitting (and 0.45 s after) and running backwards keep the chest on the view as before. Empty hands: the elbow opens as the arm swings back. The change to a backwards run slows the stride and turns it round instead of reversing it in one frame. Foot sliding at 90 degrees 2.6 / 2.4 to 1.6 / 1.8 m/s (left / right foot, running right); unchanged at 45. Crouched soles still reach 12 cm into the ground, as before this change. Player selftest 0 failures, vault sweep 97.5%.
 
 Lava A3, scripted touches, swap 1, open ground: 720x405 57.39 FPS from SurfaceFlinger, 15,320 triangles / 34 draws maximum, soldiers 0.11 ms CPU mean; at the 854x480 setting 56.5 FPS (56.4 in M28c). Measured before the 0.45 s hold was added. GPU time not measured.
+
+## 2026-12-27 - Crownmere Hall (0.0.48-crownmere)
+
+Replaces the hotel at Lakeside; its two projecting annexes are removed. The grounds, pool, fountain and surrounding buildings retain their meshes. Only terrain meshes (7,6) and (8,6) change at either detail level, and the heightmap, static placements, props atlas, UI map picture, flight paths and landing points match the previous bake byte for byte. Loot is rebaked, with points on all three mansion floors.
+
+The mansion has four entrances (the main portico, two side doors on the courtyard facade and one from the lake), a central atrium, two switchback stair routes, four towers and a raised lake balcony. There are 51 open window panes. Ten other bays have open lattice to keep vault endpoints clear of the portico, stairs and balcony. The two step flights on each side run alongside each other for head clearance.
+
+The player harness walked each entrance, all four towers, and both stair routes up and down with zero blocked frames. Scripted touches on the Lava reached all three floors (12.50, 16.69 and 20.88 m). [Phone screenshots](shots/Crownmere_Hall.png). Player self-test: 0 failures. Full vault sweep: 97.7%, no camera failures at Crownmere. The one remaining camera failure was at Military Base's command hall.
+
+Locked map 10,443,984 B. Bake audit 17,167 triangles / 28 draws, area maxima 3,523 near / 681 far. Lava A3 at 720x405: courtyard 57.42 FPS, up to 17,310 triangles / 38 draws; 18-bot fight setup 57.47 FPS, up to 17,960 triangles / 43 draws across two windows. Present samples: courtyard 125 singles / 1 double, fight 126 singles. Combat GPU time 7.48 ms mean / 14.62 ms peak; peaks exceeded the 8 ms target. Courtyard PSS 10,088 KiB; world VB + IB 9,690,042 B uploaded, plus 174,762 B for the atlas. Map load 120.5 ms, zero GL init errors. Installed release 17,798,314 B, cold start 485 ms, lock verified.

@@ -44,7 +44,7 @@ static struct {
     int      nfoot;
     double   foot[8][4];
     int      nhouse;
-    struct { int site, type, rot; double x, z, lift, style; } house[160];
+    struct { int site, type, rot, pad_only; double x, z, lift, style; } house[160];
     uint8_t fixed_lots[MAP_MAX_SITES];
     int      npre;                       /* landmark prefabs (milestone 2): keyword index + arguments */
     struct { int kind, n; double v[12]; } pre[768];
@@ -174,7 +174,8 @@ int design_load(const char *path)
             }
         } else if (!strcmp(k, "footbridge") && nt == 5 && D.nfoot < 8) {
             if (nums(tok, nt, 1, D.foot[D.nfoot], 4) != 4) bad = 1; else ++D.nfoot;
-        } else if (((!strcmp(k, "house") && (nt == 6 || nt == 7)) || (!strcmp(k,"lot") && nt == 7)) && D.nhouse < 160) {
+        } else if (((!strcmp(k, "house") && (nt == 6 || nt == 7)) || (!strcmp(k,"lot") && nt == 7) ||
+                    (!strcmp(k, "housepad") && nt == 6)) && D.nhouse < 160) {
             const int lot = !strcmp(k,"lot");
             if (nums(tok, nt, 1, v, 6) != nt - 1 ||
                 (lot && (v[0] < 0 || v[0] >= D.nsite || v[5] < 0 || v[5] >= 1))) bad = 1;
@@ -183,6 +184,7 @@ int design_load(const char *path)
                 D.house[D.nhouse].x = v[2]; D.house[D.nhouse].z = v[3]; D.house[D.nhouse].rot = (int)v[4] & 3;
                 D.house[D.nhouse].lift = !lot && nt == 7 ? v[5] : 0.0;
                 D.house[D.nhouse].style = lot ? v[5] : -1.0;
+                D.house[D.nhouse].pad_only = !strcmp(k, "housepad");
                 if (lot) D.fixed_lots[(int)v[0]] = 1;
                 ++D.nhouse;
             }
@@ -1243,6 +1245,7 @@ void design_build(Map *m)
         if (house_add_explicit(m, D.house[k].type, site, D.house[k].x, D.house[k].z, D.house[k].rot, y, style)) {
             D.house_index[k] = m->nhouses - 1;
             m->houses[m->nhouses - 1].lift = D.house[k].lift;
+            m->houses[m->nhouses - 1].pad_only = D.house[k].pad_only;
         }
         else
             fprintf(stderr, "design: building %d at %.0f,%.0f overlaps another (skipped)\n", k, D.house[k].x, D.house[k].z);

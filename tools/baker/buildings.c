@@ -76,20 +76,10 @@ const BType k_btypes[MAP_HOUSE_TYPES] = {
     { "cabin", 5.0, 6.0, 2.8, 1, ROOF_GABLE_X, MAT_WOOD, 0, 0.0,
       { { 1, 1, 1, 1 }, { 0, 0, 0, 0 } },
       { { { D_(0.5) }, { W_(0.5) }, { W_(0.5) }, { W_(0.5) } }, { { NONE_ }, { NONE_ }, { NONE_ }, { NONE_ } } } },
-    /* Grand hotel: 36 m, three storeys, flat roof reached up a central grand staircase (two 2 m flights
-     * switching back), an arched entrance, and passages on every storey into the wings at both front corners. */
-    { "grand hotel", 36.0, 12.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 1, 0.0,
-      { { 7, 7, 2, 2 }, { 7, 8, 2, 2 }, { 7, 8, 2, 2 } },
-      { { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), G_(0.5, 2.6, 3.0), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
-          { LW_(0.07), LW_(0.2), LW_(0.33), D_(0.5), LW_(0.67), LW_(0.8), LW_(0.93) },
-          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
-        { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
-          { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
-          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } },
-        { { G_(0.111, 1.6, 2.4), LW_(0.28), LW_(0.39), LW_(0.5), LW_(0.61), LW_(0.72), G_(0.889, 1.6, 2.4) },
-          { LW_(0.0625), LW_(0.1875), LW_(0.3125), LW_(0.4375), LW_(0.5625), LW_(0.6875), LW_(0.8125), LW_(0.9375) },
-          { LW_(0.3), LW_(0.7) }, { LW_(0.3), LW_(0.7) } } },
-      1, -17.75, 2.0, 2.6, 17, 0.28 },    /* stairs along the left wall, not in the middle of the lobby */
+    /* Crownmere Hall: the pad and door waypoint use the former hotel's extents. */
+    { "Crownmere Hall", 36.0, 12.0, 4.2, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
+      { { 1, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0 } },
+      { { { G_(0.5, 2.8, 3.0) }, { NONE_ }, { NONE_ }, { NONE_ } }, NOWALL_, NOWALL_ } },
     /* Hotel wings: three storeys, joined to the hotel by a passage on every storey (11: on the left wall, 12: right). */
     { "hotel wing L", 14.0, 8.0, 3.4, 3, ROOF_FLAT, MAT_PLASTER, 0, 0.0,
       { { 5, 4, 1, 1 }, { 5, 4, 1, 1 }, { 5, 4, 1, 1 } },
@@ -832,6 +822,10 @@ void house_pads(Map *m)
                 *hv += (h->y - h->lift - 0.02 - *hv) * w;   /* on a podium: the ground stays at its foot */
             }
     }
+    int kept = 0;
+    for (int i = 0; i < m->nhouses; ++i)
+        if (!m->houses[i].pad_only) m->houses[kept++] = m->houses[i];
+    m->nhouses = kept;
 }
 
 /* ---- Reachability ---------------------------------------------------------------- */
@@ -1208,8 +1202,10 @@ static void emit_roof(HEmit *e, const BType *bt, int lod, const double wall_c[3]
     }
 }
 
+#include "crownmere.h"
+
 uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
-                    double *ymin, double *ymax)
+                    double *ymin, double *ymax, int parts)
 {
     static const double inner_c[3] = { 0xB0, 0xA8, 0x96 }, wood[3] = { 0x6B, 0x4E, 0x32 }, voidc[3] = { 0x2B, 0x2B, 0x28 };
     static const double floor_c[3] = { 0x74, 0x58, 0x3C };
@@ -1247,6 +1243,10 @@ uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib,
     const double W = h->w, D = h->d, T = HOUSE_WALL_T, H = bt->h, TOP = top_of(bt);
     const double ix0 = -W / 2 + T, ix1 = W / 2 - T, iz0 = -D / 2 + T, iz1 = D / 2 - T;
 
+    if (h->type == HOUSE_CROWNMERE) {
+        crown_build(&e, NULL, h, 0, lod, parts);
+        return e.tris;
+    }
     if (lod == 0) {
         for (int s = 0; s < bt->storeys; ++s)
             for (int k = 0; k < 4; ++k) {
@@ -1494,6 +1494,10 @@ void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors)
     for (int hi = 0; hi < m->nhouses; ++hi) {
         const House *h = &m->houses[hi];
         const BType *bt = &k_btypes[h->type];
+        if (h->type == HOUSE_CROWNMERE) {
+            crown_build(NULL, coll, h, (uint16_t)hi, 0, 7);
+            continue;
+        }
         for (int s = 0; s < bt->storeys; ++s)
             for (int k = 0; k < 4; ++k) {
                 WallSpec w;

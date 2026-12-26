@@ -156,6 +156,7 @@ typedef struct BType {
     double   stripe_rgb[3];
 } BType;
 extern const BType k_btypes[MAP_HOUSE_TYPES];
+enum { HOUSE_CROWNMERE = 10 };
 
 typedef struct House {
     double   x, z, y;              /* centre, floor */
@@ -165,6 +166,7 @@ typedef struct House {
     double   door_x, door_z;       /* waypoint 1.5 m outside the main door */
     double   var;                  /* tint 0.94..1.06 */
     double   lift;                 /* design maps: floor raised this far above its pad (stands on a podium) */
+    int      pad_only;             /* retain the grading of a removed building */
 } House;
 
 /* House-local (x right along the front, z back; front wall at -d/2) -> world. */
@@ -311,7 +313,7 @@ int  house_add_explicit(Map *m, int type, int site, double x, double z, int rot,
 void reach_check(const Map *m, MapStats *s);         /* walkable flood fill: sites + doors */
 int  reach_ok(double x, double z);                    /* after reach_check: 1 if (x, z) is in the walkable region */
 uint32_t house_emit(const Map *m, const House *h, int lod, Bytes *vb, Bytes *ib, uint32_t v0, double ox, double oz,
-                    double *ymin, double *ymax);
+                    double *ymin, double *ymax, int parts);
 /* Appends the colliders of every building (walls, partitions, floors, stairs,
  * roofs, door blockers) and fills the door records. */
 void building_colliders(const Map *m, Bytes *coll, DoorRec *doors, int *ndoors);

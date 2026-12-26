@@ -168,15 +168,14 @@ house -1 0 660 850 0
 house -1 1 787 663 2
 house -1 3 508 292 2
 
-# ---- Lakeside resort (the lake island): grand hotel, wings, courtyard, pool, grounds ------------------
+# ---- Lakeside resort (the lake island): Crownmere Hall, courtyard, pool, grounds ----------------------
 terrace 484 402 530 442
 field 490 417 522 433 4
 field 494 433 518 446 4
 field 516 428 528 450 4
-house 4 10 506 410 2
-house 4 11 492 423 1
-house 4 12 520 423 3
-portico 21
+house 4 10 506 410 2 0.36
+housepad 4 11 492 423 1
+housepad 4 12 520 423 3
 fountain 506 425 2.2
 pool 506 437.5 12 5
 lounger 497 443 0

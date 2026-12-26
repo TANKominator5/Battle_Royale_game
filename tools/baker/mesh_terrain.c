@@ -484,8 +484,17 @@ static uint32_t build_lod(const Map *m, int cx, int cz, int quads, int lod, Byte
     /* Houses (stage 6), switching LOD with their chunk. */
     for (int hi = 0; hi < m->nhouses; ++hi) {
         const House *hh = &m->houses[hi];
-        if ((int)(hh->x / MAP_CHUNK_M) != cx || (int)(hh->z / MAP_CHUNK_M) != cz) continue;
-        const uint32_t ht = house_emit(m, hh, lod, vb, ib, v0, ox, oz, ymin, ymax);
+        int parts = ((int)(hh->x / MAP_CHUNK_M) == cx && (int)(hh->z / MAP_CHUNK_M) == cz) ? 1 : 0;
+        if (hh->type == HOUSE_CROWNMERE) {
+            /* Keep the two playable wings in their own area meshes. */
+            for (int s = -1; s <= 1; s += 2) {
+                double wx, wz;
+                house_to_world(hh, s*13, 0, &wx, &wz);
+                if ((int)(wx / MAP_CHUNK_M) == cx && (int)(wz / MAP_CHUNK_M) == cz) parts |= s < 0 ? 2 : 4;
+            }
+        }
+        if (!parts) continue;
+        const uint32_t ht = house_emit(m, hh, lod, vb, ib, v0, ox, oz, ymin, ymax, parts);
         if (getenv("BAKER_DEBUG") && ht > 700) fprintf(stderr, "house %d type %d lod %d tris %u\n", hi, hh->type, lod, ht);
         if (lod == 0) st->house_tris_lod0 += ht; else st->house_tris_lod1 += ht;
         t += ht;
