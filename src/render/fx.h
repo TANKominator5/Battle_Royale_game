@@ -4,9 +4,8 @@
  * tracers and impact puffs.
  *
  * Programs (budget 4): the held gun is lit boxes through the world program
- * (like the loot); flash and tracers are vertex-coloured quads through the
- * unlit program with blending (allowed for flash and tracer only, AGENTS.md
- * rule 5); impact puffs are opaque. One dynamic VBO, at most 3 draws.
+ * (like the loot); the unlit program draws opaque debris, translucent
+ * dust/smoke, flash and tracers. One dynamic VBO, at most 3 draws.
  * Effects live in fixed rings (tracers 32, puffs 16); no allocation.
  */
 #ifndef SR_FX_H
@@ -20,11 +19,10 @@
 #include "render/sky.h"
 #include "render/terrain.h"
 
-#define FX_TRACERS  32
-#define FX_PUFFS    16
+#include "config.h"
 
 typedef struct FxTracer { float a[3], b[3]; float t, len; } FxTracer;
-typedef struct FxPuff   { float p[3]; float t; uint8_t r, g, b; } FxPuff;
+typedef struct FxPuff   { float p[3], n[3], t, phase; int surface; } FxPuff;
 
 typedef struct FxGL {
     int      ready;
@@ -33,7 +31,8 @@ typedef struct FxGL {
     FxTracer tracer[FX_TRACERS];
     FxPuff   puff[FX_PUFFS];
     int      tracer_next, puff_next;
-    float    flash_t;
+    float    flash_t, flash_phase, smoke[3], smoke_dir[3];
+    int      smoke_ok, flash_new;
     uint32_t rng;
     /* the gun in hand this frame */
     int      held_item, held_scope;
@@ -51,9 +50,8 @@ int  fx_gl_init(FxGL *f);
 void fx_gl_lost(FxGL *f);
 void fx_gl_shutdown(FxGL *f);
 
-/* A shot: tracer from the muzzle to `to`; hit != 0 leaves a puff (surface:
- * 1 terrain dust, 2 wall / rock / wood). Also starts the muzzle flash. */
-void fx_shot(FxGL *f, const float from[3], const float to[3], int hit, int surface);
+/* Each pellet has the same visual flight speed, including those without a tracer. */
+void fx_shot(FxGL *f, const float from[3], const float to[3], int trace, int surface, const float normal[3]);
 void fx_flash(FxGL *f);
 /* The gun to draw in the hand this frame (weapon_item 0 = none). */
 void fx_set_held(FxGL *f, int weapon_item, int scope_item, const float bone[12], const float pos[3], float yaw_deg);

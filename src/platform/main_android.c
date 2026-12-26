@@ -2034,13 +2034,9 @@ static void app_weapon_step(App *a, float sdt)
         if (k == 0 && kind != RAY_HIT_NONE && kind != RAY_HIT_SOLDIER)                     /* M30: where it lands */
             sfx_at(a, kind == RAY_HIT_TERRAIN ? SND_IMPACT_DIRT : SND_IMPACT_HARD, to, 0.55f, 4.0f, SFX_IMPACT_MAX_M,
                    0.9f + 0.2f * sfx_rand(a));
-        if (kind == RAY_HIT_SOLDIER) { if (k < 3) fx_shot(&a->rend.fx, from, to, 0, 0); }   /* no dust on a body */
-        else if (k < 3) fx_shot(&a->rend.fx, from, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2);
-        else if (kind != RAY_HIT_NONE) {                 /* extra pellets: puff only */
-            float t2[3];
-            memcpy(t2, to, sizeof t2);
-            fx_shot(&a->rend.fx, t2, to, 1, kind == RAY_HIT_TERRAIN ? 1 : 2);
-        }
+        const int surface = kind == RAY_HIT_SOLDIER ? IMPACT_CLOTH :
+                            kind == RAY_HIT_NONE ? IMPACT_NONE : impact_surface(&a->world, &hit);
+        fx_shot(&a->rend.fx, from, to, k < 3, surface, kind == RAY_HIT_SOLDIER ? NULL : hit.normal);
     }
     fx_flash(&a->rend.fx);
     if (a->hitmark_t == HITMARK_S)                       /* M30: set by this shot */
@@ -2802,7 +2798,8 @@ static void app_frame(App *a)
             for (; k < total; ++k) {
                 const BotShot *e = &a->bots.shots[k % BOT_SHOTS];
                 const float dx = e->from[0] - tv.cam[0], dz = e->from[2] - tv.cam[2];
-                if (dx * dx + dz * dz < 250.0f * 250.0f) fx_shot(&a->rend.fx, e->from, e->to, e->hit, e->surface);
+                if (dx * dx + dz * dz < 250.0f * 250.0f)
+                    fx_shot(&a->rend.fx, e->from, e->to, 1, e->surface, e->hit ? e->normal : NULL);
                 if (e->first && a->audio) {                 /* M30: the report, the crack of a near miss, the impact */
                     sfx_shot_at(a, e->weapon, e->from);
                     const float sx = e->to[0] - e->from[0], sy = e->to[1] - e->from[1], sz = e->to[2] - e->from[2];
@@ -2819,7 +2816,7 @@ static void app_frame(App *a)
                             sfx_at(a, SND_WHIZ, cp, 0.8f, 2.0f, 30.0f, 0.9f + 0.2f * sfx_rand(a));
                         }
                     }
-                    if (e->hit) sfx_at(a, e->surface == 1 ? SND_IMPACT_DIRT : SND_IMPACT_HARD, e->to, 0.55f, 4.0f,
+                    if (e->hit) sfx_at(a, e->surface == IMPACT_DIRT ? SND_IMPACT_DIRT : SND_IMPACT_HARD, e->to, 0.55f, 4.0f,
                                        SFX_IMPACT_MAX_M, 0.9f + 0.2f * sfx_rand(a));
                 }
             }

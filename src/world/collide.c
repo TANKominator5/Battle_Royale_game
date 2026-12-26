@@ -6,6 +6,26 @@
 
 #include "config.h"
 
+/* The locked map stores collision shapes and building owners, not a
+ * material per triangle. Match the building types in baker/buildings.c. */
+int impact_surface(const World *w, const RayHit *hit)
+{
+    if (hit->kind == RAY_HIT_TERRAIN) return IMPACT_DIRT;
+    if (hit->kind != RAY_HIT_COLLIDER) return IMPACT_NONE;
+    const Collider *c = &w->colliders[hit->collider];
+    if (c->flags & MAP_COLL_DOOR) return IMPACT_WOOD;
+    if (c->flags & MAP_COLL_FLOOR) return IMPACT_STONE;
+    if (c->owner < w->nhouses) {
+        switch (w->houses[c->owner].type) {
+        case 4: case 9: return IMPACT_WOOD;             /* barn, cabin */
+        case 5: case 14: case 15: return IMPACT_METAL; /* shed, hangar, warehouse */
+        }
+    }
+    /* Pine trunks are tall, narrow cylinders; rocks are squat. */
+    if (c->type == MAP_COLL_CYL && c->y1 - c->y0 > 12.0f * c->r) return IMPACT_WOOD;
+    return IMPACT_STONE;
+}
+
 #define GRID_N      ((int)MAP_GRID_COUNT)
 #define BLOCK_STEPS 8                                   /* heightmap steps per terrain block */
 #define HM_STEP_M   (1000.0f / (float)(MAP_HM_RES - 1))

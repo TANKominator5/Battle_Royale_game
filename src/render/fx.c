@@ -10,10 +10,14 @@
 #include "mapfile.h"
 #include "render/fog.h"
 #include "weapon_shapes.h"
+#include "world/collide.h"
 
 #define VSTRIDE     16                                   /* float x, y, z + u8 rgba */
-#define MAX_QUADS   320
+#define MAX_QUADS   FX_MAX_QUADS
 #define HELD_BOXES  (WEAPON_SHAPE_BOXES + 2)
+
+_Static_assert(HELD_BOXES*6 + 6 + FX_FLASH_RAYS + FX_TRACERS + FX_IMPACT_QUADS <= MAX_QUADS,
+               "weapon effects must fit the dynamic vertex buffer");
 
 static uint8_t s_vb[MAX_QUADS * 4 * VSTRIDE];
 
@@ -63,24 +67,35 @@ static float frand(FxGL *f)
     return (float)(x >> 8) / 16777216.0f;
 }
 
-void fx_flash(FxGL *f) { f->flash_t = FX_FLASH_S; }
-
-void fx_shot(FxGL *f, const float from[3], const float to[3], int hit, int surface)
+void fx_flash(FxGL *f)
 {
-    FxTracer *t = &f->tracer[f->tracer_next];
-    f->tracer_next = (f->tracer_next + 1) % FX_TRACERS;
-    memcpy(t->a, from, sizeof t->a);
-    memcpy(t->b, to, sizeof t->b);
+    f->flash_t = FX_SMOKE_S;
+    f->flash_new = 1;
+    f->flash_phase = frand(f) * 6.2831853f;
+    f->smoke_ok = 0;
+}
+
+void fx_shot(FxGL *f, const float from[3], const float to[3], int trace, int surface, const float normal[3])
+{
     const float dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
-    t->len = sqrtf(dx * dx + dy * dy + dz * dz);
-    t->t = 0.0f;
-    if (hit) {
+    const float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (len < 0.001f) return;
+    if (trace) {
+        FxTracer *t = &f->tracer[f->tracer_next];
+        f->tracer_next = (f->tracer_next + 1) % FX_TRACERS;
+        memcpy(t->a, from, sizeof t->a);
+        memcpy(t->b, to, sizeof t->b);
+        t->len = len;
+        t->t = 0.0f;
+    }
+    if (surface != IMPACT_NONE) {
         FxPuff *p = &f->puff[f->puff_next];
         f->puff_next = (f->puff_next + 1) % FX_PUFFS;
         memcpy(p->p, to, sizeof p->p);
-        p->t = 0.001f;
-        if (surface == 1) { p->r = 0x8A; p->g = 0x7A; p->b = 0x5C; }   /* dust */
-        else              { p->r = 0x9A; p->g = 0x96; p->b = 0x8E; }   /* chips */
+        p->t = -len / FX_TRACER_MPS;
+        p->surface = surface;
+        p->phase = frand(f) * 6.2831853f;
+        for (int i = 0; i < 3; ++i) p->n[i] = normal ? normal[i] : (from[i] - to[i]) / len;
     }
 }
 
@@ -107,21 +122,24 @@ void fx_clear(FxGL *f)
     memset(f->puff, 0, sizeof f->puff);
     f->tracer_next = f->puff_next = 0;
     f->flash_t = 0.0f;
+    f->smoke_ok = 0;
     f->muzzle_ok = 0;
 }
 
 void fx_update(FxGL *f, float dt)
 {
-    if (f->flash_t > 0.0f) f->flash_t -= dt;
+    /* Always show the first frame of a shot, even at the half-rate cap. */
+    if (f->flash_t > 0.0f && !f->flash_new) f->flash_t -= dt;
+    f->flash_new = 0;
     for (int i = 0; i < FX_TRACERS; ++i)
         if (f->tracer[i].len > 0.0f) {
             f->tracer[i].t += dt;
             if (f->tracer[i].t * FX_TRACER_MPS - FX_TRACER_LEN_M > f->tracer[i].len) f->tracer[i].len = 0.0f;
         }
     for (int i = 0; i < FX_PUFFS; ++i)
-        if (f->puff[i].t > 0.0f) {
+        if (f->puff[i].surface) {
             f->puff[i].t += dt;
-            if (f->puff[i].t > FX_PUFF_S) f->puff[i].t = 0.0f;
+            if (f->puff[i].t > FX_PUFF_S) f->puff[i].surface = IMPACT_NONE;
         }
 }
 
@@ -306,17 +324,15 @@ static int build_held(FxGL *f, const float cam[3], uint8_t **pv)
 
 /* ---- flash, tracers, puffs ------------------------------------------------------- */
 
-static uint8_t *quad_col(uint8_t *v, const float c[4][3], uint32_t rgba)
+static uint8_t *point(uint8_t *v, const float c[3], uint32_t rgba)
 {
-    for (int i = 0; i < 4; ++i, v += VSTRIDE) {
-        memcpy(v, c[i], 12);
-        v[12] = (uint8_t)(rgba >> 24); v[13] = (uint8_t)(rgba >> 16); v[14] = (uint8_t)(rgba >> 8); v[15] = (uint8_t)rgba;
-    }
-    return v;
+    memcpy(v, c, 12);
+    v[12] = (uint8_t)(rgba >> 24); v[13] = (uint8_t)(rgba >> 16); v[14] = (uint8_t)(rgba >> 8); v[15] = (uint8_t)rgba;
+    return v + VSTRIDE;
 }
 
 /* Quad along a -> b (camera-relative), facing the camera, half-width w. */
-static uint8_t *strip(uint8_t *v, const float a[3], const float b[3], float w, uint32_t ca, uint32_t cb)
+static uint8_t *strip(uint8_t *v, const float a[3], const float b[3], float w, float end_scale, uint32_t ca, uint32_t cb)
 {
     const float d[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
     const float m[3] = { (a[0] + b[0]) * 0.5f, (a[1] + b[1]) * 0.5f, (a[2] + b[2]) * 0.5f };
@@ -325,17 +341,17 @@ static uint8_t *strip(uint8_t *v, const float a[3], const float b[3], float w, u
     if (l < 1e-9f) return v;
     for (int i = 0; i < 3; ++i) s[i] *= w / l;
     const float q0[3] = { a[0] - s[0], a[1] - s[1], a[2] - s[2] }, q1[3] = { a[0] + s[0], a[1] + s[1], a[2] + s[2] };
+    for (int i = 0; i < 3; ++i) s[i] *= end_scale;
     const float q2[3] = { b[0] + s[0], b[1] + s[1], b[2] + s[2] }, q3[3] = { b[0] - s[0], b[1] - s[1], b[2] - s[2] };
-    memcpy(v, q0, 12); v[12] = (uint8_t)(ca >> 24); v[13] = (uint8_t)(ca >> 16); v[14] = (uint8_t)(ca >> 8); v[15] = (uint8_t)ca; v += VSTRIDE;
-    memcpy(v, q1, 12); v[12] = (uint8_t)(ca >> 24); v[13] = (uint8_t)(ca >> 16); v[14] = (uint8_t)(ca >> 8); v[15] = (uint8_t)ca; v += VSTRIDE;
-    memcpy(v, q2, 12); v[12] = (uint8_t)(cb >> 24); v[13] = (uint8_t)(cb >> 16); v[14] = (uint8_t)(cb >> 8); v[15] = (uint8_t)cb; v += VSTRIDE;
-    memcpy(v, q3, 12); v[12] = (uint8_t)(cb >> 24); v[13] = (uint8_t)(cb >> 16); v[14] = (uint8_t)(cb >> 8); v[15] = (uint8_t)cb; v += VSTRIDE;
-    return v;
+    v = point(v, q0, ca); v = point(v, q1, ca);
+    v = point(v, q2, cb); return point(v, q3, cb);
 }
 
-/* Camera-facing square of half-size r at c (camera-relative). */
-static uint8_t *billboard(uint8_t *v, const float c[3], float r, uint32_t rgba)
+/* Three indexed quads form a six-triangle fan. Alpha falls to zero
+ * at every rim vertex, using the same unlit shader as the tracers. */
+static uint8_t *plume(uint8_t *v, const float c[3], float r, uint32_t rgba)
 {
+    static const float ring[6][2] = {{1,0},{0.5f,0.866f},{-0.5f,0.866f},{-1,0},{-0.5f,-0.866f},{0.5f,-0.866f}};
     float d = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
     if (d < 1e-4f) return v;
     const float f[3] = { c[0] / d, c[1] / d, c[2] / d };
@@ -344,12 +360,107 @@ static uint8_t *billboard(uint8_t *v, const float c[3], float r, uint32_t rgba)
     if (rl < 1e-4f) { rt[0] = 1.0f; rt[2] = 0.0f; rl = 1.0f; }
     rt[0] /= rl; rt[2] /= rl;
     const float up[3] = { f[1] * rt[2] - f[2] * rt[1], f[2] * rt[0] - f[0] * rt[2], f[0] * rt[1] - f[1] * rt[0] };
-    float q[4][3];
-    for (int k = 0; k < 4; ++k) {
-        const float sx = (k == 1 || k == 2) ? r : -r, sy = k >= 2 ? r : -r;
-        for (int i = 0; i < 3; ++i) q[k][i] = c[i] + rt[i] * sx + up[i] * sy;
+    float q[6][3];
+    for (int k = 0; k < 6; ++k)
+        for (int i = 0; i < 3; ++i) q[k][i] = c[i] + r * (rt[i]*ring[k][0] + up[i]*ring[k][1]);
+    for (int k = 0; k < 6; k += 2) {
+        v = point(v, c, rgba);
+        for (int j = 0; j < 3; ++j) v = point(v, q[(k+j)%6], rgba & 0xffffff00u);
     }
-    return quad_col(v, q, rgba);
+    return v;
+}
+
+/* A basis perpendicular to a unit barrel direction or surface normal. */
+static void axes(const float n[3], float x[3], float y[3])
+{
+    if (fabsf(n[1]) < 0.95f) { x[0] = -n[2]; x[1] = 0; x[2] = n[0]; }
+    else { x[0] = 0; x[1] = n[2]; x[2] = -n[1]; }
+    const float inv = 1.0f / sqrtf(x[0]*x[0] + x[1]*x[1] + x[2]*x[2]);
+    for (int i = 0; i < 3; ++i) x[i] *= inv;
+    y[0] = n[1]*x[2] - n[2]*x[1];
+    y[1] = n[2]*x[0] - n[0]*x[2];
+    y[2] = n[0]*x[1] - n[1]*x[0];
+}
+
+static uint8_t *flash(uint8_t *v, FxGL *f, const float cam[3])
+{
+    static const float lengths[ITEM_WEAPON_COUNT] = FX_FLASH_LENGTHS;
+    const int wi = item_weapon_index(f->held_item);
+    const float age = FX_SMOKE_S - f->flash_t;
+    if (wi < 0 || !f->muzzle_ok || age >= FX_FLASH_S) return v;
+    if (!f->smoke_ok) {
+        memcpy(f->smoke, f->muzzle, sizeof f->smoke);
+        memcpy(f->smoke_dir, f->muzzle_dir, sizeof f->smoke_dir);
+        f->smoke_ok = 1;
+    }
+    const float u = age / FX_FLASH_S, fade = 1.0f-u;
+    const float size = lengths[wi]*(0.78f + 0.15f*sinf(f->flash_phase) + 0.6f*u);
+    float m[3], x[3], y[3], core[3];
+    axes(f->muzzle_dir, x, y);
+    for (int i = 0; i < 3; ++i) {
+        m[i] = f->muzzle[i] - cam[i];
+        core[i] = m[i] + f->muzzle_dir[i]*size*0.23f;
+    }
+    v = plume(v, core, size*FX_FLASH_HALO, 0xff701000u | (uint32_t)(108*fade));
+    v = plume(v, core, size*FX_FLASH_CORE, 0xfff4ca00u | (uint32_t)(255*fade));
+    for (int j = 0; j < FX_FLASH_RAYS; ++j) {
+        const float a = f->flash_phase + 2.4f*j;
+        const float cs = cosf(a), sn = sinf(a);
+        const float side = j ? FX_FLASH_SPREAD*(1.0f + 0.38f*cs) : 0.0f;
+        float tip[3];
+        for (int i = 0; i < 3; ++i)
+            tip[i] = m[i] + size*((j ? 0.54f+0.26f*sn : 1.0f)*f->muzzle_dir[i] + side*(cs*x[i]+sn*y[i]));
+        v = strip(v, m, tip, size*(j ? 0.078f : 0.13f), 0.03f,
+                  (j ? 0xffac4400u : 0xffefa000u) | (uint32_t)((j ? 178 : 245)*fade), 0xff510000u);
+    }
+    return v;
+}
+
+/* Velocity and colour are fixed per shot. Evaluate position analytically
+ * so the same debris follows the same arc at either refresh rate. */
+static uint8_t *impact(uint8_t *v, const FxPuff *p, const float cam[3])
+{
+    float c[3], x[3], y[3];
+    for (int i = 0; i < 3; ++i) c[i] = p->p[i] - cam[i];
+    const float d2 = c[0]*c[0] + c[1]*c[1] + c[2]*c[2];
+    if (d2 > FX_IMPACT_MAX_M*FX_IMPACT_MAX_M || d2 < 0.25f) return v;
+    const int near = d2 < FX_NEAR_M*FX_NEAR_M;
+    const int metal = p->surface == IMPACT_METAL, wood = p->surface == IMPACT_WOOD;
+    const int dirt = p->surface == IMPACT_DIRT, cloth = p->surface == IMPACT_CLOTH;
+    const float t = p->t, u = t / FX_PUFF_S;
+    const float scale = cloth ? 0.52f : metal ? 0.42f : dirt ? 1.25f : 1.0f;
+    const float r = FX_PUFF_R*scale*(0.35f + 1.2f*u);
+    const uint32_t dust = dirt ? 0xc7a57600u : wood ? 0xcea36f00u : cloth ? 0x92796900u : 0xd1ccc100u;
+    axes(p->n, x, y);
+    const float cs = cosf(p->phase), sn = sinf(p->phase);
+    for (int j = 0; j < (near && !cloth && !metal ? 2 : 1); ++j) {
+        float q[3];
+        for (int i = 0; i < 3; ++i)
+            q[i] = c[i] + p->n[i]*(0.045f + scale*t*(j ? 0.95f : 0.48f))
+                   + (cs*x[i]+sn*y[i])*r*(j ? 0.62f : -0.22f);
+        q[1] += t*0.32f;
+        v = plume(v, q, j ? 0.72f*r : r, dust | (uint32_t)((j ? 135 : 216)*(1-u)*(1-u)));
+    }
+    if (t >= FX_CHIP_S || (!near && !metal)) return v;
+    const float k = 1.0f - t/FX_CHIP_S;
+    const int count = cloth ? 2 : metal ? 5 : 4;
+    for (int j = 0; j < count; ++j) {
+        const float a = p->phase + 2.4f*j, ca = cosf(a), sa = sinf(a);
+        const float speed = (metal ? FX_SPARK_SPEED : FX_CHIP_SPEED)*(0.78f + 0.29f*sa);
+        const float length = metal ? FX_SPARK_TRAIL_S : wood ? FX_WOOD_TRAIL_S : FX_CHIP_TRAIL_S;
+        float b[3], tail[3];
+        for (int i = 0; i < 3; ++i) {
+            const float vel = speed*((0.62f+0.22f*ca)*p->n[i] + ca*x[i] + sa*y[i]);
+            b[i] = c[i] + 0.035f*p->n[i] + vel*t;
+            tail[i] = b[i] - vel*fminf(t, length*k);
+        }
+        b[1] -= 0.5f*FX_GRAVITY*t*t;
+        tail[1] -= 0.5f*FX_GRAVITY*t*t;
+        const uint32_t col = metal ? 0xffdf87ffu : wood ? 0xb37542ffu : dirt ? 0x705238ffu :
+                             cloth ? 0x52483affu : 0xaaa79effu;
+        v = strip(v, b, tail, (metal ? FX_SPARK_WIDTH_M : FX_CHIP_WIDTH_M)*k, 0.19f, col, metal ? 0xde6219ffu : col);
+    }
+    return v;
 }
 
 void fx_render(FxGL *f, const TerrainGL *t, const SkyGL *s, const Mat4 *vp, const float cam[3], int draw_held,
@@ -363,15 +474,8 @@ void fx_render(FxGL *f, const TerrainGL *t, const SkyGL *s, const Mat4 *vp, cons
     if (draw_held && f->held_item && t->ready) held_quads = build_held(f, cam, &v);
     /* blended: flash + tracers */
     uint8_t *vb0 = v;
-    if (f->flash_t > 0.0f && f->muzzle_ok) {
-        const float k = f->flash_t / FX_FLASH_S;
-        const float m[3] = { f->muzzle[0] - cam[0], f->muzzle[1] - cam[1], f->muzzle[2] - cam[2] };
-        const float e[3] = { m[0] + f->muzzle_dir[0] * 0.38f, m[1] + f->muzzle_dir[1] * 0.38f, m[2] + f->muzzle_dir[2] * 0.38f };
-        const uint32_t a = (uint32_t)(220.0f * k);
-        v = billboard(v, m, 0.13f + 0.07f * frand(f), 0xFFD27A00u | a);
-        v = strip(v, m, e, 0.09f, 0xFFE6A000u | a, 0xFFD27A00u | (a >> 2));
-    }
-    for (int i = 0; i < FX_TRACERS && (v - s_vb) / (4 * VSTRIDE) < MAX_QUADS - 20; ++i) {
+    if (f->flash_t > 0.0f) v = flash(v, f, cam);
+    for (int i = 0; i < FX_TRACERS; ++i) {
         const FxTracer *tr = &f->tracer[i];
         if (tr->len <= 0.0f) continue;
         float head = tr->t * FX_TRACER_MPS, tail = head - FX_TRACER_LEN_M;
@@ -386,19 +490,24 @@ void fx_render(FxGL *f, const TerrainGL *t, const SkyGL *s, const Mat4 *vp, cons
             pb[k] = tr->a[k] + d * head - cam[k];
         }
         const float dist = sqrtf(pb[0] * pb[0] + pb[1] * pb[1] + pb[2] * pb[2]);
-        const float w = dist * FX_TRACER_PX_W < 0.015f ? 0.015f : dist * FX_TRACER_PX_W;
-        v = strip(v, pa, pb, w, 0xFFE6A040u, 0xFFF4C8FFu);
+        const float w = fmaxf(dist * FX_TRACER_PX_W, FX_TRACER_MIN_W);
+        v = strip(v, pb, pa, w, 0.16f, 0xffe8b4c0u, 0xffab4500u);
     }
     const int blend_quads = (int)((v - vb0) / (4 * VSTRIDE));
-    /* opaque: puffs */
+    /* Smoke detaches from the barrel as the shooter turns or recoils. */
     uint8_t *vp0 = v;
-    for (int i = 0; i < FX_PUFFS && (v - s_vb) / (4 * VSTRIDE) < MAX_QUADS - 2; ++i) {
-        const FxPuff *p = &f->puff[i];
-        if (p->t <= 0.0f) continue;
-        const float k = p->t / FX_PUFF_S;
-        const float c[3] = { p->p[0] - cam[0], p->p[1] + 0.25f * k - cam[1], p->p[2] - cam[2] };
-        const float r = FX_PUFF_R * (1.0f - k) + 0.01f;
-        v = billboard(v, c, r, ((uint32_t)p->r << 24) | ((uint32_t)p->g << 16) | ((uint32_t)p->b << 8) | 0xFFu);
+    if (f->flash_t > 0 && f->smoke_ok) {
+        const float u = 1.0f - f->flash_t / FX_SMOKE_S;
+        float c[3];
+        for (int i = 0; i < 3; ++i) c[i] = f->smoke[i] - cam[i] + (0.14f + 0.28f*u)*f->smoke_dir[i];
+        c[1] += 0.17f*u;
+        v = plume(v, c, FX_SMOKE_RADIUS_M*(0.45f+u), 0xcac7be00u | (uint32_t)(84*(1-u)));
+    }
+    /* Newest first, with room for two fans and four chips per impact. */
+    for (int i = 0; i < FX_PUFFS; ++i) {
+        if ((v - s_vb)/(4*VSTRIDE) + 10 > MAX_QUADS || (v - vp0)/(4*VSTRIDE) + 10 > FX_IMPACT_QUADS) break;
+        const FxPuff *p = &f->puff[(f->puff_next + FX_PUFFS - 1 - i) % FX_PUFFS];
+        if (p->surface && p->t >= 0) v = impact(v, p, cam);
     }
     const int puff_quads = (int)((v - vp0) / (4 * VSTRIDE));
     const int total = (int)((v - s_vb) / (4 * VSTRIDE));
@@ -429,23 +538,24 @@ void fx_render(FxGL *f, const TerrainGL *t, const SkyGL *s, const Mat4 *vp, cons
         glUniform1f(s->u_scale, 1.0f);
         glUniform1f(s->u_sky, 0.0f);
         const int first_blend = held_quads, first_puff = held_quads + blend_quads;
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
         if (puff_quads) {
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDrawElements(GL_TRIANGLES, puff_quads * 6, GL_UNSIGNED_SHORT,
                            (const void *)(uintptr_t)((size_t)first_puff * 12u));
             f->last_draws++;
             f->last_tris += puff_quads * 2;
         }
         if (blend_quads) {                                 /* flash + tracers: additive, no depth writes */
-            glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE);
-            glDepthMask(GL_FALSE);
             glDrawElements(GL_TRIANGLES, blend_quads * 6, GL_UNSIGNED_SHORT,
                            (const void *)(uintptr_t)((size_t)first_blend * 12u));
-            glDepthMask(GL_TRUE);
-            glDisable(GL_BLEND);
             f->last_draws++;
             f->last_tris += blend_quads * 2;
         }
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
     }
     glDisableVertexAttribArray(ATTR_POS);
     glDisableVertexAttribArray(ATTR_COLOR);

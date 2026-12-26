@@ -296,14 +296,15 @@ static void perceive(Bots *bs, Bot *b, const World *w, const BotCtx *ctx)
     b->seen_age = 0.0f;
 }
 
-static void record_shot(Bots *bs, const float from[3], const float to[3], int hit, int surface, int weapon, int first)
+static void record_shot(Bots *bs, const float from[3], const float to[3], const RayHit *hit, int surface, int weapon, int first)
 {
     BotShot *e = &bs->shots[bs->shot_count % BOT_SHOTS];
     e->weapon = (uint8_t)weapon;
     e->first = (uint8_t)first;
     memcpy(e->from, from, sizeof e->from);
     memcpy(e->to, to, sizeof e->to);
-    e->hit = (uint8_t)hit;
+    e->hit = hit != NULL;
+    if (hit) memcpy(e->normal, hit->normal, sizeof e->normal);
     e->surface = (uint8_t)surface;
     bs->shot_count++;
 }
@@ -353,10 +354,10 @@ static void fire(Bots *bs, Bot *b, GameState *g, const World *w, const BotCtx *c
             if (b->target == BOT_PLAYER) bot_damage_player(bs, b, ctx, dmg, zone);
             else bots_hit(bs, b->target, g, dmg, zone, (int)(b - bs->b), o);
             for (int i = 0; i < 3; ++i) to[i] = o[i] + dir[i] * t;
-            if (k < 2) record_shot(bs, mz, to, 0, 0, wi, k == 0);
+            if (k < 2) record_shot(bs, mz, to, NULL, b->target == BOT_PLAYER ? IMPACT_NONE : IMPACT_CLOTH, wi, k == 0);
         } else {
             for (int i = 0; i < 3; ++i) to[i] = o[i] + dir[i] * wall_t;
-            if (k < 2) record_shot(bs, mz, to, kind != RAY_HIT_NONE, kind == RAY_HIT_TERRAIN ? 1 : 2, wi, k == 0);
+            if (k < 2) record_shot(bs, mz, to, kind ? &h : NULL, kind ? impact_surface(w, &h) : IMPACT_NONE, wi, k == 0);
         }
     }
     bots_noise(bs, o, (int)(b - bs->b));

@@ -1068,3 +1068,9 @@ Lava A3 at 720x405: SurfaceFlinger 57.45 FPS courtyard and 57.42 FPS combat (126
 [Native phone crops at Crossroads and Crownmere](shots/Colour_compare.png). Adjusted vertex colour, sky and detail weights. No change to fog distances, texture samples, geometry or locked assets.
 
 Lava A3, 720x405, swap interval 1: SurfaceFlinger 57.43 FPS at the entrance and 57.44 FPS with 18 bots fighting, 126 single-refresh intervals each. Up to 18,863 triangles and 49 draws across runs. Fence timing exceeded the 8 ms target: 8.91/16.63 ms mean/peak in the first combat window and 7.76/9.46 ms in the next. A separate window including startup reached 26.28 ms. Auto quality returned to 854x480 during one timing run (15.62/18.25 ms). Entrance PSS 10,319 KiB; world buffers 9,696,654 B plus 174,762 B detail atlas. Map lock verified. Installed release 17,806,506 B, cold start 488 ms, map load 114.3 ms, zero GL init errors.
+
+## 2026-12-27 - Weapon effects (0.0.51-fx)
+
+[Lava A3 captures](shots/Weapon_effects.png). The flash varies by weapon and shot. Impacts follow tracer travel time; hitscan damage is unchanged. Materials are inferred from terrain, collider shape and building ownership. Unclassified hard surfaces use stone chips. The approved dust and smoke use the existing unlit shader and dynamic buffer.
+
+720x405, swap interval 1: SurfaceFlinger 57.41 FPS firing the LMG at Crownmere (126 singles), 57.46 FPS with 18 bots fighting (125 singles, one double). Combat up to 18,825 triangles / 46 draws. GPU above 8 ms: combat windows 8.81–9.26 ms mean, 16.66 ms worst peak; the second courtyard test before spawning the fight also exceeded budget at 8.80/15.32 ms. PSS 10,144 KiB, world buffers 9,696,654 B plus 174,762 B atlas, FX buffers 24,320 B. Player self-test passed. Map lock verified. Installed release 17,806,506 B, cold start 437 ms, map load 112.1 ms, zero GL init errors.

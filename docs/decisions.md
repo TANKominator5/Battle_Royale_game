@@ -94,3 +94,4 @@
 | 2026-12-23 | Re-lock for the requested Quarry machinery improvements. Update both tracked excavators and their tread texture under the graphics approval. Keep the existing collision and gameplay data. | user |
 | 2026-12-27 | Build the approved Crownmere Hall at Lakeside and re-lock the map. Replace the old central hotel and remove its two projecting annexes; retain their ground grading and the surrounding resort. | user |
 | 2026-12-27 | Re-lock for the requested redesign and repositioning of Crownmere Hall's stairs. | user |
+| 2026-12-27 | Allow limited alpha blending for impact dust and muzzle smoke in the existing weapon effects pass. Keep debris opaque and retain the existing frame budgets. | user |

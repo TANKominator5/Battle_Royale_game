@@ -31,6 +31,9 @@ typedef struct RayHit {
     int      collider;           /* index when kind == RAY_HIT_COLLIDER */
 } RayHit;
 
+enum ImpactSurface { IMPACT_NONE, IMPACT_DIRT, IMPACT_STONE, IMPACT_WOOD, IMPACT_METAL, IMPACT_CLOTH };
+int impact_surface(const World *w, const RayHit *hit);
+
 /* Nearest hit along a unit direction within max_t. flags: colliders with any
  * of these MAP_COLL_* flags are tested (0 = none); terrain: also test the
  * ground. Colliders containing the origin are ignored. Returns hit->kind. */

@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.50-colour"
+#define GAME_VERSION  "0.0.51-fx"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -390,12 +390,35 @@
 #define BURST_RESET_S            0.30f
 #define PUNCH_DECAY              14.0f  /* 1/s */
 #define SHOT_RANGE_M             400.0f /* hitscan ray length */
-#define FX_FLASH_S               0.05f
+#define FX_FLASH_S               0.055f
+#define FX_SMOKE_S               0.19f
+#define FX_FLASH_LENGTHS         {0.21f,0.34f,0.26f,0.22f,0.39f,0.36f,0.45f,0.40f,0.49f,0.54f,0.52f}
+#define FX_FLASH_SPREAD          0.44f
+#define FX_FLASH_HALO            0.69f
+#define FX_FLASH_CORE            0.22f
+#define FX_FLASH_RAYS            5
+#define FX_TRACER_MIN_W          0.008f
+#define FX_SMOKE_RADIUS_M        0.16f
+#define FX_TRACERS               32
+#define FX_PUFFS                 16
+#define FX_NEAR_M                40.0f
+#define FX_IMPACT_MAX_M          145.0f
+#define FX_CHIP_S                0.22f
+#define FX_GRAVITY               9.81f
+#define FX_SPARK_SPEED           5.5f
+#define FX_CHIP_SPEED            2.1f
+#define FX_SPARK_WIDTH_M         0.017f
+#define FX_CHIP_WIDTH_M          0.021f
+#define FX_SPARK_TRAIL_S         0.044f
+#define FX_WOOD_TRAIL_S          0.034f
+#define FX_CHIP_TRAIL_S          0.018f
+#define FX_MAX_QUADS             320
+#define FX_IMPACT_QUADS          84
 #define FX_TRACER_MPS            380.0f
-#define FX_TRACER_LEN_M          7.0f
-#define FX_TRACER_PX_W           0.0030f /* half-width per metre of distance (about 2 pixels wide) */
-#define FX_PUFF_S                0.35f
-#define FX_PUFF_R                0.16f
+#define FX_TRACER_LEN_M          4.5f
+#define FX_TRACER_PX_W           0.00165f
+#define FX_PUFF_S                0.32f
+#define FX_PUFF_R                0.24f
 #define COLL_STEP_M              0.35f  /* colliders whose top is this close to the feet are stepped over */
 /* Window vault (user after M21c): JUMP next to a window climbs through it.
  * Reworked after M31 (user: "bad and doesn't work in many places"): hands on

@@ -14,7 +14,7 @@ Read this first, then `PLAN.md` (the full spec and milestone status table, secti
 2. **No runtime generation** of terrain, roads, trees, rocks, buildings, loot or landing positions, or textures. The game only loads baked `assets/map.bin` / `assets/props.bin`. Generation code lives only in `tools/baker/` and is never compiled into the APK.
 3. **Zero malloc/new after load**: use the arena and fixed pools. Debug builds count allocations.
 4. GLES2 limits: no highp in fragment shaders, no vertex texture fetch, 16-bit indices, POT textures, no instancing, don't rely on VAOs, no mid-frame FBO switches, no `glReadPixels` / `glFinish`, no `discard`, no dependent texture reads, no dynamic lights, shadows or post-processing.
-5. Blending is allowed only for muzzle flash, tracer and HUD.
+5. Blending is allowed only for muzzle flash, tracer, HUD, impact dust and muzzle smoke (user approval 2026-12-27).
 6. Every tunable goes in `src/config.h`.
 7. If a feature conflicts with a budget, **cut the feature** (cut order in PLAN.md section 10) and say so.
 8. Don't use the PUBG name, logos or assets. Use generic weapon names.

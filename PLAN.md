@@ -15,7 +15,7 @@ Pure C + NDK + OpenGL ES 2.0. No engine, no Java, no permissions, no network.
 |---|---|
 | Q1 | FPS targets follow the panel's **57.0 Hz** refresh: full rate = 57 FPS (17.54 ms), locked fallback = 28.5 FPS (35.1 ms). Heavy-scene acceptance = 1% lows ≥ 28 FPS. Budgets are still sized against 16.7 / 33.3 ms. |
 | Q2 | The host baker is built with **MSVC 2022 x64** (v14.42, installed). The 32-bit MinGW gcc 6.3 is not used. |
-| Q3 | Blob shadows are **opaque** discs (ground colour × 0.6, polygon offset), "for now". Blending stays limited to muzzle flash, tracer and HUD. |
+| Q3 | Blob shadows are **opaque** discs (ground colour × 0.6, polygon offset), "for now". Blending stays limited to muzzle flash, tracer, HUD and, since 2026-12-27, impact dust and muzzle smoke. |
 | Q4 | Bots fight each other: real combat when near, abstract duels when far (> 200 m). |
 | Q5 | Loot **positions and tier/category tags are baked**. The concrete item is rolled per match from a per-match seed. |
 | Q6 | **The last bot must fight the player** (section 7.4). The timer starts at Play. |
@@ -237,7 +237,7 @@ Measured with thread-CPU timers (`SRPerf` log) and `scripts/calibrate.ps1` (sect
 |---|---|---|---|---|
 | P0 WORLD | terrain/statics/water chunks, loot markers, blob shadows | highp; chunk-local int16 positions × camera-relative MVP; `uv = pos.xz·DETAIL_SCALE`; per-vertex fog (lowp varying) | mediump: `col·mix(1, detail·2, a)`, then fog mix; varying used directly as the UV | none |
 | P1 CHAR | soldiers, weapons, helicopter, parachute | highp; blended bones, tint by level, cloth UV from rest pose | lowp/mediump | shared world detail atlas, blue channel |
-| P2 UNLIT | sky dome (`z = w`), flash, tracer, puff | highp | lowp | FX additive |
+| P2 UNLIT | sky dome (`z = w`), flash, tracer, smoke, dust and fragments | highp | lowp | additive flash/tracers; alpha smoke/dust; opaque fragments |
 | P3 UI | HUD, menus, text | mediump | mediump tex × colour | alpha |
 
 ### 4.2 Vertex formats (12 bytes each; 16-bit indices)
@@ -733,3 +733,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | Crownmere Hall | **implemented** | Replaces the Lakeside hotel and its two old annexes. Three floors linked by twin switchback stairs, four corner towers, four entrances, arched windows and a raised lake balcony. | Bake audit 17,167 triangles / 28 draws, area maxima 3,523 / 681. Both stair routes pass; vault sweep 97.7%. |
 | Crownmere stairs | **implemented** | Central staircase from the entrance to the rear landing, twin returns along the wings and clear ground-floor side passages. | Both round trips pass. Area maxima 3,593 / 681. [Lava screenshots](docs/shots/Crownmere_Stairs.png). |
 | Colour and grain | **implemented** | Richer colours, softer surfaces and cloth, full grass and road detail. [Before and after](docs/shots/Colour_compare.png). | Lava A3 720x405: 57.44 FPS combat; GPU peaks above target. |
+| Weapon effects | **implemented** | Weapon-specific flashes, smoke, tapered tracers and surface-dependent impacts. [Lava screenshots](docs/shots/Weapon_effects.png). | 720x405: 57.41 FPS automatic fire, 57.46 FPS combat. GPU time above target. |
