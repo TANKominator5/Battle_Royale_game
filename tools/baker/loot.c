@@ -116,6 +116,8 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
             while ((h->w / step) * (h->d / step) > 96.0) step += 0.4;
             for (double lx = -h->w / 2 + 0.75; lx <= h->w / 2 - 0.75 && nc < 96; lx += step)
                 for (double lz = -h->d / 2 + 0.75; lz <= h->d / 2 - 0.75 && nc < 96; lz += step) {
+                    /* Keep pickups in the salons and out of the stair approaches. */
+                    if (h->type == HOUSE_CROWNMERE && fabs(lx) < 7) continue;
                     house_to_world(h, lx, lz, &cx[nc], &cz[nc]);
                     ++nc;
                 }
@@ -124,7 +126,7 @@ int loot_place(const Map *m, const Bytes *coll, uint32_t ncoll, LootPt *pts, int
                 r = r * 1664525u + 1013904223u;
                 const int k = (int)((r >> 8) % (uint32_t)nc);
                 double y = fy;
-                 if (fl > 0 || h->type == HOUSE_CROWNMERE) y = floor_at(cx[k], cz[k], h->y + fl * bt->h);
+                if (fl > 0 || h->type == HOUSE_CROWNMERE) y = floor_at(cx[k], cz[k], h->y + fl * bt->h);
                 if (y < -1e8) continue;
                 if (!clear_at(cx[k], y, cz[k]) || !far_from(pts, n, cx[k], y, cz[k], LOOT_SPACING)) continue;
                 LootPt *p = &pts[n++];

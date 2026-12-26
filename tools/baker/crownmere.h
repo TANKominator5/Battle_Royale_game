@@ -290,24 +290,61 @@ static void crown_wing_roof(Crown *c, int s)
     crown_box(c,x-2.8,x+2.8,-5,5,crown_top,14.18,NULL,CROWN_ROOF,0);
 }
 
-static void crown_stairs(Crown *c, int side, double base, int down_z)
+/* One axial stair from the portico, then two returns beside the gallery.
+ * All three share the same landing lines and have a solid plinth. */
+static const double stair_front = -2.65, stair_back = 3.05;
+static const double stair_edge = 2.06, return_edge = 3.72;
+
+static void crown_stairs(Crown *c, int side)
 {
-    /* The return flight is alongside the first one, so the top treads
-     * never run into the underside of the next flight. */
-    const double x = side*(base > 0 ? 2.96 : 4.86), half = .87;
-    const int steps = 17;
+    const double base = side ? crown_floor : 0, dir = side ? -1 : 1;
+    const double start = side ? stair_back : stair_front, end = side ? stair_front : stair_back;
+    const double left = side < 0 ? -6 : side ? return_edge : -stair_edge;
+    const double right = side > 0 ? 6 : side ? -return_edge : stair_edge;
+    const int steps = 18;
+    const double rise = crown_floor/steps, run = (end-start)/steps;
+    const double a = left+(side < 0 ? 0 : .24), b = right-(side > 0 ? 0 : .24);
     for (int i = 0; i < steps; ++i) {
-        const double top = base + crown_floor*(i+1)/steps;
-        const double z = down_z*(3.42-(i+.5)*6.84/steps);
-        const double d = 6.84/steps*.5;
-        if (c->coll) {
-            local_box(c->coll,c->house,x-half,z-d,x+half,z+d,top-.30,top,
-                      MAP_COLL_MOVE | MAP_COLL_SHOT | MAP_COLL_FLOOR,c->owner);
-        } else {
-            hquad(c->mesh,x-half,x+half,z-d,z+d,top,1,crown_wine,0,40);
-            const double f = z+down_z*d;
-            const double p[4][3]={{x-half,top-.255,f},{x+half,top-.255,f},{x+half,top,f},{x-half,top,f}};
-            quad(c->mesh,p,0,0,down_z,crown_cream,0,24);
+        const double top = base + rise*(i+1), f = start+i*run;
+        const double lo = fmin(f,f+run), hi = fmax(f,f+run);
+        crown_box(c,a,b,lo,hi,base,top,NULL,CROWN_DECK,0);
+        if (c->mesh) {
+            hquad(c->mesh,a,b,lo,hi,top,1,crown_wine,0,38);
+            const double p[4][3]={{a,top-rise,f},{b,top-rise,f},{b,top-.026,f},{a,top-.026,f}};
+            const double lip[4][3]={{a,top-.026,f},{b,top-.026,f},{b,top,f},{a,top,f}};
+            quad(c->mesh,p,0,0,-dir,crown_wine,1,22);
+            quad(c->mesh,lip,0,0,-dir,crown_gold,0,0);
+        }
+        for (int s=-1;s<=1;s+=2) if (s != side) {
+            const double x = s<0 ? left : right;
+            crown_box(c,fmin(x,x-s*.24),fmax(x,x-s*.24),lo,hi,base,top+.74,NULL,CROWN_SOLID,0);
+        }
+    }
+    if (c->mesh) {
+        const double y=base+crown_floor;
+        const double back[4][3]={{left,base,end},{right,base,end},{right,y,end},{left,y,end}};
+        quad(c->mesh,back,0,0,dir,crown_stone,0,30);
+    }
+    for (int s=-1;s<=1;s+=2) if (s != side) {
+        const double x = s<0 ? left : right, u = x-s*.24, y = base+crown_floor;
+        if (c->mesh) {
+            /* Stone cheeks, walnut panels and a continuous brass cap. */
+            const double outer[4][3]={{x,base,start},{x,base,end},{x,y+.37,end},{x,base+.37,start}};
+            const double inner[4][3]={{u,base,start},{u,y,end},{u,y+.37,end},{u,base+.37,start}};
+            const double cap[4][3]={{x,base+.37,start},{x,y+.37,end},{u,y+.37,end},{u,base+.37,start}};
+            quad(c->mesh,outer,s,0,0,crown_stone,0,24);
+            quad(c->mesh,inner,-s,0,0,crown_cream,0,18);
+            quad(c->mesh,cap,0,1,0,crown_cream,0,14);
+            for (int j=0;j<2;++j) {
+                const double v=(x+u)*.5, low=j?.84:.36, high=j?.96:.84;
+                const double p[4][3]={{v,base+low,start},{v,y+low,end},{v,y+high,end},{v,base+high,start}};
+                quad(c->mesh,p,s,0,0,j?crown_gold:crown_wood,0,12);
+            }
+        }
+        for (int j=0;j<2;++j) {
+            const double v=(x+u)*.5, z=j?end:start, h=j?y:base;
+            crown_box(c,v-.165,v+.165,z-.165,z+.165,h,h+1.04,crown_cream,CROWN_SOLID,0);
+            crown_ring(c,v,z,.25,.25,h+1.04,0,0,h+1.23,4,crown_gold,0);
         }
     }
 }
@@ -317,7 +354,7 @@ static void crown_wing_rooms(Crown *c, int s)
     crown_slab(c,s < 0 ? -12 : 6,s < 0 ? -6 : 12,-6,6,0,crown_cream);
     for (int level = 0; level < 3; ++level) {
         const double y = level*crown_floor;
-        const CrownOpening passages[] = {{2.13,1.56,0,2.55,OPEN_GAP},{9.87,1.56,0,2.55,OPEN_GAP}};
+        const CrownOpening passages[] = {{1.62,1.56,0,2.55,OPEN_GAP},{10.15,1.56,0,2.55,OPEN_GAP}};
         crown_wall(c,s*6,6,s*6,-6,y,y+crown_floor,passages,2,1);
         if (level)
             crown_slab(c,s < 0 ? -12 : 6,s < 0 ? -6 : 12,-6,6,y,crown_wood);
@@ -336,27 +373,40 @@ static void crown_wing_rooms(Crown *c, int s)
 static void crown_rooms(Crown *c)
 {
     crown_slab(c,-6,6,-6,6,0,crown_cream);
-    if (c->mesh) hquad(c->mesh,-1.35,1.35,-5.96,5.96,.014,1,crown_wine,0,30);
+    crown_stairs(c,0);
+    if (c->mesh) {
+        hquad(c->mesh,-1.82,1.82,-5.96,stair_front,.014,1,crown_wine,0,30);
+        hquad(c->mesh,-5.75,5.75,stair_back,5.37,crown_floor+.014,1,crown_wine,0,30);
+    }
     for (int s = -1; s <= 1; s += 2) {
-        crown_stairs(c,s,0,1);
-        crown_stairs(c,s,crown_floor,-1);
         for (int level = 1; level < 3; ++level) {
-            const double y = level*crown_floor, x = s*(level == 1 ? 2.97 : 4.96);
-            const double half = level == 1 ? .91 : 1.04;
-            crown_slab(c,x-half,x+half,-3.42,3.42,y,crown_cream);
-            const double u = s*(level == 1 ? 2.02 : 3.93);
-            crown_box(c,u-.055,u+.055,-3.42,3.42,y,y+.89,NULL,CROWN_SOLID,0);
-            const double p[4][3]={{u,y+.73,-3.42},{u,y+.73,3.42},{u,y+.94,3.42},{u,y+.94,-3.42}};
-            if (c->mesh) quad(c->mesh,p,s,0,0,crown_gold,0,0);
+            const double y = level*crown_floor, edge = level==1 ? 6 : return_edge;
+            crown_slab(c,s<0?-edge:stair_edge,s<0?-stair_edge:edge,stair_front,stair_back,y,crown_cream);
+            for (int j=0;j<level;++j) {
+                const double u = s*(j ? return_edge : stair_edge);
+                crown_box(c,u-.055,u+.055,stair_front,stair_back,y,y+.94,NULL,CROWN_SOLID,0);
+                if (c->mesh) {
+                    const double p[4][3]={{u,y+.79,stair_front},{u,y+.79,stair_back},{u,y+.94,stair_back},{u,y+.94,stair_front}};
+                    const double q[4][3]={{u,y-.22,stair_front},{u,y-.22,stair_back},{u,y+.79,stair_back},{u,y+.79,stair_front}};
+                    quad(c->mesh,p,s,0,0,crown_gold,0,0);
+                    quad(c->mesh,q,s,0,0,crown_wood,0,24);
+                }
+            }
         }
     }
     for (int level = 1; level < 3; ++level) {
         const double y = level*crown_floor;
         for (int s = -1; s <= 1; s += 2) {
-            const double z = s*3.42;
-            crown_slab(c,-6,6,s < 0 ? -6 : 3.42,s < 0 ? -3.42 : 6,y,crown_cream);
-            crown_box(c,-2.02,2.02,z-.06,z+.06,y,y+.89,NULL,CROWN_SOLID,0);
+            const double z = s<0 ? stair_front : stair_back;
+            crown_slab(c,-6,6,s < 0 ? -6 : z,s < 0 ? z : 6,y,crown_cream);
+            if (level==1 && s>0) continue;
+            if (level==2 && s>0)
+                for (int k=-1;k<=1;k+=2)
+                    crown_box(c,k<0?-6:return_edge,k<0?-return_edge:6,z-.06,z+.06,y,y+.94,crown_wood,CROWN_SOLID,0);
+            crown_box(c,-stair_edge,stair_edge,z-.06,z+.06,y,y+.89,NULL,CROWN_SOLID,0);
             if (c->mesh) {
+                const double edge[4][3]={{-stair_edge,y-.22,z},{stair_edge,y-.22,z},{stair_edge,y,z},{-stair_edge,y,z}};
+                quad(c->mesh,edge,0,0,-s,crown_stone,0,14);
                 const double p[4][3]={{-2.05,y+.77,z},{2.05,y+.77,z},{2.05,y+.94,z},{-2.05,y+.94,z}};
                 quad(c->mesh,p,0,0,s,crown_gold,0,0);
                 for (int j = -3; j <= 3; ++j) {
@@ -366,12 +416,15 @@ static void crown_rooms(Crown *c)
             }
         }
     }
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; c->mesh && i < 3; ++i) {
         const double r = 1.16-i*.23, y = 6.84+i*.69;
         crown_ring(c,0,0,r,r,y,r,r,y+.09,8,crown_gold,0);
         for (int j = 0; j < 6; ++j) {
             const double x = r*cos(j*1.04719755), z = r*sin(j*1.04719755);
-            crown_ring(c,x,z,.071,.071,y+.1,0,0,y+.37,4,crown_cream,0);
+            const double a[4][3]={{x-.07,y+.09,z},{x+.07,y+.09,z},{x,y+.37,z}};
+            const double b[4][3]={{x,y+.09,z-.07},{x,y+.09,z+.07},{x,y+.37,z}};
+            poly(c->mesh,a,3,0,1,0,crown_cream,0,0);
+            poly(c->mesh,b,3,0,1,0,crown_cream,0,0);
         }
     }
     crown_ring(c,0,0,.033,.033,6.78,.033,.033,18.91,4,crown_gold,0);
@@ -484,6 +537,7 @@ static void crown_build(HEmit *mesh, Bytes *coll, const House *h, uint16_t owner
             if (!c.far) {
                 crown_wall(&c,s*12,-s*2.68,s*12,s*2.68,-.4,crown_top,NULL,0,0);
                 crown_wing_rooms(&c,s);
+                crown_stairs(&c,s);
                 crown_steps(&c,s*7.05,1,-6,-1);
             }
             crown_wing_roof(&c,s);

@@ -93,3 +93,4 @@
 | 2026-12-23 | Re-lock for the requested removal of solid truck undersides. Match collision to the raised frame, wheels and axles. Preserve truck locations and existing budgets. | user |
 | 2026-12-23 | Re-lock for the requested Quarry machinery improvements. Update both tracked excavators and their tread texture under the graphics approval. Keep the existing collision and gameplay data. | user |
 | 2026-12-27 | Build the approved Crownmere Hall at Lakeside and re-lock the map. Replace the old central hotel and remove its two projecting annexes; retain their ground grading and the surrounding resort. | user |
+| 2026-12-27 | Re-lock for the requested redesign and repositioning of Crownmere Hall's stairs. | user |
