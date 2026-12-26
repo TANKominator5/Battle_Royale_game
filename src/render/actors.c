@@ -118,7 +118,7 @@ int actors_render(ActorsGL *a, const ActorDraw *list, int n, const Mat4 *vp, con
     glUseProgram(a->prog);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, detail);
-    glUniform1f(a->u_cloth, detail ? 1.0f : 0.0f);
+    glUniform1f(a->u_cloth, detail ? CLOTH_PATTERN : 0.0f);
     glUniform3f(a->u_fog_col, SKY_FOG_R / 255.0f, SKY_FOG_G / 255.0f, SKY_FOG_B / 255.0f);
     glEnableVertexAttribArray(ATTR_POS);
     glEnableVertexAttribArray(ATTR_COLOR);

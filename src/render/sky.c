@@ -30,7 +30,8 @@ int sky_gl_init(SkyGL *s)
     static const float elev[RINGS] = { -30.0f, 0.0f, 5.0f, 14.0f, 32.0f, 62.0f };
     static const float col[RINGS][3] = {
         { SKY_FOG_R, SKY_FOG_G, SKY_FOG_B }, { SKY_FOG_R, SKY_FOG_G, SKY_FOG_B },
-        { 0xC9, 0xD2, 0xD6 }, { 0xB4, 0xC5, 0xD3 }, { 0x98, 0xB2, 0xCA }, { 0x84, 0xA4, 0xC2 } };
+        SKY_UPPER_RGB };
+    static const uint8_t zenith[3] = SKY_APEX_RGB;
     const float sun[3] = { MAP_SUN_X, MAP_SUN_Y, MAP_SUN_Z };   /* same sun the baker lit the terrain with */
 
     SkyV v[RINGS * SEG + 1];
@@ -53,7 +54,7 @@ int sky_gl_init(SkyGL *s)
     }
     SkyV *apex = &v[nv++];
     apex->x = 0; apex->y = 16384; apex->z = 0; apex->w = 0;
-    apex->r = 0x7F; apex->g = 0xA0; apex->b = 0xBF; apex->a = 255;
+    apex->r = zenith[0]; apex->g = zenith[1]; apex->b = zenith[2]; apex->a = 255;
     for (int r = 0; r < RINGS - 1; ++r)
         for (int k = 0; k < SEG; ++k) {
             const uint16_t a = (uint16_t)(r * SEG + k), b = (uint16_t)(r * SEG + (k + 1) % SEG);

@@ -270,7 +270,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 ### 4.5 Fog, sky, textures, precision
 
 - **Fog:** per vertex, `smoothstep(60, 240, d)²`, colour #B8C2C4.
-- **Sky:** 64-tri dome, #7FA0BF → #C9D2D6, with the sun glow baked into vertex colours.
+- **Sky:** dome, #4E8AC2 → #BCCFDC above the fog horizon, with the sun glow baked into vertex colours.
 - **Textures:**
   - T0: detail 256² (ETC1 / RGB565 fallback, repeating, mipmapped).
   - T1: UI 256² LA88 (font, icons, 2 px gutters, mips).
@@ -331,7 +331,7 @@ One big VBO/IBO per class; the attribute pointer offset is set per draw (ES 2.0 
 - Terrain: Lambert + heightfield ray-march shadow + 8-direction horizon AO.
 - Statics: Lambert + vertical AO gradient.
 - Contact patches: −25–35% within r × 1.4 of trees and buildings.
-- All baked colours desaturated by 15%.
+- Baked colours are desaturated by 15%. Since 0.0.50, the world and soldier vertex shaders boost saturation by 20% and contrast by 15% before texture detail and fog. Grass and roads retain full grain; walls, rock and paving use softer grain.
 
 ### 5.3 Meshes (tris, LOD0 / LOD1)
 
@@ -732,3 +732,4 @@ A feature that breaks a budget is cut; the performance targets never are.
 | Diagonal run | **implemented** | Running at an angle turns hips, chest and head into the run with a lean, after the user's reference video. Shooting, hitting and running backwards keep the chest on the view. | A3 57.4 FPS at 720x405, 15,320 triangles / 34 draws maximum on open ground; see docs/perf_log.md. |
 | Crownmere Hall | **implemented** | Replaces the Lakeside hotel and its two old annexes. Three floors linked by twin switchback stairs, four corner towers, four entrances, arched windows and a raised lake balcony. | Bake audit 17,167 triangles / 28 draws, area maxima 3,523 / 681. Both stair routes pass; vault sweep 97.7%. |
 | Crownmere stairs | **implemented** | Central staircase from the entrance to the rear landing, twin returns along the wings and clear ground-floor side passages. | Both round trips pass. Area maxima 3,593 / 681. [Lava screenshots](docs/shots/Crownmere_Stairs.png). |
+| Colour and grain | **implemented** | Richer colours, softer surfaces and cloth, full grass and road detail. [Before and after](docs/shots/Colour_compare.png). | Lava A3 720x405: 57.44 FPS combat; GPU peaks above target. |

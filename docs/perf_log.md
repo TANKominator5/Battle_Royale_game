@@ -1062,3 +1062,9 @@ Locked map 10,443,984 B. Bake audit 17,167 triangles / 28 draws, area maxima 3,5
 [Lava entrance and middle landing](shots/Crownmere_Stairs.png). A central flight leads to two returns along the wings. Moved pickups into the side rooms. Both round trips, both ground-floor bypasses to the lake and four tower approaches had zero blocked frames in the host harness. Player self-test passed; vault sweep 97.7%. Scripted Lava climb reached 16.69 and 20.88 m. Only near meshes 103 and 104 changed; far meshes unchanged. Bake audit 17,167 triangles / 28 draws, area maxima 3,593 / 681, zero bad loot points.
 
 Lava A3 at 720x405: SurfaceFlinger 57.45 FPS courtyard and 57.42 FPS combat (126 single refreshes each). Maxima 16,782 triangles / 34 draws and 18,054 / 44 respectively. Combat GPU 7.51 ms mean / 10.28 peak over 287 frames, above the 8 ms target at peak. PSS 10,046 KiB, world buffers 9,696,654 B plus 174,762 B atlas. Map 10,451,840 B loaded in 117.3 ms. Verified lock; installed release 17,806,506 B, cold start 522 ms.
+
+## 2026-12-27 - Colour and grain (0.0.50-colour)
+
+[Native phone crops at Crossroads and Crownmere](shots/Colour_compare.png). Adjusted vertex colour, sky and detail weights. No change to fog distances, texture samples, geometry or locked assets.
+
+Lava A3, 720x405, swap interval 1: SurfaceFlinger 57.43 FPS at the entrance and 57.44 FPS with 18 bots fighting, 126 single-refresh intervals each. Up to 18,863 triangles and 49 draws across runs. Fence timing exceeded the 8 ms target: 8.91/16.63 ms mean/peak in the first combat window and 7.76/9.46 ms in the next. A separate window including startup reached 26.28 ms. Auto quality returned to 854x480 during one timing run (15.62/18.25 ms). Entrance PSS 10,319 KiB; world buffers 9,696,654 B plus 174,762 B detail atlas. Map lock verified. Installed release 17,806,506 B, cold start 488 ms, map load 114.3 ms, zero GL init errors.

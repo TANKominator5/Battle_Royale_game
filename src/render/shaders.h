@@ -7,6 +7,20 @@
 #ifndef SR_SHADERS_H
 #define SR_SHADERS_H
 
+#include "config.h"
+
+#define GLSL_LITERAL_(x) #x
+#define GLSL_LITERAL(x) GLSL_LITERAL_(x)
+/* Adjust baked light before surface detail and fog. Retain differences
+ * between very dark colours in interiors and on equipment. */
+#define SCENE_COLOUR_GLSL \
+    "vec3 sceneColour(vec3 c) {\n" \
+    "    float y = dot(c, vec3(0.299,0.587,0.114));\n" \
+    "    vec3 rgb = mix(vec3(y), c, " GLSL_LITERAL(SCENE_SATURATION) ");\n" \
+    "    vec3 lit = mix(vec3(" GLSL_LITERAL(SCENE_PIVOT) "), rgb, " GLSL_LITERAL(SCENE_CONTRAST) ");\n" \
+    "    return min(max(c * " GLSL_LITERAL(SCENE_SHADOW_FLOOR) ", lit), vec3(1.0));\n" \
+    "}\n"
+
 /* P3 UI. a_pos: int16 canvas coordinates in quarter units (GL_SHORT, not
  * normalized); u_xform maps them to NDC: ndc = a_pos * u_xform.xy + u_xform.zw.
  * Canvas origin is top-left, y down. */
@@ -38,6 +52,7 @@ static const char k_ui_fs[] =
  * mediump would lose precision at 250 m). u_fog = (start m, 1/(end-start),
  * metres per model unit, unused). u_cam: camera position in model units. */
 static const char k_world_vs[] =
+    SCENE_COLOUR_GLSL
     "attribute vec4 a_pos;\n"
     "attribute vec4 a_col;\n"
     "uniform mat4 u_mvp;\n"
@@ -55,17 +70,23 @@ static const char k_world_vs[] =
     "    v_fog = f * f;\n"
     "    v_uv = a_pos.xz * u_uv_scale;\n"
     "    float w = a_pos.w;\n"
+    /* Grass/dirt use full ground weight. Paving, rocks and plaster
+     * share the ground grain at lower baked weights. */
+    "    float strength = a_col.a < 1.0 ? " GLSL_LITERAL(SURFACE_GRAIN) " : 1.0;\n"
     "    vec3 channel = vec3(0.,1.,0.);\n"
     "    if (w > 0.) {\n"
     "        v_uv = vec2(mod(w,2.) > .5 ? a_pos.x : a_pos.z, a_pos.y) * u_uv_scale;\n"
-    "        if (w > 2.) { channel = vec3(1.,0.,0.); v_uv *= 3.; }\n"
+    "        strength = " GLSL_LITERAL(SURFACE_GRAIN) ";\n"
+    "        if (w > 2.) { channel = vec3(1.,0.,0.); v_uv *= 3.; strength = " GLSL_LITERAL(SURFACE_PATTERN) "; }\n"
     "    } else if (w < 0.) {\n"
     "        float uv = -w - 1.;\n"
     "        v_uv = vec2(mod(uv,128.),floor(uv/128.)) / 128.;\n"
     "        channel = vec3(0.,0.,1.);\n"
+    /* Blue atlas: roads and junctions occupy the lower left quadrant. */
+    "        strength = (v_uv.x < 0.5 && v_uv.y >= 0.5) ? 1.0 : " GLSL_LITERAL(SURFACE_PATTERN) ";\n"
     "    }\n"
-    "    v_material = channel * a_col.a;\n"
-    "    v_col = a_col;\n"
+    "    v_material = channel * (a_col.a * strength);\n"
+    "    v_col = vec4(sceneColour(a_col.rgb), a_col.a);\n"
     "}\n";
 
 static const char k_world_fs[] =
@@ -89,6 +110,7 @@ static const char k_world_fs[] =
  * (low 4 bits), so elbows, knees, shoulders and hips bend smoothly.
  * Lighting is baked in a_col (no live sun). Fog is one value per soldier. */
 static const char k_char_vs[] =
+    SCENE_COLOUR_GLSL
     "attribute vec4 a_pos;\n"
     "attribute vec4 a_col;\n"
     "uniform mat4 u_mvp;\n"
@@ -111,7 +133,7 @@ static const char k_char_vs[] =
     "    q = mix(q, q2, (b - o * 16.0) / 15.0);\n"
     "    gl_Position = u_mvp * vec4(q, 1.0);\n"
     "    v_fog = u_fog_amt;\n"
-    "    v_col = a_col.rgb * u_tint[i].rgb;\n"
+    "    v_col = sceneColour(a_col.rgb * u_tint[i].rgb);\n"
     /* Rest pose projection in 1024 units/m. Keep a gutter around the cloth. */
     "    v_fabric = clamp(vec2(192.0,181.0) + vec2((p.x + 0.37*p.z)*0.20, abs(abs(p.y-520.0)-520.0)*0.13), vec2(133.0,181.0), vec2(251.0,251.0))/256.0;\n"
     "    v_pattern = (1.0-u_tint[i].a)*u_cloth;\n"

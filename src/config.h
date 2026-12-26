@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.49-stairs"
+#define GAME_VERSION  "0.0.50-colour"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -80,6 +80,16 @@
 #define FOG_END_M                240.0f
 #define VIEW_FOV_DEG             60.0f  /* vertical */
 #define DETAIL_RGB565            1      /* ETC1's shared modifier leaks panel seams into the grass */
+/* GLSL decimal literals for the world and soldier vertex shaders. */
+#define SCENE_CONTRAST           1.15
+#define SCENE_PIVOT              0.42
+#define SCENE_SATURATION         1.20
+#define SCENE_SHADOW_FLOOR       0.70
+#define SURFACE_GRAIN            0.35
+#define SURFACE_PATTERN          0.70
+#define CLOTH_PATTERN            0.72f
+#define SKY_UPPER_RGB            { 188, 207, 220 }, { 152, 188, 216 }, { 107, 161, 207 }, { 85, 144, 198 }
+#define SKY_APEX_RGB             { 78, 138, 194 }
 #define TERRAIN_VIEW_DIST        FAR_PLANE_M  /* distance cull = far plane; fog is opaque by 240 m */
 #define TERRAIN_LOD0_M           80.0f  /* chunk centre closer -> LOD0, farther -> LOD1 ... */
 #define TERRAIN_LOD0_HYST_M      4.0f   /* ... with 8 m of hysteresis */
