@@ -9,8 +9,8 @@
  * helicopter, and the player's own marker. North (-Z) is up on both maps.
  *
  * Minimap: MINIMAP_RANGE_M around the player, in the box MINIMAP_* (the
- * map is clipped to the box). Full map: the whole island across the
- * landscape display. Bots are never shown.
+ * map is clipped to the box). Full map: a square fitted to the height of
+ * the landscape display. Bots are never shown.
  * All quads go into the UI batch (one texture); nothing is allocated.
  */
 #ifndef SR_MAPUI_H
@@ -62,7 +62,7 @@ void mapui_minimap_px(int32_t w, int32_t h, int out[4]);
 void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k, const MapView *view);
 /* Keep the point under the old touch centre under the new centre, within the map edges. */
 void mapui_full_gesture(MapView *view, float from_x, float from_y, float to_x, float to_y, float scale);
-/* Full map: reference-unit point -> world metres; 0 if outside the display. */
+/* Full map: reference-unit point -> world metres; 0 if outside the visible map. */
 int mapui_full_to_world(const MapView *view, float sx, float sy, float *wx, float *wz);
 
 #endif /* SR_MAPUI_H */

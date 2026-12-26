@@ -608,7 +608,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->gin.healing = 0;
     a->hitmark_kill = a->hitmark_head = 0;
     a->map_open = a->marker = 0;
-    a->map_view = (MapView){ .zoom = 1.0f };
+    a->map_view = (MapView){ .zoom = 1.0f, .x = MAPFULL_LEFT };
     a->controls.stick.sprint_lock = 0;
     a->cam_last_ok = 0;
     a->game.player.vaulting = 0;
@@ -1356,8 +1356,8 @@ static void app_update_inventory(App *a, const Controls *c)
     if (c->panel_tap && a->panel_kind == PANEL_MAP && a->map_open) {   /* map: a tap sets the marker, a tap on it clears it */
         float wx, wz;
         if (mapui_full_to_world(&a->map_view, c->tap_x, c->tap_y, &wx, &wz)) {
-            const float dx = (wx - a->marker_x) * MAPFULL_SCALE_X * a->map_view.zoom;
-            const float dz = (wz - a->marker_z) * MAPFULL_SCALE_Y * a->map_view.zoom;
+            const float scale = MAPFULL_SCALE * a->map_view.zoom;
+            const float dx = (wx - a->marker_x) * scale, dz = (wz - a->marker_z) * scale;
             if (a->marker && dx * dx + dz * dz < MAP_MARKER_HIT * MAP_MARKER_HIT) a->marker = 0;
             else { a->marker = 1; a->marker_x = wx; a->marker_z = wz; }
         }
@@ -3336,7 +3336,7 @@ void android_main(struct android_app *android)
 {
     App *a = &g_app;
     memset(a, 0, sizeof *a);
-    a->map_view.zoom = 1.0f;
+    a->map_view = (MapView){ .zoom = 1.0f, .x = MAPFULL_LEFT };
     a->force_565 = DETAIL_RGB565;
     a->android = android;
     /* gear[] = 0: plain clothes until a helmet / vest / backpack is equipped (user after M15). */

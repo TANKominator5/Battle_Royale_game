@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.52-map"
+#define GAME_VERSION  "0.0.53-map"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -580,8 +580,8 @@
 #define MINIMAP_Y                66.0f
 #define MINIMAP_S                112.0f
 #define MINIMAP_RANGE_M          125.0f /* half the width shown */
-#define MAPFULL_SCALE_X          ((float)DISPLAY_REF_W / 1000.0f) /* reference units per metre */
-#define MAPFULL_SCALE_Y          ((float)DISPLAY_REF_H / 1000.0f)
+#define MAPFULL_LEFT             ((DISPLAY_REF_W - DISPLAY_REF_H) * 0.5f) /* square fitted to screen height */
+#define MAPFULL_SCALE            ((float)DISPLAY_REF_H / 1000.0f) /* reference units per metre at fit */
 #define CTRL_MAP_CLOSE           (DISPLAY_REF_W - 72.0f), 18.0f, 64.0f, 64.0f
 #define MAPFULL_MAX_ZOOM         4.0f
 #define MAP_PINCH_MIN_SPAN       12.0f  /* reference units; avoids jumps when fingers nearly meet */

@@ -1082,3 +1082,9 @@ The full map fits all 1,000 m on each axis to the landscape display and zooms up
 Lava A3 at 720×405, swap interval 1, Military Base with 20 nearby bots: SurfaceFlinger 57.42 FPS with the map open (126 single-refresh intervals); 1 draw, up to 1,518 triangles. Map-only fence windows measured 1.96–3.12 ms mean and up to 4.70 ms peak. Same view after closing: 19,180 triangles / 49 draws, GPU 6.63–7.65 ms mean and up to 9.95 ms peak. PSS 10,119 KiB; world buffers 9,696,654 B plus 174,762 B detail atlas.
 
 Verified edge taps, two-finger zoom in and out, one-finger pan, marker placement and clearing while zoomed, and closing via X and Back. Flight route and descent arrow both displayed. Native 854×480 release also passed pinch and marker placement. Map lock verified. Installed release 17,810,602 B, cold start 536 ms, map load 138.9 ms, zero GL init errors.
+
+## 2026-12-27 - Full-height square map (0.0.53-map)
+
+The map fits as a centered 480×480 square on the 854×480 display. The side areas show ocean; pinch zoom scales both axes equally and can use the full width once the zoomed map reaches it. Verified the square at 720×405 and native 854×480, including pinch out and back to fit, pan, marker placement and clearing while zoomed, and ignored marker taps outside the square.
+
+Lava A3 at 720×405, swap interval 1, Military Base with 20 nearby bots: 57.41 FPS by SurfaceFlinger (125 singles, one double), 1 draw, up to 1,518 triangles, and 2.07–2.75 ms GPU mean with a 4.15 ms peak in the sampled map windows. PSS 10,244 KiB; world buffers 9,696,654 B plus 174,762 B detail atlas. Map lock verified. Installed release 17,810,602 B, cold start 524 ms, map load 129.8 ms, zero GL init errors.
