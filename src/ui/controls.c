@@ -149,9 +149,46 @@ static void stick_set_knob(Joystick *s, float x, float y)
 
 /* ---- Update --------------------------------------------------------------------- */
 
+static int map_dragged(const MapTouch *touch, float x, float y)
+{
+    const float dx = x - touch->x, dy = y - touch->y;
+    return dx * dx + dy * dy >= MAP_DRAG_SLOP * MAP_DRAG_SLOP;
+}
+
+static void map_motion(Controls *c, float x, float y, const TouchPointer *second)
+{
+    MapTouch *a = &c->map_touch[0], *b = &c->map_touch[1];
+    MapGesture g = { a->x, a->y, x, y, 1.0f };
+    if (second) {
+        const float ux = b->x - a->x, uy = b->y - a->y;
+        const float vx = second->x - x, vy = second->y - y;
+        const float before = fmaxf(MAP_PINCH_MIN_SPAN, sqrtf(ux * ux + uy * uy));
+        const float after = fmaxf(MAP_PINCH_MIN_SPAN, sqrtf(vx * vx + vy * vy));
+        g = (MapGesture){ (a->x + b->x) * 0.5f, (a->y + b->y) * 0.5f,
+                         (x + second->x) * 0.5f, (y + second->y) * 0.5f, after / before };
+        b->x = second->x;
+        b->y = second->y;
+    }
+    a->x = x;
+    a->y = y;
+    c->map_gesture = g;
+}
+
 static void on_down(Controls *c, const TouchEvent *ev)
 {
-    if (c->panel_open && ev->x >= c->panel_x && ev->x <= c->panel_x + c->panel_w &&
+    if (c->map_panel && (c->map_touch[0].serial || !button_hit(&c->btn[BTN_MAP], ev->x, ev->y))) {
+        if (!c->map_touch[0].serial) {
+            c->map_touch[0] = (MapTouch){ ev->serial, ev->x, ev->y };
+            c->map_dragging = 0;
+            c->map_rebase = 0;
+        } else if (!c->map_touch[1].serial) {
+            c->map_touch[1] = (MapTouch){ ev->serial, ev->x, ev->y };
+            c->map_dragging = 1;                           /* neither finger can place a pin */
+            c->map_rebase = 1;                             /* adding a finger cannot jump the view */
+        }
+        return;
+    }
+    if (!c->map_panel && c->panel_open && ev->x >= c->panel_x && ev->x <= c->panel_x + c->panel_w &&
         ev->y >= c->panel_y && ev->y <= c->panel_y + c->panel_h) {
         c->panel_tap = 1;                                  /* the panel decides what it hit */
         c->tap_x = ev->x;
@@ -186,6 +223,27 @@ static void on_down(Controls *c, const TouchEvent *ev)
 
 static void on_up(Controls *c, const TouchEvent *ev)
 {
+    MapTouch *first = &c->map_touch[0], *second = &c->map_touch[1];
+    if (second->serial == ev->serial) {
+        second->serial = 0;
+        c->map_rebase = 1;
+        return;
+    }
+    if (first->serial == ev->serial) {
+        if (!second->serial && !c->map_rebase && ev->type == TOUCH_UP) {
+            if (!c->map_dragging && !map_dragged(first, ev->x, ev->y)) {
+                c->panel_tap = 1;
+                c->tap_x = ev->x;
+                c->tap_y = ev->y;
+            } else {
+                map_motion(c, ev->x, ev->y, NULL);
+            }
+        }
+        *first = *second;
+        second->serial = 0;
+        c->map_rebase = 1;
+        return;
+    }
     for (int i = 0; i < BTN_COUNT; ++i) {
         UiButton *b = &c->btn[i];
         if (b->owner != ev->serial) continue;
@@ -221,11 +279,30 @@ void controls_update(Controls *c, InputState *in)
     c->released_mask = 0;
     c->panel_tap = 0;
     c->look_dx = c->look_dy = 0.0f;
+    c->map_gesture.scale = 0.0f;
+    if (!c->map_panel) c->map_touch[0].serial = c->map_touch[1].serial = 0;
 
     TouchEvent ev;
     while (input_pop(in, &ev)) {
         if (ev.type == TOUCH_DOWN) on_down(c, &ev);
         else on_up(c, &ev);                    /* UP and CANCEL both release */
+    }
+
+    if (c->map_touch[0].serial) {
+        const TouchPointer *first = input_find(in, c->map_touch[0].serial);
+        const TouchPointer *second = input_find(in, c->map_touch[1].serial);
+        if (first && c->map_rebase) {
+            c->map_touch[0].x = first->x;
+            c->map_touch[0].y = first->y;
+            if (second) {
+                c->map_touch[1].x = second->x;
+                c->map_touch[1].y = second->y;
+            }
+            c->map_rebase = 0;
+        } else if (first && (c->map_dragging || map_dragged(&c->map_touch[0], first->x, first->y))) {
+            c->map_dragging = 1;
+            map_motion(c, first->x, first->y, second);
+        }
     }
 
     /* Continuous drags from current positions. A missing pointer here means
@@ -262,6 +339,7 @@ void controls_reset(Controls *c)
     c->stick.knob_x = c->stick.base_x; c->stick.knob_y = c->stick.base_y;
     c->look.owner = 0;
     c->held_mask = 0;
+    c->map_touch[0].serial = c->map_touch[1].serial = 0;
 }
 
 /* ---- Drawing ------------------------------------------------------------------- */

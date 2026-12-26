@@ -8,7 +8,7 @@
 
 /* ---- Identity ---------------------------------------------------------- */
 #define GAME_NAME     "Survive Royale"
-#define GAME_VERSION  "0.0.51-fx"
+#define GAME_VERSION  "0.0.52-map"
 #define LOG_TAG       "SurviveRoyale"
 #define PERF_TAG      "SRPerf"          /* periodic frame statistics */
 
@@ -216,7 +216,6 @@
  * TRI_HEAVY_CAP after the scenery and a reserve for loot, effects and the HUD drawn later in the frame. */
 #define TRI_HEAVY_CAP            20000  /* PLAN.md section 3: heavy scenes, hard cap */
 #define TRI_LATE_RESERVE         3200   /* loot + fx + HUD, including combat bursts */
-#define TRI_MAP_RESERVE          1600   /* extra road, footprint and text quads on the full map */
 #define TRI_HEAVY_SCENERY        12000  /* scenery above this: loot keeps fewer full models */
 #define LOOT_DETAIL_MAX_HEAVY    4      /* full loot models per near cell in heavy views (else LOOT_DETAIL_MAX) */
 #define ACTOR_DRAW_DIST_M        250.0f
@@ -581,10 +580,13 @@
 #define MINIMAP_Y                66.0f
 #define MINIMAP_S                112.0f
 #define MINIMAP_RANGE_M          125.0f /* half the width shown */
-#define MAPFULL_X                230.0f /* the whole island, right of the joystick */
-#define MAPFULL_Y                30.0f
-#define MAPFULL_S                420.0f
-#define CTRL_MAP_CLOSE           662.0f, 96.0f, 64.0f, 64.0f   /* below the dev buttons */
+#define MAPFULL_SCALE_X          ((float)DISPLAY_REF_W / 1000.0f) /* reference units per metre */
+#define MAPFULL_SCALE_Y          ((float)DISPLAY_REF_H / 1000.0f)
+#define CTRL_MAP_CLOSE           (DISPLAY_REF_W - 72.0f), 18.0f, 64.0f, 64.0f
+#define MAPFULL_MAX_ZOOM         4.0f
+#define MAP_PINCH_MIN_SPAN       12.0f  /* reference units; avoids jumps when fingers nearly meet */
+#define MAP_DRAG_SLOP            8.0f   /* movement before a map touch stops being a tap */
+#define MAPFULL_NOTE_CAP         11.0f  /* marker hint / distance text */
 #define MAPUI_ROAD_TOL_M         1.5f   /* road polylines simplified to runs within this */
 #define MAP_MARKER_HIT           14.0f  /* a tap this close to the marker clears it (reference units) */
 

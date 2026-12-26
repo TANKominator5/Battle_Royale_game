@@ -67,6 +67,15 @@ typedef struct LookPad {
     float    last_x, last_y;
 } LookPad;
 
+typedef struct MapTouch {
+    uint32_t serial;
+    float x, y;
+} MapTouch;
+
+typedef struct MapGesture {
+    float from_x, from_y, to_x, to_y, scale;
+} MapGesture;
+
 typedef struct Controls {
     UiButton btn[BTN_COUNT];
     Joystick stick;
@@ -81,6 +90,10 @@ typedef struct Controls {
     float    panel_x, panel_y, panel_w, panel_h;
     uint8_t  panel_tap;            /* a tap landed on the panel this frame */
     float    tap_x, tap_y;         /* reference units */
+    uint8_t  map_panel;            /* fullscreen map owns taps, drags and two-finger pinches */
+    uint8_t  map_dragging, map_rebase;
+    MapTouch map_touch[2];
+    MapGesture map_gesture;        /* scale about from_x/y and move that point to to_x/y; scale 0 = no gesture */
 } Controls;
 
 void controls_init(Controls *c, int show_dev);

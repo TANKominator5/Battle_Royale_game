@@ -134,6 +134,7 @@ typedef struct App {
 #endif
     /* map + minimap (user after M31) */
     MapUi      mapui;
+    MapView    map_view;
     uint8_t    map_open, marker;
     float      marker_x, marker_z;
     /* M30 sound */
@@ -607,6 +608,7 @@ static void app_new_match(App *a, uint32_t seed)
     a->gin.healing = 0;
     a->hitmark_kill = a->hitmark_head = 0;
     a->map_open = a->marker = 0;
+    a->map_view = (MapView){ .zoom = 1.0f };
     a->controls.stick.sprint_lock = 0;
     a->cam_last_ok = 0;
     a->game.player.vaulting = 0;
@@ -719,8 +721,11 @@ static void app_phase_buttons(App *a)
         if (!ground || a->paused || a->settings_open) a->med_open = 0;
     }
     {   /* map: the minimap is the button; on the open map the same button is its X */
-        const int can = (a->match == MATCH_FLIGHT || a->match == MATCH_DROP || a->match == MATCH_GROUND) && a->mapui.ready;
+        const int can = app_can_pause(a) && a->mapui.ready && !a->paused && !a->settings_open;
         if (!can || a->inv_open) a->map_open = 0;
+        a->controls.map_panel = a->map_open;
+        for (int i = BTN_DEV_RES; i < BTN_COUNT; ++i)
+            a->controls.btn[i].visible = (uint8_t)(SR_DEV_TOOLS && !a->map_open);
         if (a->map_open) a->med_open = 0;
         UiButton *mb = &a->controls.btn[BTN_MAP];
         mb->visible = (uint8_t)can;
@@ -731,9 +736,8 @@ static void app_phase_buttons(App *a)
             mb->ghost = 0;
             memcpy(mb->label, "X", 2);
             mb->glyph = UBI_CLOSE + 1;
-            static const ButtonId k_hide[] = { BTN_FIRE, BTN_ADS, BTN_RELOAD, BTN_JUMP, BTN_MED, BTN_SLOT1, BTN_SLOT2,
-                                               BTN_BAG, BTN_CROUCH, BTN_HELI_JUMP, BTN_CHUTE };
-            for (size_t i = 0; i < sizeof k_hide / sizeof k_hide[0]; ++i) a->controls.btn[k_hide[i]].visible = 0;
+            for (int i = 0; i < BTN_MAP; ++i) a->controls.btn[i].visible = 0;
+            a->controls.hide_stick = 1;
         } else {
             mb->x = MINIMAP_X; mb->y = MINIMAP_Y; mb->w = MINIMAP_S; mb->h = MINIMAP_S;
             mb->ghost = 1;
@@ -1351,8 +1355,9 @@ static void app_update_inventory(App *a, const Controls *c)
     /* Taps go to the panel the touch was routed to (laid out last frame), whatever opened or closed since. */
     if (c->panel_tap && a->panel_kind == PANEL_MAP && a->map_open) {   /* map: a tap sets the marker, a tap on it clears it */
         float wx, wz;
-        if (mapui_full_to_world(c->tap_x, c->tap_y, &wx, &wz)) {
-            const float k = MAPFULL_S / 1000.0f, dx = (wx - a->marker_x) * k, dz = (wz - a->marker_z) * k;
+        if (mapui_full_to_world(&a->map_view, c->tap_x, c->tap_y, &wx, &wz)) {
+            const float dx = (wx - a->marker_x) * MAPFULL_SCALE_X * a->map_view.zoom;
+            const float dz = (wz - a->marker_z) * MAPFULL_SCALE_Y * a->map_view.zoom;
             if (a->marker && dx * dx + dz * dz < MAP_MARKER_HIT * MAP_MARKER_HIT) a->marker = 0;
             else { a->marker = 1; a->marker_x = wx; a->marker_z = wz; }
         }
@@ -1441,8 +1446,6 @@ static void app_update_inventory(App *a, const Controls *c)
     a->controls.panel_open = a->inv_open || a->map_open || a->med_open || a->crate_open;
     a->panel_kind = a->map_open ? PANEL_MAP : (a->inv_open ? PANEL_INV : (a->med_open ? PANEL_MED : (a->crate_open ? PANEL_CRATE : PANEL_NONE)));
     if (a->map_open) {
-        a->controls.panel_x = MAPFULL_X; a->controls.panel_y = MAPFULL_Y;
-        a->controls.panel_w = MAPFULL_S; a->controls.panel_h = MAPFULL_S;
         pb->visible = 0;
         a->controls.btn[BTN_OPEN].visible = 0;
     } else if (a->med_open) {
@@ -1518,7 +1521,14 @@ static void app_update_input(App *a)
         LOGI("match: paused");
         return;
     }
-    if (controls_pressed(c, BTN_MAP)) a->map_open ^= 1u;
+    if (controls_pressed(c, BTN_MAP)) {
+        a->map_open ^= 1u;
+        app_phase_buttons(a);
+    }
+    if (a->map_open && c->map_gesture.scale > 0.0f) {
+        const MapGesture *g = &c->map_gesture;
+        mapui_full_gesture(&a->map_view, g->from_x, g->from_y, g->to_x, g->to_y, g->scale);
+    }
     if (a->match == MATCH_MENU && controls_pressed(c, BTN_PLAY) && a->world.info.ok) app_start_flight(a);
     if (a->match == MATCH_FLIGHT && controls_pressed(c, BTN_HELI_JUMP)) a->heli_jump = 1;
     if (a->match == MATCH_DROP && controls_pressed(c, BTN_CHUTE) && !a->descent.chute) {
@@ -2218,8 +2228,7 @@ static void app_draw_soldiers(App *a, int draw_player, const float feet[3], floa
     }
     (void)alpha;
     /* Governor: the room the soldiers have left under the heavy-scene cap (the scenery is drawn by now). */
-    const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (a->map_open ? TRI_MAP_RESERVE : 0)
-                     - (int)a->rend.counters.tris;
+    const int room = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (int)a->rend.counters.tris;
     const int tris = actors_render(&a->rend.actors, list, n, &tv->vp, tv->cam, room > 1 ? room : 1, a->rend.detail.tex, &a->rend.counters);
 #if SR_DEV_TOOLS
     PF_ADD(a, PF_ACTORS, clock_thread_cpu_ns() - c0);
@@ -2400,6 +2409,27 @@ static void app_draw_overlay(App *a)
 static float drop_view_pitch(float pitch, float op)
 {
     return pitch < CHUTE_CAM_PITCH_DEG ? pitch + (CHUTE_CAM_PITCH_DEG - pitch) * (1.0f - CHUTE_CAM_PITCH_K) * op : pitch;
+}
+
+static void app_draw_map(App *a, float alpha, int full)
+{
+    MapMarks mk = {0};
+    mk.player = a->match != MATCH_FLIGHT;
+    mk.px = a->game.player.x; mk.pz = a->game.player.z; mk.yaw = a->game.yaw_deg;
+    mk.marker = a->marker; mk.mx = a->marker_x; mk.mz = a->marker_z;
+    if ((a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)) &&
+        a->flight.path >= 0 && a->flight.path < a->world.nflight) {
+        const MapFlight *f = &a->world.flight[a->flight.path];
+        float hp[3];
+        flight_pos(&a->flight, alpha, hp);
+        mk.flight = 1;
+        mk.fx0 = f->x0; mk.fz0 = f->z0; mk.fx1 = f->x1; mk.fz1 = f->z1;
+        mk.hx = hp[0]; mk.hz = hp[2];
+    }
+    if (full)
+        mapui_full(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk, &a->map_view);
+    else
+        mapui_minimap(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
 }
 
 static void app_frame(App *a)
@@ -2583,6 +2613,7 @@ static void app_frame(App *a)
 #if SR_DEV_TOOLS
     scene = a->scene;
 #endif
+    const int full_map = scene == SCENE_PLAYER && a->map_open && app_can_pause(a) && !a->paused && !a->settings_open;
 #if SR_DEV_TOOLS
     if (scene == SCENE_M4 && a->rend.m4.ready) {
         /* Player-driven test camera: look/FIRE-drag turn, stick walks
@@ -2718,63 +2749,59 @@ static void app_frame(App *a)
             tv.cam[0] = a->fly[0]; tv.cam[1] = a->fly[1]; tv.cam[2] = a->fly[2];
             if (controls_held(&a->controls, BTN_ADS)) fov = 40.0f;
         }
-        const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height,
-                                           air_view ? 1.0f : NEAR_PLANE_M, far_m);
-        const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, view_pitch + a->wctl.punch, NULL);
-        tv.vp = mat4_mul(&proj, &view);
-        tv.view_dist = far_m;
-        tv.max_draws = max_draws;
-        tv.tri_budget = 0;
-        if (player_view && a->match == MATCH_GROUND) {
-            /* Even the cheapest bots still cost triangles. Reserve their far
-             * meshes before drawing the world, regardless of camera heading. */
-            int nearby = 0;
-            for (int i = 0; i < a->bots.n; ++i) {
-                const Bot *b = &a->bots.b[i];
-                if (!bot_active(b) && b->state != BS_DEAD) continue;
-                const float dx = b->p.x - tv.cam[0], dz = b->p.z - tv.cam[2];
-                if (dx * dx + dz * dz <= ACTOR_DRAW_DIST_M * ACTOR_DRAW_DIST_M) ++nearby;
-            }
-#if SR_DEV_TOOLS
-            nearby += a->ndummies;
-#endif
-            tv.tri_budget = TRI_HEAVY_CAP - TRI_LATE_RESERVE - (a->map_open ? TRI_MAP_RESERVE : 0)
-                            - a->rend.actors.lod_tris[0]
-                            - nearby * a->rend.actors.lod_tris[2];
-        }
-        tv.lod0_m = (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S)) ? TERRAIN_LOD0_AIR_M : 0.0f;
 #if SR_DEV_TOOLS
         const int64_t s0 = clock_thread_cpu_ns();
-#endif
-        terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
-                       a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
-        const uint32_t scenery_tris = a->rend.counters.tris;   /* governor: loot detail in heavy views */
-#if SR_DEV_TOOLS
-        uint32_t tri_mark = a->rend.counters.tris;
-        a->pf_tri_frame[0] = tri_mark;
+        uint32_t tri_mark = 0;
 #define PF_TRI(i) do { a->pf_tri_frame[i] += a->rend.counters.tris - tri_mark; tri_mark = a->rend.counters.tris; } while (0)
 #else
 #define PF_TRI(i) ((void)0)
 #endif
-        /* The character is hidden when walls push the camera into it (tight rooms). */
-        int draw_player = player_view;
-        if (player_view) {
-            const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
-            if (hx * hx + hy * hy + hz * hz < CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M) draw_player = 0;
-            if (a->wctl.scope_k > 0.5f) draw_player = 0;    /* M22: looking through the sight */
-        }
-        app_draw_soldiers(a, draw_player, feet, alpha, &tv,
-                          scene == SCENE_PLAYER && (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)));
-        PF_TRI(1);
-        doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
-        {
+        int draw_player = 0;
+        if (full_map) {
+            glViewport(0, 0, a->egl.width, a->egl.height);
+        } else {
+            const Mat4 proj = mat4_perspective(fov, (float)a->egl.width / (float)a->egl.height,
+                                               air_view ? 1.0f : NEAR_PLANE_M, far_m);
+            const Mat4 view = mat4_view_yaw_pitch(a->game.yaw_deg + cam_orbit, view_pitch + a->wctl.punch, NULL);
+            tv.vp = mat4_mul(&proj, &view);
+            tv.view_dist = far_m;
+            tv.max_draws = max_draws;
+            tv.tri_budget = 0;
+            if (player_view && a->match == MATCH_GROUND) {
+                /* Reserve the cheapest meshes for nearby bots, regardless of camera heading. */
+                int nearby = 0;
+                for (int i = 0; i < a->bots.n; ++i) {
+                    const Bot *b = &a->bots.b[i];
+                    if (!bot_active(b) && b->state != BS_DEAD) continue;
+                    const float dx = b->p.x - tv.cam[0], dz = b->p.z - tv.cam[2];
+                    if (dx * dx + dz * dz <= ACTOR_DRAW_DIST_M * ACTOR_DRAW_DIST_M) ++nearby;
+                }
+#if SR_DEV_TOOLS
+                nearby += a->ndummies;
+#endif
+                tv.tri_budget = TRI_HEAVY_CAP - TRI_LATE_RESERVE - a->rend.actors.lod_tris[0]
+                                - nearby * a->rend.actors.lod_tris[2];
+            }
+            tv.lod0_m = (a->match == MATCH_DROP || (a->match == MATCH_GROUND && a->land_t < LAND_BLEND_S)) ? TERRAIN_LOD0_AIR_M : 0.0f;
+            terrain_render(&a->rend.terrain, &a->world, &tv, a->egl.width, a->egl.height,
+                           a->rend.detail.tex ? a->rend.detail.tex : a->rend.tex_ui, &a->rend.counters);
+            const uint32_t scenery_tris = a->rend.counters.tris;
+            PF_TRI(0);
+            if (player_view) {                            /* hide the soldier in tight rooms or when scoped */
+                const float hx = tv.cam[0] - feet[0], hy = tv.cam[1] - (feet[1] + CAM_PIVOT_Y), hz = tv.cam[2] - feet[2];
+                draw_player = hx * hx + hy * hy + hz * hz >= CAM_HIDE_PLAYER_M * CAM_HIDE_PLAYER_M && a->wctl.scope_k <= 0.5f;
+            }
+            app_draw_soldiers(a, draw_player, feet, alpha, &tv,
+                              scene == SCENE_PLAYER && (a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)));
+            PF_TRI(1);
+            doors_render(&a->rend.doors, &a->rend.terrain, &a->world, a->game.door_angle, &tv.vp, tv.cam, &a->rend.counters);
 #if SR_DEV_TOOLS
             const int64_t l0 = clock_thread_cpu_ns();
 #endif
             PF_TRI(3);
             loot_render(&a->rend.loot, &a->rend.terrain, &a->game.loot, &tv.vp, tv.cam,
-                         a->match != MATCH_GROUND ? 0 : (a->map_open || scenery_tris > TRI_HEAVY_SCENERY || a->rend.terrain.last.reduced
-                                                         ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
+                         a->match != MATCH_GROUND ? 0 : (scenery_tris > TRI_HEAVY_SCENERY || a->rend.terrain.last.reduced
+                                                        ? LOOT_DETAIL_MAX_HEAVY : LOOT_DETAIL_MAX),
                         &a->rend.counters);
             PF_TRI(2);
 #if SR_DEV_TOOLS
@@ -2823,9 +2850,10 @@ static void app_frame(App *a)
             a->bot_shots_seen = total;
         }
         fx_update(&a->rend.fx, (float)dt / 1.0e9f);         /* M22: gun in hand, flash, tracers, puffs */
-        fx_render(&a->rend.fx, &a->rend.terrain, &a->rend.sky, &tv.vp, tv.cam, draw_player && player_view,
-                  &a->rend.counters);
-        sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
+        if (!full_map) {
+            fx_render(&a->rend.fx, &a->rend.terrain, &a->rend.sky, &tv.vp, tv.cam, draw_player, &a->rend.counters);
+            sky_render(&a->rend.sky, &tv.vp, &a->rend.counters);   /* last: only uncovered pixels */
+        }
         PF_TRI(3);
 #undef PF_TRI
 #if SR_DEV_TOOLS
@@ -2862,7 +2890,9 @@ static void app_frame(App *a)
     }
     HudState hs_top;                                      /* hud_top: drawn after the buttons */
     int hud_top_ok = 0;
-    if (scene == SCENE_PLAYER && a->match != MATCH_MENU && !a->settings_open) {      /* HUD v1 (M18); M20 phases */
+    if (full_map) {
+        app_draw_map(a, alpha, 1);
+    } else if (scene == SCENE_PLAYER && a->match != MATCH_MENU && !a->settings_open) {      /* HUD v1 (M18); M20 phases */
         HudState hs;
         memset(&hs, 0, sizeof hs);
         hs.mode = a->match == MATCH_FLIGHT ? HUD_FLIGHT : (a->match == MATCH_DROP ? HUD_DROP : HUD_GROUND);
@@ -2956,27 +2986,7 @@ static void app_frame(App *a)
         hud_draw(&a->rend.batch, a->egl.width, a->egl.height, &hs);
         hs_top = hs;
         hud_top_ok = 1;
-        if (a->controls.btn[BTN_MAP].visible && !hs.dead && !hs.result) {   /* map + minimap */
-            MapMarks mk;
-            memset(&mk, 0, sizeof mk);
-            mk.player = a->match != MATCH_FLIGHT;
-            mk.px = a->game.player.x; mk.pz = a->game.player.z; mk.yaw = a->game.yaw_deg;
-            mk.marker = a->marker; mk.mx = a->marker_x; mk.mz = a->marker_z;
-            if ((a->match == MATCH_FLIGHT || (a->match == MATCH_DROP && a->flight.s < a->flight.len)) &&
-                a->flight.path >= 0 && a->flight.path < a->world.nflight) {
-                const MapFlight *f = &a->world.flight[a->flight.path];
-                float hp[3];
-                flight_pos(&a->flight, alpha, hp);
-                mk.flight = 1;
-                mk.fx0 = f->x0; mk.fz0 = f->z0; mk.fx1 = f->x1; mk.fz1 = f->z1;
-                mk.hx = hp[0]; mk.hz = hp[2];
-            }
-            if (a->map_open) {
-                mapui_full(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);
-            } else {
-                mapui_minimap(&a->rend.batch, a->egl.width, a->egl.height, &a->mapui, &mk);   /* clipped in code: no flush */
-            }
-        }
+        if (a->controls.btn[BTN_MAP].visible && !hs.dead && !hs.result) app_draw_map(a, alpha, 0);
     }
     if (a->set.show_fps && !a->settings_open && scene == SCENE_PLAYER)
         hud_fps(&a->rend.batch, a->egl.width, a->egl.height, a->fps_shown, a->egl.width, a->egl.height);
@@ -3326,6 +3336,7 @@ void android_main(struct android_app *android)
 {
     App *a = &g_app;
     memset(a, 0, sizeof *a);
+    a->map_view.zoom = 1.0f;
     a->force_565 = DETAIL_RGB565;
     a->android = android;
     /* gear[] = 0: plain clothes until a helmet / vest / backpack is equipped (user after M15). */

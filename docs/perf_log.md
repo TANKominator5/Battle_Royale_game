@@ -1074,3 +1074,11 @@ Lava A3, 720x405, swap interval 1: SurfaceFlinger 57.43 FPS at the entrance and 
 [Lava A3 captures](shots/Weapon_effects.png). The flash varies by weapon and shot. Impacts follow tracer travel time; hitscan damage is unchanged. Materials are inferred from terrain, collider shape and building ownership. Unclassified hard surfaces use stone chips. The approved dust and smoke use the existing unlit shader and dynamic buffer.
 
 720x405, swap interval 1: SurfaceFlinger 57.41 FPS firing the LMG at Crownmere (126 singles), 57.46 FPS with 18 bots fighting (125 singles, one double). Combat up to 18,825 triangles / 46 draws. GPU above 8 ms: combat windows 8.81–9.26 ms mean, 16.66 ms worst peak; the second courtyard test before spawning the fight also exceeded budget at 8.80/15.32 ms. PSS 10,144 KiB, world buffers 9,696,654 B plus 174,762 B atlas, FX buffers 24,320 B. Player self-test passed. Map lock verified. Installed release 17,806,506 B, cold start 437 ms, map load 112.1 ms, zero GL init errors.
+
+## 2026-12-27 - Fullscreen map (0.0.52-map)
+
+The full map fits all 1,000 m on each axis to the landscape display and zooms up to 4× about the pinch centre. Drag pans within the map bounds. Marker taps use the same projection as drawing; lifting after a pinch or drag does not place a marker. The match and audio continue while the map is open.
+
+Lava A3 at 720×405, swap interval 1, Military Base with 20 nearby bots: SurfaceFlinger 57.42 FPS with the map open (126 single-refresh intervals); 1 draw, up to 1,518 triangles. Map-only fence windows measured 1.96–3.12 ms mean and up to 4.70 ms peak. Same view after closing: 19,180 triangles / 49 draws, GPU 6.63–7.65 ms mean and up to 9.95 ms peak. PSS 10,119 KiB; world buffers 9,696,654 B plus 174,762 B detail atlas.
+
+Verified edge taps, two-finger zoom in and out, one-finger pan, marker placement and clearing while zoomed, and closing via X and Back. Flight route and descent arrow both displayed. Native 854×480 release also passed pinch and marker placement. Map lock verified. Installed release 17,810,602 B, cold start 536 ms, map load 138.9 ms, zero GL init errors.

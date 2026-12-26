@@ -9,8 +9,8 @@
  * helicopter, and the player's own marker. North (-Z) is up on both maps.
  *
  * Minimap: MINIMAP_RANGE_M around the player, in the box MINIMAP_* (the
- * caller clips it with a scissor rectangle). Full map: the whole island in
- * the square MAPFULL_*. Bots are never shown.
+ * map is clipped to the box). Full map: the whole island across the
+ * landscape display. Bots are never shown.
  * All quads go into the UI batch (one texture); nothing is allocated.
  */
 #ifndef SR_MAPUI_H
@@ -48,15 +48,21 @@ typedef struct MapMarks {
     float hx, hz;                          /* ... and where the helicopter is */
 } MapMarks;
 
+typedef struct MapView {
+    float zoom, x, y;                      /* zoom and screen position of the map's northwest corner */
+} MapView;
+
 void mapui_build(MapUi *m, const World *w);
 
 /* Minimap quads, clipped to the box in code (no scissor, no extra flush). */
 void mapui_minimap(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k);
 /* The minimap box in framebuffer pixels for glScissor (origin bottom-left). */
 void mapui_minimap_px(int32_t w, int32_t h, int out[4]);
-/* Full map: dimmed screen, the island, grid, roads, buildings, marks, a hint line. */
-void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k);
-/* Full map: reference-unit point -> world metres; 0 if outside the map square. */
-int  mapui_full_to_world(float sx, float sy, float *wx, float *wz);
+/* Full map: the island, grid, roads, buildings, marks and marker hint. */
+void mapui_full(Batch *b, int32_t w, int32_t h, const MapUi *m, const MapMarks *k, const MapView *view);
+/* Keep the point under the old touch centre under the new centre, within the map edges. */
+void mapui_full_gesture(MapView *view, float from_x, float from_y, float to_x, float to_y, float scale);
+/* Full map: reference-unit point -> world metres; 0 if outside the display. */
+int mapui_full_to_world(const MapView *view, float sx, float sy, float *wx, float *wz);
 
 #endif /* SR_MAPUI_H */
